@@ -271,32 +271,43 @@ function closeApproval() {
   confirmation = undefined;
   if (approval.open) approval.close();
 }
+function lockApproval(locked) {
+  for (const id of ["approve", "reject", "stop-turn"]) $(id).disabled = locked;
+}
+function approvalError(message) {
+  const alert = approval.querySelector("p");
+  alert.textContent = message;
+  alert.hidden = false;
+  lockApproval(false);
+  $("reject").focus();
+}
 function ask(event) {
   closeApproval();
   confirmation = event.id;
   approval.querySelector("strong").textContent = event.name;
   approval.querySelector("pre").textContent = event.detail;
   approval.querySelector("p").hidden = true;
-  $("approve").disabled = $("reject").disabled = false;
+  // 停止请求可能已发出，迟到的确认事件不能重新启用授权按钮。
+  lockApproval($("send").disabled);
   approval.showModal();
 }
 async function decide(allow) {
   if (!approval.open || $("approve").disabled) return;
   const id = confirmation;
-  $("approve").disabled = $("reject").disabled = true;
+  lockApproval(true);
   try {
     await api("confirm", { id, allow });
     if (id === confirmation) closeApproval();
   } catch (error) {
     if (id !== confirmation) return;
-    const alert = approval.querySelector("p");
-    alert.textContent = error.message;
-    alert.hidden = false;
-    $("approve").disabled = $("reject").disabled = false;
+    approvalError(error.message);
   }
 }
 $("reject").onclick = () => decide(false);
 $("approve").onclick = () => decide(true);
+$("stop-turn").onclick = () => {
+  if (approval.open && !$("stop-turn").disabled) return cancel();
+};
 approval.oncancel = event => { event.preventDefault(); decide(false); };
 
 async function* lines(response) {
@@ -376,12 +387,15 @@ async function cancel() {
   const requestId = activeRequest;
   if (!requestId || $("send").disabled) return;
   $("send").disabled = true;
+  if (approval.open) lockApproval(true);
   $("activity").textContent = "正在停止…";
   try {
     await api("cancel", { request_id: requestId });
+    if (activeRequest === requestId) closeApproval();
   } catch (error) {
     if (activeRequest === requestId) {
-      notice(error.message);
+      if (approval.open) approvalError("停止请求未送达。" + error.message);
+      else notice(error.message);
       $("activity").textContent = "停止请求未送达";
       $("send").disabled = false;
     }

@@ -40,7 +40,6 @@ CLI / Tk ───────────────────────�
 | `career/domain.py` | 纯校验与依赖规则；不包含 SQL、模型或界面对象 |
 | `career/ports.py` | 事务、文档读取与报告导出协议 |
 | `career/context.py` | 按问题相关度选择当前事实，按实际 JSON 长度分配档案、材料和索引空间 |
-| `career/context.py` | 事实选择和模型上下文构建 |
 | `career/rendering.py` | 从已取得的数据快照生成 Markdown，不访问数据库 |
 | `career/tool_adapters.py`、`career/tools.py` | 模型工具参数到业务命令的转换、schema 和白名单 |
 | `career/service.py` | 本地求职扩展的兼容装配桥接、每轮上下文及缓存 |
@@ -102,7 +101,7 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 | [腾讯 tRPC-Agent-Go 事件模型](https://trpc-group.github.io/trpc-agent-go/zh/event/) | 区分消息分片、工具结果与整轮完成。入口共享事件语义，各自决定展示形式。 |
 | [字节 CloudWeGo Eino ToolSearch](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/eino_adk_chatmodelagentmiddleware/middleware_toolsearch/) 与 [Anthropic 工具检索](https://www.anthropic.com/engineering/advanced-tool-use) | 仅让模型看到常用工具和一份检索目录，按需增加定义。本项目采用本地关键词排序。 |
 | [Google ADK 循环控制](https://adk.dev/agents/workflow-agents/loop-agents/) 与 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) | 将执行、结果反馈和停止条件拆开。失败反馈复用下一次请求，步数和模型额度继续约束整个过程。 |
-| [字节 CloudWeGo Eino 人工介入](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/agent_hitl/) 与 [OpenAI Agents SDK 审批流程](https://openai.github.io/openai-agents-python/human_in_the_loop/) | 服务端保存待审操作，界面只能批准或拒绝对应请求。这里只保留进程内状态。 |
+| [字节 CloudWeGo Eino 人工介入](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/agent_hitl/) 与 [OpenAI Agents SDK 审批流程](https://openai.github.io/openai-agents-python/human_in_the_loop/) | 服务端保存待审操作，批准与拒绝绑定单次调用，停止绑定当前轮次。这里只保留进程内状态。 |
 | [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) | 区分流式中间片段、工具结束和用量统计。截断的工具批次不会执行。 |
 
 ## 如何添加能力

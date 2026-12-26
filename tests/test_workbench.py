@@ -251,6 +251,37 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.model.calls, 1)
         self.assertEqual([json.loads(line)["type"] for line in self.chat()], ["text", "done"])
 
+    def test_stop_during_approval_keeps_prior_write_and_cancels_the_rest_of_batch(self):
+        self.start()
+        self.model.responses = [[
+            ToolCallRequest(name, "write_text_file", json.dumps({
+                "path": name + ".txt", "content": name,
+            }))
+            for name in ("first", "second", "third")
+        ]]
+        stream = self.post("chat", {"prompt": "分三次写入", "request_id": "batch"})
+        self.assertEqual(json.loads(stream.readline())["id"], "first")
+        first = json.loads(stream.readline())
+        self.assertEqual(first["type"], "confirm")
+        self.api("confirm", {"id": first["id"], "allow": True})
+        self.assertEqual(json.loads(stream.readline())["status"], "succeeded")
+        self.assertEqual(json.loads(stream.readline())["id"], "second")
+        pending = json.loads(stream.readline())
+        self.assertEqual(pending["type"], "confirm")
+        self.api("cancel", {"request_id": "batch"})
+        rest = [json.loads(line) for line in stream]
+        self.assertFalse(any(event["type"] == "confirm" for event in rest))
+        self.assertEqual(rest[-1], {
+            "type": "done", "status": "cancelled", "history_preserved": True,
+        })
+        self.api("confirm", {"id": pending["id"], "allow": True}, status=400)
+        self.assertEqual((self.root / "first.txt").read_text(encoding="utf-8"), "first")
+        for name in ("second", "third"):
+            self.assertFalse((self.root / (name + ".txt")).exists())
+        self.assertEqual(self.model.calls, 1)
+        history = self.api("history")["messages"]
+        self.assertEqual(sum(m["role"] == "tool" for m in history), 3)
+
     def test_denial_leaves_file_untouched_and_returns_result_to_model(self):
         self.start()
         stream, ticket = self.pending_write()

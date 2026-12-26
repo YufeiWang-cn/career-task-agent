@@ -88,12 +88,17 @@
       <footer>Enter 发送<span>·</span>Shift + Enter 换行</footer>
     </section>
   </main>
-  <dialog id="approval" aria-labelledby="confirm-title">
+  <dialog id="approval" aria-labelledby="confirm-title confirm-tool" aria-describedby="confirm-hint">
     <h2 id="confirm-title">允许本次工具调用？</h2>
-    <strong></strong><pre></pre>
+    <strong id="confirm-tool"></strong>
+    <pre tabindex="0" role="region" aria-label="工具说明与调用参数"></pre>
+    <div id="confirm-hint">拒绝只跳过当前操作。停止本轮会取消后续步骤，已执行的操作不会撤销。</div>
     <p role="alert" hidden></p>
-    <div class="actions"><button id="reject" autofocus class="secondary">拒绝</button>
-      <button id="approve" class="primary">允许本次执行</button></div>
+    <div class="actions">
+      <button id="stop-turn" class="secondary">停止本轮</button>
+      <button id="reject" autofocus class="secondary">拒绝本次</button>
+      <button id="approve" class="primary">允许本次</button>
+    </div>
   </dialog>
   <dialog id="library" aria-labelledby="report-title">
     <div class="report-header"><h2 id="report-title">求职报告</h2>
