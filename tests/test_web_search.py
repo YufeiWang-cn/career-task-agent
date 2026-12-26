@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -997,8 +997,10 @@ class WebSearchToolTests(unittest.TestCase):
     def test_stop_between_submissions_only_counts_the_first_request(self) -> None:
         tool = self.build_tool(RecordingTransport(), auto_calls_per_turn=3)
         args = dict(query="面试", international_query="interview", scope="balanced")
-        with patch("deepseek_agent.tools.web_search.ThreadPoolExecutor") as pool:
+        with patch("deepseek_agent.tools.web_requests.ThreadPoolExecutor") as pool:
             executor = pool.return_value
+            executor.submit.return_value = Future()
+            executor.submit.return_value.set_result({})
             context = ToolExecutionContext(should_cancel=lambda: executor.submit.called)
             with self.assertRaisesRegex(ToolExecutionError, "已取消") as caught:
                 tool.execute_with_context(args, context)

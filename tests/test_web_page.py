@@ -371,7 +371,7 @@ class ReadWebPageToolTests(unittest.TestCase):
         )
         preview = json.loads(tool.confirmation_arguments_for(first, "{}"))
         self.assertIn("超过本轮自动读取页面数", preview["confirmation_reason"])
-        self.assertIn("已经读取过", preview["confirmation_reason"])
+        self.assertIn("已提交读取", preview["confirmation_reason"])
 
         tool.begin_turn()
         self.assertFalse(tool.requires_confirmation_for(first))

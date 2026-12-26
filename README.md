@@ -92,7 +92,7 @@ python main.py
 | [原生桌面](src/deepseek_agent/desktop/window.py) | Qt 事件循环只负责交互。工作线程执行 Agent，按批次合并文本增量，首屏加载最近 60 条消息。每个工作区单独保存会话、计划与求职档案。 |
 | [按需加载工具](src/deepseek_agent/tools/discovery.py) | 可选 `AGENT_TOOL_MODE=search`。关闭联网的通用模式下，首轮工具定义从 10 项减到 6 项，紧凑 UTF-8 JSON 从 6,291 字节降到 3,450 字节。检索可能增加模型往返，默认仍提供完整定义。 |
 | [工具反馈](src/deepseek_agent/runtime/tool_feedback.py) | 按工具名和规范化参数识别重复调用。连续失败两次后拦截原样重试。已拒绝或结果未知的相同操作，本轮不再执行。 |
-| [双路联网搜索](docs/usage.md#联网搜索和正文核验) | 在源码的 CLI、Web 或经典桌面端配置 Tavily 后，可并行检索中英文来源。一路失败时保留另一路的结果。停止时无需等两路都返回，已提交的请求仍可能计费。 |
+| [联网搜索与正文核验](docs/usage.md#联网搜索和正文核验) | 在源码的 CLI、Web 或经典桌面端配置 Tavily 后，可并行检索中英文来源，再批量核对正文。停止时无需等网络响应。提交前超时不占用自动额度，已提交的请求仍可能计费。 |
 | [流式工作台](src/deepseek_agent/web/controller.py) | NDJSON 分开展示文本、工具、计划和终态。首屏读取最近 60 条消息，按需向前翻页。停止请求与当轮任务绑定。 |
 | [长期档案](src/deepseek_agent/career/context.py) | 用 SQLite 保存事实版本和材料依赖。自动附带的档案 JSON 上限为 8,000 字符，保留相关事实，完整来源可另行查询。 |
 | [离线评测](evals/career/README.md) | 14 个合成案例、30 轮交互，逐轮核对业务状态、工具轨迹和导出结果。真实模型质量需另外评测。 |

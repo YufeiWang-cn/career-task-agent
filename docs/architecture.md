@@ -155,13 +155,20 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 
 该策略在本轮结束时清空，不替代跨轮业务幂等。模型是否实际给出有效替代方案仍需评测。用 `python tests/run_suite.py --pattern test_tool_discovery.py` 和 `python tests/run_suite.py --pattern test_tool_feedback.py` 可离线复核。
 
-## 双路搜索的停止与额度
+## 联网搜索与正文读取的停止和额度
 
-`WebSearchTool` 在一次 `balanced` 调用中并行检索国内和国际来源。两路共用一个执行期限和一条去重记录。工具执行线程在每次提交前检查停止信号和期限，提交成功后才计入一次自动额度。两次提交之间停止，就只计入第一次。
+单路搜索、双路搜索和正文读取共用 [`WebRequestBatch`](../src/deepseek_agent/tools/web_requests.py)。工具执行线程在每次提交前检查停止信号和期限，提交成功后才登记额度与去重记录。线程池接受任务后才允许工作线程发起网络请求，避免启动线程失败时已入队的任务被其他线程取走并发出。
+
+| 工具 | 网络请求 | 本轮自动额度 |
+| --- | --- | --- |
+| `web_search` | 单路提交一次，`balanced` 并行提交国内与国际两路 | 每提交一路计一次，两路共用一条去重记录。在两次提交之间停止只计一次。 |
+| `read_web_page` | 同批网址合并为一次请求 | 按已提交的页面数计入额度，并登记规范化网址。提交前超时不登记。 |
+
+同一进程为这两种工具共享 4 个并发名额，允许上一批双路搜索收尾时再提交一批。每批先预留全部所需名额，容量不足时释放已预留的名额，整批拒绝且不排队。中断后，已提交任务在完成或取消时归还名额。新轮次重置工具额度，仍在传输的请求继续占用并发名额。
 
 收集结果时，`wait(..., return_when=FIRST_COMPLETED)` 在任意一路就绪后唤醒。存在停止信号源或期限时，每次等待最多 100 毫秒，且不超过剩余时间。这个间隔只限制单次等待，调度和结果处理也需要时间。没有取消或期限约束时直接等待完成事件。
 
-单路的普通错误写入 `errors`，保留另一路成功的结果并标记 `partial_failure`。停止与整批超时在单路异常处理之外生效。已提交请求后检测到中断，工具执行器记录 `result_unknown`，提示核对服务用量。单路同步搜索在请求返回后检测到停止时也采用相同状态。
+双路搜索中，单路的普通错误写入 `errors`，保留另一路成功的结果并标记 `partial_failure`。停止与整批超时在单路异常处理之外生效。搜索或正文读取已经提交后检测到中断，工具执行器记录 `result_unknown`，提示核对服务用量。
 
 退出时调用 `shutdown(wait=False, cancel_futures=True)` 取消尚未启动的任务。正在执行的同步 HTTP 请求会继续到返回或超时，解释器退出时仍可能等待这些线程。工作线程只返回响应，结果合并和额度记录都由工具执行线程负责，迟到的响应不会写入下一轮。
 
@@ -170,7 +177,7 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 | 资料 | 本项目采用的做法 |
 | --- | --- |
 | [腾讯 tRPC-Agent-Go 事件模型](https://trpc-group.github.io/trpc-agent-go/zh/event/) | 区分消息分片、工具结果与整轮完成。入口共享事件语义，各自决定展示形式。 |
-| [Python 并发任务的等待与关闭](https://docs.python.org/zh-cn/3.10/library/concurrent.futures.html#concurrent.futures.wait) | 双路搜索按完成情况收集结果，停止等待时仅取消尚未启动的请求。 |
+| [Python 并发任务的等待与关闭](https://docs.python.org/zh-cn/3.10/library/concurrent.futures.html#concurrent.futures.wait)和[有界信号量](https://docs.python.org/zh-cn/3.10/library/threading.html#threading.BoundedSemaphore) | 联网工具按完成情况收集结果，限制跨轮次仍在传输的请求数。 |
 | [腾讯 tRPC-Agent-Go 会话管理](https://trpc-group.github.io/trpc-agent-go/zh/session/) | 区分会话上下文和跨会话数据。在本地工作区和档案内，检查器按会话 ID 筛选最近一轮的工具记录。 |
 | [字节 CloudWeGo Eino ToolSearch](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/eino_adk_chatmodelagentmiddleware/middleware_toolsearch/) 与 [Anthropic 工具检索](https://www.anthropic.com/engineering/advanced-tool-use) | 仅让模型看到常用工具和一份检索目录，按需增加定义。本项目采用本地关键词排序。 |
 | [Google ADK 循环控制](https://adk.dev/agents/workflow-agents/loop-agents/) 与 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) | 将执行、结果反馈和停止条件拆开。失败反馈复用下一次请求，步数和模型额度继续约束整个过程。 |

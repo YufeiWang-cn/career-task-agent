@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -19,6 +20,7 @@ from .base import (
     ToolExecutionContext,
     ToolExecutionError,
 )
+from .web_requests import WebRequestBatch
 from .web_sources import (
     PublicWebUrlError,
     normalize_public_web_url,
@@ -298,7 +300,7 @@ class ReadWebPageTool(Tool):
         )
         reasons: list[str] = []
         if duplicate_urls:
-            reasons.append("包含本轮已经读取过的 URL")
+            reasons.append("包含本轮已提交读取的 URL")
         if would_exceed:
             reasons.append(
                 "超过本轮自动读取页面数"
@@ -327,19 +329,20 @@ class ReadWebPageTool(Tool):
         context: ToolExecutionContext,
     ) -> str:
         validated = self._validate_arguments(arguments)
-        self._raise_if_cancelled(context)
-        # 请求真正发起后才登记 URL 与页面额度，拒绝确认的调用不占用自动额度。
-        self._turn_page_count += len(validated.urls)
-        self._turn_urls.update(validated.urls)
-        timeout_seconds = self._effective_timeout(context)
-        response = self._client.extract(
+        request = partial(
+            self._client.extract,
             validated.urls,
             question=validated.question,
             chunks_per_source=self._chunks_per_source,
             extract_depth=self._extract_depth,
-            timeout_seconds=timeout_seconds,
         )
-        self._raise_if_cancelled(context)
+        timeout = self.timeout_seconds or DEFAULT_WEB_PAGE_TIMEOUT_SECONDS
+        with WebRequestBatch(context, "网页读取", timeout) as batch:
+            future = batch.submit(request)
+            # 一批只发一次请求，但按提交的页面数计入额度。中断后不退回。
+            self._turn_page_count += len(validated.urls)
+            self._turn_urls.update(validated.urls)
+            response = batch.result(future)
         payload = self._normalize_response(
             response,
             urls=validated.urls,
@@ -600,22 +603,6 @@ class ReadWebPageTool(Tool):
             == resolved_host
         ]
         return candidates[0] if len(candidates) == 1 else None
-
-    def _effective_timeout(self, context: ToolExecutionContext) -> float:
-        timeout_seconds = self.timeout_seconds or DEFAULT_WEB_PAGE_TIMEOUT_SECONDS
-        if context.deadline is None:
-            return timeout_seconds
-        remaining = context.deadline - context.clock()
-        if remaining <= 0:
-            raise ToolExecutionError("网页读取超过执行期限。")
-        return min(timeout_seconds, remaining)
-
-    @staticmethod
-    def _raise_if_cancelled(context: ToolExecutionContext) -> None:
-        if context.timed_out:
-            raise ToolExecutionError("网页读取超过执行期限。")
-        if context.cancellation_requested:
-            raise ToolExecutionError("网页读取已取消。")
 
 
 __all__ = [

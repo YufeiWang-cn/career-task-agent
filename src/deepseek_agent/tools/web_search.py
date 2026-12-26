@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -21,6 +22,7 @@ from .base import (
     ToolExecutionContext,
     ToolExecutionError,
 )
+from .web_requests import WebRequestBatch
 from .web_sources import (
     PublicWebUrlError,
     normalize_public_web_url,
@@ -31,7 +33,6 @@ from .web_sources import (
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 DEFAULT_SEARCH_TIMEOUT_SECONDS = 20.0
-SEARCH_POLL_INTERVAL_SECONDS = 0.1
 DEFAULT_MAX_RESULTS = 5
 DEFAULT_MINIMUM_SCORE = 0.25
 MAX_RESULTS = 10
@@ -459,25 +460,23 @@ class WebSearchTool(Tool):
         context: ToolExecutionContext,
     ) -> str:
         validated = self._validate_arguments(arguments)
-        self._raise_if_cancelled(context)
-        timeout_seconds = self._effective_timeout(context)
+        timeout = self.timeout_seconds or DEFAULT_SEARCH_TIMEOUT_SECONDS
         if validated.scope == "balanced":
-            payload = self._execute_balanced(
-                validated,
-                timeout_seconds=timeout_seconds,
-                context=context,
-            )
+            with WebRequestBatch(context, "联网搜索", timeout, size=2) as batch:
+                payload = self._execute_balanced(validated, batch)
         else:
-            self._record_request(validated)
-            response = self._search_scope(
+            request = partial(
+                self._search_scope,
                 query=validated.query,
                 scope=validated.scope,
                 max_results=validated.max_results,
                 topic=validated.topic,
                 time_range=validated.time_range,
-                timeout_seconds=timeout_seconds,
             )
-            self._raise_if_cancelled(context, dispatched=True)
+            with WebRequestBatch(context, "联网搜索", timeout) as batch:
+                future = batch.submit(request)
+                self._record_request(validated)
+                response = batch.result(future)
             payload = self._normalize_response(
                 response,
                 query=validated.query,
@@ -489,33 +488,10 @@ class WebSearchTool(Tool):
             payload["provider_request_count"] = 1
         return json.dumps(payload, ensure_ascii=False)
 
-    def _completed_searches(
-        self,
-        futures: Iterable[Future[JsonObject]],
-        context: ToolExecutionContext,
-    ) -> Iterator[Future[JsonObject]]:
-        """即使两路都没有返回，也能感知停止信号和整批搜索的期限。"""
-        pending = set(futures)
-        while pending:
-            self._raise_if_cancelled(context, dispatched=True)
-            timeout = None
-            if context.deadline is not None:
-                remaining = max(0.0, context.deadline - context.clock())
-                timeout = min(SEARCH_POLL_INTERVAL_SECONDS, remaining)
-            elif context.should_cancel is not None:
-                timeout = SEARCH_POLL_INTERVAL_SECONDS
-            done, pending = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
-            for future in done:
-                # 在单路异常处理之外中断整批，避免把停止误报为部分搜索失败。
-                self._raise_if_cancelled(context, dispatched=True)
-                yield future
-
     def _execute_balanced(
         self,
         arguments: SearchArguments,
-        *,
-        timeout_seconds: float,
-        context: ToolExecutionContext,
+        batch: WebRequestBatch,
     ) -> JsonObject:
         international_query = arguments.international_query
         if international_query is None:
@@ -527,45 +503,36 @@ class WebSearchTool(Tool):
         groups: JsonObject = {}
         errors: JsonObject = {}
         futures: dict[Future[JsonObject], tuple[str, str, int]] = {}
-        # 停止时只取消尚未启动的任务。正在执行的 HTTP 请求自行结束，不等待或合并迟到结果。
-        executor = ThreadPoolExecutor(
-            max_workers=2,
-            thread_name_prefix="web-search",
-        )
-        try:
-            for scope, (query, max_results) in requests.items():
-                self._raise_if_cancelled(context, dispatched=bool(futures))
-                future = executor.submit(
-                    self._search_scope,
+        for scope, (query, max_results) in requests.items():
+            request = partial(
+                self._search_scope,
+                query=query,
+                scope=scope,
+                max_results=max_results,
+                topic=arguments.topic,
+                time_range=arguments.time_range,
+            )
+            future = batch.submit(request)
+            futures[future] = (scope, query, max_results)
+            self._record_request(arguments)
+        for future in batch.completed(futures):
+            scope, query, max_results = futures[future]
+            try:
+                response = future.result()
+                groups[scope] = self._normalize_response(
+                    response,
                     query=query,
-                    scope=scope,
-                    max_results=max_results,
                     topic=arguments.topic,
                     time_range=arguments.time_range,
-                    timeout_seconds=timeout_seconds,
+                    max_results=max_results,
+                    requested_scope=scope,
                 )
-                futures[future] = (scope, query, max_results)
-                self._record_request(arguments)
-            for future in self._completed_searches(futures, context):
-                scope, query, max_results = futures[future]
-                try:
-                    response = future.result()
-                    groups[scope] = self._normalize_response(
-                        response,
-                        query=query,
-                        topic=arguments.topic,
-                        time_range=arguments.time_range,
-                        max_results=max_results,
-                        requested_scope=scope,
-                    )
-                except Exception as error:
-                    # 任何一方的异常都不应丢弃另一方已成功的部分结果；
-                    # 未预期的异常同样归入该 scope 的错误说明。
-                    errors[scope] = str(error) or type(error).__name__
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
+            except Exception as error:
+                # 任何一方的异常都不应丢弃另一方已成功的部分结果；
+                # 未预期的异常同样归入该 scope 的错误说明。
+                errors[scope] = str(error) or type(error).__name__
 
-        self._raise_if_cancelled(context, dispatched=True)
+        batch.check()
         if not groups:
             details = "；".join(
                 f"{scope}: {message}" for scope, message in sorted(errors.items())
@@ -819,27 +786,6 @@ class WebSearchTool(Tool):
         return len(value) >= 12 and not any(
             marker in normalized for marker in PLACEHOLDER_MARKERS
         )
-
-    def _effective_timeout(self, context: ToolExecutionContext) -> float:
-        timeout_seconds = self.timeout_seconds or DEFAULT_SEARCH_TIMEOUT_SECONDS
-        if context.deadline is None:
-            return timeout_seconds
-        remaining = context.deadline - context.clock()
-        if remaining <= 0:
-            raise ToolExecutionError("联网搜索超过执行期限。")
-        return min(timeout_seconds, remaining)
-
-    @staticmethod
-    def _raise_if_cancelled(context: ToolExecutionContext, *, dispatched: bool = False) -> None:
-        if context.timed_out:
-            message = "联网搜索超过执行期限。"
-        elif context.cancellation_requested:
-            message = "联网搜索已取消。"
-        else:
-            return
-        if dispatched:
-            message += "已提交的搜索可能消耗服务额度，请先核对用量。"
-        raise ToolExecutionError(message, side_effect_possible=dispatched)
 
     def _normalize_response(
         self,
