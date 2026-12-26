@@ -38,6 +38,7 @@ class Sidebar(QWidget):
         self._agent = agent
         self._projects: dict[str, str] = {}
         self._groups: dict[str | None, list[tuple[str, str]]] = {}
+        self.session_ids: frozenset[str] | None = None
         self.setObjectName("sidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setMinimumWidth(204)
@@ -123,8 +124,11 @@ class Sidebar(QWidget):
             projects = {p.id: p.name for p in self._agent.list_projects()}
             sessions = self._agent.list_sessions()
         except Exception as error:
+            self.session_ids = None
             self._failure(error)
             return
+        # 供主窗口同步草稿，搜索只过滤显示内容，不改变这份会话快照。
+        self.session_ids = frozenset(session.id for session in sessions)
         self._projects = projects
         self._groups = {key: [] for key in [*projects, None]}
         for session in sessions:
@@ -200,11 +204,11 @@ class Sidebar(QWidget):
 
     def _open(self, item: QTreeWidgetItem) -> None:
         if item.parent() is not None:
-            self._load(item.data(0, _ID))
+            self.open_session(item.data(0, _ID))
 
-    def _load(self, session_id: str) -> None:
+    def open_session(self, session_id: str, *, reset_filter: bool = False) -> None:
         if session_id != self._agent.session_id:
-            self._change(partial(self._agent.load_session, session_id))
+            self._change(partial(self._agent.load_session, session_id), reset_filter=reset_filter)
 
     def _rename(self, key: str, name: str, project: bool) -> None:
         kind = "项目" if project else "会话"
@@ -244,7 +248,7 @@ class Sidebar(QWidget):
         # 捕获菜单打开时的标识，刷新或焦点变动不会改为操作另一条会话。
         key, name = item.data(0, _ID), item.text(0)
         menu.addSeparator()
-        menu.addAction("打开会话", partial(self._load, key))
+        menu.addAction("打开会话", partial(self.open_session, key))
         menu.addAction("重命名会话", partial(self._rename, key, name, False))
         move = menu.addMenu("移动到项目")
         for target in self._groups:

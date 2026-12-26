@@ -282,7 +282,7 @@ class WorkspaceTests(unittest.TestCase):
         self.clipboard.reset_mock()
         self.win.log.anchorClicked.emit(QUrl("copy:0"))
         self.clipboard.setText.assert_not_called()
-        self.win.sidebar._load(original)
+        self.win.sidebar.open_session(original)
         details = self.win.log.details
         self.assertIn(("calculator · 结果", "42", ""), details)
         self.assertIn(("calculator · 参数", arguments, "json"), details)
@@ -299,17 +299,132 @@ class WorkspaceTests(unittest.TestCase):
         self.win.open_settings.click()
         self.edit.assert_not_called()
         self.win.fill("乙的草稿")
-        self.win.sidebar._load(first)
+        self.win.sidebar.open_session(first)
         self.assertEqual(self.win.prompt.toPlainText(), "甲的草稿")
-        self.win.sidebar._load(second)
+        self.win.sidebar.open_session(second)
         self.assertEqual(self.win.prompt.toPlainText(), "乙的草稿")
         self.win.prompt.clear()
-        self.win.sidebar._load(first)
+        self.win.sidebar.open_session(first)
         self.win.prompt.clear()
-        self.win.sidebar._load(second)
+        self.win.sidebar.open_session(second)
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.win.open_settings.click()
         self.edit.assert_called_once_with(self.win)
+
+    def test_other_drafts_rotate_oldest_first_and_disappear_as_drafts_clear(self):
+        button = self.win.other_drafts
+        self.assertFalse(button.isVisible())
+        drafts = []
+        for text in ("  甲\n第二行\n", "乙\n\n保留空行", "丙\n\t保留缩进  "):
+            if drafts:
+                self.win.new_session()
+            self.win.prompt.setPlainText(text)
+            drafts.append((self.agent.session_id, text))
+
+        for session_id, text in drafts:
+            self.assertTrue(button.isVisible())
+            self.assertEqual(button.text(), "其他草稿 · 2")
+            button.click()
+            self.assertEqual(self.agent.session_id, session_id)
+            self.assertEqual(self.win.prompt.toPlainText(), text)
+
+        self.win.prompt.clear()
+        button.click()
+        self.assertEqual(button.text(), "其他草稿 · 1")
+        self.win.prompt.clear()
+        button.click()
+        self.assertEqual(self.win.prompt.toPlainText(), drafts[1][1])
+        self.assertFalse(button.isVisible())
+        self.win.prompt.clear()
+        self.win.open_settings.click()
+        self.edit.assert_called_once_with(self.win)
+
+    def test_draft_navigation_reuses_unfiltered_sidebar_and_drops_deleted_sessions(self):
+        first = self.agent.session_id
+        self.win.fill("甲的草稿")
+        with patch.object(self.agent, "list_sessions", wraps=self.agent.list_sessions) as scan:
+            self.win.new_session()
+            scan.assert_called_once_with()
+        second = self.agent.session_id
+        self.win.fill("乙的草稿")
+        self.win.sidebar.search.setText("不匹配的会话标题")
+        self.win.reload()
+        self.assertTrue(self.win.other_drafts.isVisible())
+        with patch("deepseek_agent.desktop.sidebar._confirm", return_value=True):
+            self.win.sidebar._delete_session(first, "会话甲", None)
+            self.assertFalse(self.win.other_drafts.isVisible())
+            self.assertEqual(self.win.prompt.toPlainText(), "乙的草稿")
+            self.win.sidebar._delete_session(second, "会话乙", None)
+        self.assertNotEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.win.open_settings.click()
+        self.edit.assert_called_once_with(self.win)
+
+    def test_sidebar_refresh_failure_after_switch_does_not_discard_draft(self):
+        self.win.new_session()
+        self.win.fill("新会话的草稿")
+        with (
+            patch.object(self.agent, "list_sessions", side_effect=OSError("读取失败")),
+            patch.object(self.win.sidebar, "_failure") as failure,
+        ):
+            self.win.new_session()
+            self.win.fill("下一份草稿")
+            self.win.new_session()
+        self.assertEqual(failure.call_count, 2)
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 2")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "新会话的草稿")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "下一份草稿")
+
+    def test_other_drafts_failed_switch_preserves_filter_and_both_drafts(self):
+        first = self.agent.session_id
+        self.win.fill("甲\n原文")
+        self.win.new_session()
+        second = self.agent.session_id
+        self.win.fill("乙\n原文")
+        search = self.win.sidebar.search
+        search.setText("没有会话匹配的筛选词")
+        with (
+            patch.object(self.agent, "load_session", side_effect=OSError("读取失败")) as load,
+            patch.object(self.win.sidebar, "_failure") as failure,
+        ):
+            self.win.other_drafts.click()
+        load.assert_called_once_with(first)
+        failure.assert_called_once()
+        self.assertEqual(search.text(), "没有会话匹配的筛选词")
+        self.assertEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "乙\n原文")
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 1")
+        self.win.other_drafts.click()
+        self.assertEqual(search.text(), "")
+        self.assertEqual(self.agent.session_id, first)
+        self.assertEqual(self.win.prompt.toPlainText(), "甲\n原文")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "乙\n原文")
+
+    def test_other_drafts_skip_whitespace_and_lock_until_turn_finishes(self):
+        self.win.prompt.setPlainText(" \t\n　")
+        self.win.new_session()
+        self.win.fill("待继续的内容")
+        button = self.win.other_drafts
+        self.assertFalse(button.isVisible())
+        self.win.new_session()
+        current = self.agent.session_id
+        self.assertTrue(button.isVisible())
+        self.assertEqual(button.text(), "其他草稿 · 1")
+        draft = self._start_turn_with_draft()
+        self.assertFalse(button.isEnabled())
+        button.click()
+        self.assertEqual(self.agent.session_id, current)
+        self.assertEqual(self.win.prompt.toPlainText(), draft)
+        self.model.release.set()
+        self.finish()
+        self.assertTrue(button.isEnabled())
+        button.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "待继续的内容")
 
     def assert_draft_question(self, *drafts):
         self.question.assert_called_once()
@@ -351,9 +466,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assert_draft_question(hidden, current)
         self.assertTrue(self.win.isVisible())
         self.assertEqual(self.win.prompt.toPlainText(), current)
-        self.win.sidebar._load(first)
+        self.win.sidebar.open_session(first)
         self.assertEqual(self.win.prompt.toPlainText(), hidden)
-        self.win.sidebar._load(second)
+        self.win.sidebar.open_session(second)
         self.assertEqual(self.win.prompt.toPlainText(), current)
 
     def test_closing_without_drafts_skips_confirmation(self):

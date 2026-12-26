@@ -185,6 +185,9 @@ class WorkspaceWindow(QMainWindow):
         self.status = label("Enter 发送    ·    Shift+Enter 换行")
         self.status.setMinimumWidth(40)
         row.addWidget(self.status, 1)
+        self.other_drafts = button("", self.open_next_draft, "secondary")
+        self.other_drafts.setToolTip("保留当前输入，按离开会话的顺序切换到其他草稿")
+        row.addWidget(self.other_drafts)
         self.clear = button("清空对话", self.clear_chat)
         row.addWidget(self.clear)
         self.submit = button("发送   ↗", self.send, "primary")
@@ -205,14 +208,17 @@ class WorkspaceWindow(QMainWindow):
     def reload(self, *, reset: bool = True) -> None:
         if self.current_id != self.agent.session_id:
             draft = self.prompt.toPlainText()
-            if draft and any(item.id == self.current_id for item in self.agent.list_sessions()):
+            if draft:
                 self.drafts[self.current_id] = draft
             self.current_id = self.agent.session_id
             self.prompt.setPlainText(self.drafts.pop(self.current_id, ""))
             self.prompt.moveCursor(QTextCursor.MoveOperation.End)
-        if reset and self.drafts:
-            alive = {item.id for item in self.agent.list_sessions()}
+        alive = self.sidebar.session_ids
+        if reset and self.drafts and alive is not None:
             self.drafts = {key: value for key, value in self.drafts.items() if key in alive}
+        count = len(self._other_draft_ids())
+        self.other_drafts.setText(f"其他草稿 · {count}")
+        self.other_drafts.setVisible(count > 0)
         self.title.setText(self.agent.session_title[:24])
         self.title.setToolTip(self.agent.session_title)
         self.log.show_history(self.agent, reset=reset)
@@ -256,11 +262,23 @@ class WorkspaceWindow(QMainWindow):
         self.log.show_history(self.agent, earlier=True)
         self.earlier.setVisible(bool(self.log.start))
 
+    def _other_draft_ids(self) -> list[str]:
+        # 每次切回时会从字典中取出草稿，再次离开时重新排到末尾。
+        return [key for key, text in self.drafts.items() if text.strip()]
+
+    def open_next_draft(self) -> None:
+        if self.worker:
+            return
+        targets = self._other_draft_ids()
+        if not targets:
+            return
+        self.sidebar.open_session(targets[0], reset_filter=True)
+        if self.current_id == targets[0]:
+            self.prompt.setFocus()
+            self.status.setText("已切换到草稿，可继续编辑。")
+
     def _draft_count(self) -> int:
-        # 当前会话的草稿只在编辑框里，其余会话的草稿只在内存中。
-        return int(bool(self.prompt.toPlainText().strip())) + sum(
-            bool(text.strip()) for text in self.drafts.values()
-        )
+        return int(bool(self.prompt.toPlainText().strip())) + len(self._other_draft_ids())
 
     def configure(self) -> None:
         if self.worker:
@@ -268,7 +286,7 @@ class WorkspaceWindow(QMainWindow):
             return
         drafts = self._draft_count()
         if drafts:
-            self.status.setText(f"有 {drafts} 个会话含未发送的草稿，请先发送或清空。")
+            self.status.setText(f"请先发送或清空 {drafts} 份草稿。")
             return
         self.edit(self)
 
@@ -383,6 +401,7 @@ class WorkspaceWindow(QMainWindow):
             self.open_settings,
             self.model,
             self.earlier,
+            self.other_drafts,
             self.clear,
         ):
             widget.setEnabled(not busy)
