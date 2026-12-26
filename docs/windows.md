@@ -6,7 +6,7 @@ Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单
 
 ## 下载与安装
 
-1. 在官方发布页展开 **Assets**，选择 `CareerTask-Setup-0.2.1.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
+1. 在官方发布页展开 **Assets**，选择 `CareerTask-Setup-0.2.2.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
 2. 确认仓库为 `YufeiWang-cn/career-task-agent`。本版**未进行代码签名**，Windows 可能提示未知发布者或阻止运行。可用支持 SHA-256 的文件校验工具对比发布页上的完整摘要。摘要只能核对文件是否一致。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
 3. 双击安装包，按向导选择安装位置和快捷方式。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\CareerTask`。以后从开始菜单的 **职行助手 CareerTask Agent** 或桌面快捷方式启动，也可以双击安装目录的 `CareerTask.exe`。请保持整个程序目录完整。
 
@@ -30,14 +30,20 @@ Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单
 | 看大段代码或工具信息 | 点对应的“全屏查看”或“复制”。参数和结果各有入口。按 F11 切换全屏，Esc 返回。 |
 | 查找历史对话 | Ctrl+Shift+F 搜索会话。对话内 Ctrl+F 查找已载入的文字，F3 和 Shift+F3 跳转。更多历史可点“更早消息”。 |
 | 发送或换行 | Enter 发送，Shift+Enter 换行。草稿按会话暂存在当前窗口，退出前请自行保存。 |
-| 找回其他会话的草稿（仅 Qt 源码版） | 点输入框下方的“其他草稿”。数字只统计其他会话，连续点击可按离开会话的顺序轮换。切换成功后清除侧栏搜索，保留原会话的输入。任务进行时暂不可切换。 |
+| 找回其他会话的草稿（v0.2.2 起） | 点输入框下方的“其他草稿”。数字只统计其他会话，连续点击可按离开会话的顺序轮换。切换成功后清除侧栏搜索，保留原会话的输入。任务进行时暂不可切换。 |
 | 管理项目 | 点击“新建项目”，右键项目或会话可以重命名、移动会话或删除。 |
 | 核对求职信息 | “求职记忆”按内容查看来源或删除事实。“求职报告”查看依据、审阅并导出。 |
 | 调整模型调用 | 在“模式与设置”打开[开发者模式](developers.md)，设置工具加载方式、预算和自定义指令，保存后用“运行检查”查看调用信息。 |
 
+### 继续编辑未发送的内容
+
+在会话里写下一个问题，先不发送，点“新建对话”。再点“其他草稿”，就可以回到刚才的问题。下图中，当前会话和另外两个会话各有一份草稿。
+
+![输入框中的示例文字与其他草稿入口](images/desktop-drafts.png)
+
 ## 更新与卸载
 
-> 退出前请检查各会话的未发送消息。Windows v0.2.0 和 v0.2.1 不会提示丢弃草稿。当前 Qt 源码版会提示还有多少个会话含草稿，默认选择“返回工作台”。确认退出会丢弃草稿，正在运行的任务也会停止。
+> 从 v0.2.0 或 v0.2.1 升级前，请先保存各会话的未发送消息。这两个版本不会提示丢弃草稿。v0.2.2 起，退出时会提示有多少个会话含草稿，默认选择“返回工作台”。确认退出会丢弃草稿，正在运行的任务也会停止。
 
 ![关于窗口左下角的“检查更新”和“管理安装”按钮，数据路径为示例](images/desktop-about.png)
 
@@ -68,7 +74,7 @@ $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $python -m pip install -e ".[desktop]" "pyinstaller>=6,<7" packaging
 & $python packaging/desktop.py --self-check
 .\packaging\windows\build.ps1 -Python $python -ISCC "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-Get-FileHash .\dist\CareerTask-Setup-0.2.1.exe -Algorithm SHA256
+Get-FileHash .\dist\CareerTask-Setup-0.2.2.exe -Algorithm SHA256
 ```
 
 [构建脚本](../packaging/windows/build.ps1) 使用 PyInstaller 的目录模式，检查提示词和图标，生成第三方许可说明，用临时档案执行离屏自检后编译安装包。版本号来自 [pyproject.toml](../pyproject.toml)。Qt、PySide6 与 Shiboken 采用动态链接，许可文本、对应版本源码获取地址及替换说明见安装目录的 `THIRD-PARTY-NOTICES.txt`。
