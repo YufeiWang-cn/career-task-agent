@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 class WorkspaceWindow(QMainWindow):
     was_maximized = False
     ready_hint = "Enter 发送    ·    Shift+Enter 换行"
+    stopping_hint = "正在停止，请稍候…"
 
     def __init__(
         self,
@@ -96,7 +97,7 @@ class WorkspaceWindow(QMainWindow):
         self.stack.addWidget(self.log)
         layout.addWidget(self.stack, 1)
         self.footer(layout)
-        self.log.notice.connect(self.status.setText)
+        self.log.notice.connect(self._show_notice)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.drain)
         self.shortcuts = []
@@ -302,7 +303,7 @@ class WorkspaceWindow(QMainWindow):
 
     def configure(self) -> None:
         if self.worker:
-            self.status.setText("请先完成当前任务。")
+            self._show_progress("请先完成当前任务。")
             return
         drafts = self._draft_count()
         if drafts:
@@ -353,7 +354,7 @@ class WorkspaceWindow(QMainWindow):
             )
             self.log.setTextCursor(cursor)
             if not self.log.find(text, flags):
-                self.status.setText("已载入的消息中没有找到匹配内容。")
+                self._show_notice("已载入的消息中没有找到匹配内容。")
 
     def filter(self) -> None:
         self.sidebar.show()
@@ -480,10 +481,23 @@ class WorkspaceWindow(QMainWindow):
             return "，原问题在“其他草稿”中。"
         return "，原问题已保留在输入框。"
 
+    @property
+    def _stopping(self) -> bool:
+        # 停止信号到下一轮才会清除，只有当前任务仍在收尾时需要保留提示。
+        return self.worker is not None and self.bridge.cancel.is_set()
+
+    def _show_progress(self, text: str) -> None:
+        if not self._stopping:
+            self.status.setText(text)
+
+    def _show_notice(self, text: str) -> None:
+        """等待停止时仍可查找、复制，操作反馈与停止提示同时可见。"""
+        self.status.setText(f"{self.stopping_hint}　{text}" if self._stopping else text)
+
     def stop(self) -> None:
         self.bridge.cancel.set()
         self.submit.setEnabled(False)
-        self.status.setText("正在停止，请稍候…")
+        self.status.setText(self.stopping_hint)
 
     def approve(self, pending: Pending) -> None:
         try:
@@ -512,10 +526,11 @@ class WorkspaceWindow(QMainWindow):
             elif kind == "plan_updated":
                 self.update_plan(value)
             elif kind == "tool_call":
-                self.log.append_live(f"\n正在调用　{value.name}\n")
-                self.status.setText(f"正在调用 {value.name}")
+                # 日志记录请求，当前进度由状态栏显示。排队的请求可能已结束或被拒绝。
+                self.log.append_live(f"\n工具请求　{value.name}\n")
+                self._show_progress(f"正在调用 {value.name}")
             elif kind == "tool_result":
-                self.status.setText("工具已返回，正在整理…")
+                self._show_progress("工具已返回，正在整理…")
             elif kind == "approval":
                 self.approve(value)
             else:

@@ -147,6 +147,14 @@ class WorkspaceCase(unittest.TestCase):
         self.assertEqual(self.agent.last_turn_outcome.status, status)
         self.assertTrue(self.bridge.events.empty())
 
+    def queue_tool_progress(self, request):
+        # 等工具执行完再处理界面事件，第二次模型调用由测试放行。
+        self.model.responses.extend([(request,), (self.model.release, TextDelta("后续回复"))])
+        target = len(self.model.requests) + 2
+        self.send("处理任务")
+        self.win.timer.stop()
+        self.wait_for(lambda: len(self.model.requests) == target)
+
     def stop_after_last_text(self, prompt):
         # 让最后一次读取只返回流结束，停止后不会再有一个文本分片触发检查。
         self.model.responses.append((TextDelta("最后一段"), self.model.release))
@@ -337,6 +345,25 @@ class CareerQuickActionTests(WorkspaceCase):
 
 class StandardCareerTests(WorkspaceCase):
     mode = "career"
+
+    def test_exit_keeps_stopping_status_while_processing_queued_plan(self):
+        plan = dict(kind="execution", scope="entire_plan", plan=[
+            dict(step="核对经历", status="in_progress"), dict(step="模拟面试", status="pending"),
+        ])
+        self.queue_tool_progress(ToolCallRequest("plan", "update_plan", json.dumps(plan)))
+        self.question.return_value = True
+        self.assertFalse(self.win.close())
+        self.assertTrue(self.win.exiting)
+        self.win.drain()
+        self.assertTrue(self.win.status.text().startswith("正在停止"))
+        self.assertTrue(self.win.plan.isVisible())
+        self.assertEqual(self.win.plan.text(), "计划 0/2")
+        self.model.release.set()
+        self.win.timer.start()
+        self.finish(RunStatus.CANCELLED)
+        self.assertEqual(self.agent.current_plan.steps[0].step, "核对经历")
+        self.assertFalse(self.win.isVisible())
+        self.question.assert_called_once()
 
     def test_stop_after_last_text_preserves_both_career_drafts(self):
         original = "  面试准备\n请按岗位提问  "
@@ -663,6 +690,73 @@ class WorkspaceTests(WorkspaceCase):
         self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
         self.assertEqual(len(self.model.requests), 2)
 
+    def test_stop_keeps_priority_over_tool_progress_and_retains_reader_feedback(self):
+        self.model.responses.append((TextDelta("已有回答"),))
+        self.send("第一轮")
+        self.finish()
+        self.queue_tool_progress(ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'))
+        self.win.submit.click()
+        stopping = self.win.status.text()
+        self.assertIn("正在停止", stopping)
+        self.win.drain()
+        self.assertEqual(self.win.status.text(), stopping)
+        self.assertIn("工具请求　calculator", self.win.log.toPlainText())
+        self.assertFalse(self.win.submit.isEnabled())
+        self.win.configure()
+        self.edit.assert_not_called()
+        self.assertEqual(self.win.status.text(), stopping)
+        self.win.search.setText("不会匹配的词")
+        self.win.find_next()
+        self.assertIn("没有找到", self.win.status.text())
+        self.assertTrue(self.win.status.text().startswith("正在停止"))
+        self.win.log.anchorClicked.emit(QUrl("copy:0"))
+        self.clipboard.setText.assert_called_once_with("已有回答")
+        self.assertIn("已复制", self.win.status.text())
+        self.assertTrue(self.win.status.text().startswith("正在停止"))
+        self.model.release.set()
+        self.win.timer.start()
+        self.finish(RunStatus.CANCELLED)
+        self.assertTrue(self.win.status.text().startswith("已停止"))
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.win.find_next()
+        self.assertNotIn("正在停止", self.win.status.text())
+        self.model.responses.append((TextDelta("新回复"),))
+        self.send("下一轮")
+        self.assertEqual(self.win.status.text(), "正在思考…")
+        self.finish()
+        self.assertEqual(self.win.status.text(), "已完成")
+
+    def test_stop_after_worker_finished_keeps_actual_completed_result(self):
+        self.model.responses.append((TextDelta("已经保存"),))
+        self.send("完成任务")
+        self.win.timer.stop()
+        self.wait_for(lambda: not self.win.worker.is_alive())
+        self.win.submit.click()
+        self.win.drain()
+        self.finish()
+        self.assertEqual(self.win.status.text(), "已完成")
+        self.assertIn("已经保存", self.win.log.toPlainText())
+
+    def test_stop_before_queued_approval_denies_write_without_opening_a_dialog(self):
+        request = ToolCallRequest(
+            "write", "write_text_file", '{"path":"pending.txt","content":"待确认"}'
+        )
+        self.model.responses.append((request,))
+        self.send("等待写入")
+        self.win.timer.stop()
+        self.wait_for(
+            lambda: self.agent.run_status is RunStatus.WAITING_APPROVAL
+            and self.bridge.events.qsize() >= 2
+        )
+        with patch.object(self.win, "show_dialog") as show:
+            self.win.submit.click()
+            self.win.timer.start()
+            self.finish(RunStatus.CANCELLED)
+            show.assert_not_called()
+        self.assertIn("均未执行", self.win.status.text())
+        self.assertFalse((self.workspace / "pending.txt").exists())
+        self.assertEqual(len(self.model.requests), 1)
+
     def test_text_and_tool_in_one_event_batch_keep_original_order(self):
         self.model.responses.extend([
             (
@@ -678,6 +772,7 @@ class WorkspaceTests(WorkspaceCase):
         self.win.drain()
         live = self.win.log.toPlainText()
         self.assertLess(live.index("首先计算"), live.index("calculator"))
+        self.assertEqual(self.win.status.text(), "工具已返回，正在整理…")
         self.model.release.set()
         self.win.timer.start()
         self.finish()
@@ -712,7 +807,12 @@ class WorkspaceTests(WorkspaceCase):
         self.assertIn("收到决定", self.win.log.toPlainText())
 
     def test_stop_at_approval_never_reenters_model(self):
-        self._approve_write("stop")
+        with patch.object(self.win.status, "setText", wraps=self.win.status.setText) as show:
+            self._approve_write("stop")
+        messages = [call.args[0] for call in show.call_args_list]
+        self.assertIn("正在调用 write_text_file", messages)
+        self.assertTrue(messages[-2].startswith("正在停止"))
+        self.assertTrue(messages[-1].startswith("已停止"))
         self.assertTrue(self.bridge.cancel.is_set())
         self.assertEqual(len(self.model.requests), 1)
         self.assertNotIn("收到决定", self.win.log.toPlainText())
