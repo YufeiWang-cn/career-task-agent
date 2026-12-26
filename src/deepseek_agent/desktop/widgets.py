@@ -35,7 +35,7 @@ class ExitDialog(QMessageBox):
         self.setIcon(QMessageBox.Icon.Warning)
         self.setTextFormat(Qt.TextFormat.PlainText)
         if drafts:
-            message = f"有 {drafts} 个会话含未发送的草稿，退出后无法恢复。"
+            message = f"还有 {drafts} 份未发送的草稿，退出后无法恢复。"
             if running:
                 message += "\n当前任务也会停止。"
             action = "丢弃草稿并退出"

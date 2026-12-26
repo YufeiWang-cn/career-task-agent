@@ -31,6 +31,7 @@ from deepseek_agent.desktop.widgets import ExitDialog
 from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.models import TextDelta, ToolCallRequest
+from deepseek_agent.reliability.errors import RetryableModelError
 
 
 class ScriptedModel:
@@ -44,6 +45,8 @@ class ScriptedModel:
     def stream(self, messages, tools):
         self.requests.append(messages[-1])
         for event in self.responses.popleft():
+            if isinstance(event, Exception):
+                raise event
             if event is self.release:
                 if not self.release.wait(10):
                     raise TimeoutError("等待测试放行超时")
@@ -178,10 +181,220 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.agent.history(), [])
         self.assertNotIn("尚未生成完", self.win.log.toPlainText())
         self.assertIs(self.win.stack.currentWidget(), self.win.welcome)
+        self.assertEqual(self.win.prompt.toPlainText(), "第一轮")
+        self.assertEqual(len(self.model.requests), 1)
         self.send("第二轮")
         self.finish()
         self.assertFalse(self.bridge.cancel.is_set())
         self.assertIn("下一轮正常", self.win.log.toPlainText())
+
+    def fail_stream(self, prompt, next_draft=""):
+        self.model.responses.append((
+            TextDelta("未完成的片段"), self.model.release, RetryableModelError("中断"),
+        ))
+        self.send(prompt)
+        self.wait_for(lambda: "未完成的片段" in self.win.log.toPlainText())
+        if next_draft:
+            self.win.prompt.setPlainText(next_draft)
+        self.model.release.set()
+        self.finish(RunStatus.FAILED)
+        self.errors.assert_called_once()
+        self.errors.reset_mock()
+        self.assertFalse(self.agent.last_turn_outcome.history_preserved)
+        self.assertEqual(self.agent.history(), [])
+
+    def test_interrupted_stream_restores_exact_prompt_until_manual_resubmit(self):
+        source = "  工作经历\n\t项目与职责  \n"
+        self.fail_stream(source)
+        self.assertEqual(self.win.prompt.toPlainText(), source)
+        self.assertIn("输入框", self.win.status.text())
+        self.assertNotIn("未完成的片段", self.win.log.toPlainText())
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertEqual(len(self.model.requests), 1)
+        self.model.responses.append((TextDelta("完成"),))
+        self.win.submit.click()
+        self.finish()
+        self.assertEqual(self.model.requests[-1]["content"], source.strip())
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertEqual(len(self.agent.history()), 2)
+
+    def test_interrupted_prompt_and_new_draft_rotate_without_mixing(self):
+        source = "失败的问题\n  示例"
+        newer = "另一个问题\n\t尚未发送"
+        self.fail_stream(source, newer)
+        self.assertEqual(self.win.prompt.toPlainText(), newer)
+        self.assertIn("其他草稿", self.win.status.text())
+        self.win.sidebar.show()
+        self.win.resize(730, 620)
+        self.app.processEvents()
+        label = self.win.status
+        self.assertTrue(label.wordWrap())
+        self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+        self.assertFalse(label.geometry().intersects(self.win.other_drafts.geometry()))
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(source, newer)
+        self.win.configure()
+        self.edit.assert_not_called()
+        self.win.sidebar.search.setText("保留搜索")
+        with patch.object(self.agent, "load_session") as load:
+            for expected in [source, newer]:
+                self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 1")
+                self.win.other_drafts.click()
+                self.assertEqual(self.win.prompt.toPlainText(), expected)
+            load.assert_not_called()
+        self.assertEqual(self.win.sidebar.search.text(), "保留搜索")
+        self.win.prompt.clear()
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), source)
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_original_typed_again_is_not_duplicated(self):
+        self.fail_stream("重复输入", "重复输入")
+        self.assertEqual(self.win.prompt.toPlainText(), "重复输入")
+        self.assertFalse(self.win.other_drafts.isVisible())
+
+    def test_interrupted_source_keeps_indentation_distinct_from_next_draft(self):
+        source = "    print(1)\n"
+        self.fail_stream(source, "print(1)")
+        self.assertTrue(self.win.other_drafts.isVisible())
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), source)
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "print(1)")
+
+    def test_unreadable_session_keeps_all_drafts_and_does_not_block_other_sessions(self):
+        first = self.agent.session_id
+        self.fail_stream("原问题", "接着写")
+        self.win.new_session()
+        second = self.agent.session_id
+        self.win.fill("第二个会话")
+        path = next(self.win.directory.rglob(f"{first}.json"))
+        original = path.read_bytes()
+        path.write_text("{", encoding="utf-8")
+        with self.assertLogs("deepseek_agent.memory.json_store", level="WARNING"):
+            self.win.new_session()
+        current = self.agent.session_id
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 3")
+        with patch.object(self.win.sidebar, "_failure") as failure:
+            self.win.other_drafts.click()
+            failure.assert_called_once()
+        self.assertEqual(self.agent.session_id, current)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 3")
+        path.write_bytes(original)
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "第二个会话")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, first)
+        self.assertEqual(self.win.prompt.toPlainText(), "原问题")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "接着写")
+
+    def test_failed_delete_keeps_drafts_but_confirmed_delete_survives_refresh_error(self):
+        self.fail_stream("原文", "新草稿")
+        session = self.agent.session_id
+        with (
+            patch("deepseek_agent.desktop.sidebar._confirm", return_value=True),
+            patch.object(self.win.sidebar, "_failure") as failure,
+        ):
+            with patch.object(self.agent, "delete_session", side_effect=OSError("只读")):
+                self.win.sidebar._delete_session(session, "会话", None)
+            self.assertEqual(self.win.prompt.toPlainText(), "新草稿")
+            self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 1")
+            with patch.object(self.agent, "list_sessions", side_effect=OSError("读取失败")):
+                self.win.sidebar._delete_session(session, "会话", None)
+        self.assertEqual(failure.call_count, 2)
+        self.assertNotEqual(self.agent.session_id, session)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+
+    def test_sidebar_reopens_latest_edit_but_draft_button_rotates_oldest_first(self):
+        first = self.agent.session_id
+        self.fail_stream("原问题", "正在编辑")
+        self.win.new_session()
+        second = self.agent.session_id
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 2")
+        self.win.fill("第二个会话")
+        self.win.sidebar.open_session(first)
+        self.assertEqual(self.win.prompt.toPlainText(), "正在编辑")
+        self.win.sidebar.open_session(second)
+        self.assertEqual(self.win.prompt.toPlainText(), "第二个会话")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, first)
+        self.assertEqual(self.win.prompt.toPlainText(), "原问题")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "正在编辑")
+        with patch("deepseek_agent.desktop.sidebar._confirm", return_value=True):
+            self.win.sidebar._delete_session(first, "已删除", None)
+        self.assertEqual(self.win.other_drafts.text(), "其他草稿 · 1")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "第二个会话")
+        self.assertFalse(self.win.other_drafts.isVisible())
+
+    def test_stop_with_new_draft_recovers_old_question_only_for_manual_edit(self):
+        newer = self._start_turn_with_draft()
+        self.win.submit.click()
+        self.model.release.set()
+        self.finish(RunStatus.CANCELLED)
+        self.assertEqual(self.win.prompt.toPlainText(), newer)
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "继续工作")
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_thread_start_failure_leaves_prompt_and_window_usable(self):
+        original = "  保存缩进\n第二行 "
+        self.win.prompt.setPlainText(original)
+        with patch.object(threading.Thread, "start", side_effect=RuntimeError("busy")):
+            self.win.submit.click()
+        self.assertIsNone(self.win.worker)
+        self.assertFalse(self.win.timer.isActive())
+        self.assertTrue(self.win.sidebar.isEnabled())
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertEqual(self.model.requests, [])
+        self.assertFalse(self.win.log.streaming)
+        self.assertIs(self.win.stack.currentWidget(), self.win.welcome)
+
+    def test_recovery_during_exit_question_requires_consent_to_discard_new_draft(self):
+        self.model.responses.append((
+            TextDelta("前半段"), self.model.release, RetryableModelError("中断"),
+        ))
+        self.send("原问题里的私人信息")
+        self.wait_for(lambda: "前半段" in self.win.log.toPlainText())
+
+        def finish_before_answer(*args):
+            if self.question.call_count == 1:
+                self.model.release.set()
+                self.finish(RunStatus.FAILED)
+                self.errors.reset_mock()
+                return True
+            return False
+
+        self.question.side_effect = finish_before_answer
+        self.assertFalse(self.win.close())
+        self.assertEqual(self.question.call_count, 2)
+        self.assertIn("1 份", self.question.call_args.args[1])
+        self.assertNotIn("私人信息", self.question.call_args.args[1])
+        self.assertEqual(self.win.prompt.toPlainText(), "原问题里的私人信息")
+
+    def test_interruption_after_tool_result_keeps_history_without_proposing_replay(self):
+        self.model.responses.extend([
+            (ToolCallRequest(id="calc", name="calculator", arguments='{"expression":"6*7"}'),),
+            (TextDelta("计算中"), RetryableModelError("中断")),
+        ])
+        self.send("用工具计算")
+        self.finish(RunStatus.FAILED)
+        self.errors.assert_called_once()
+        self.errors.reset_mock()
+        self.assertTrue(self.agent.last_turn_outcome.history_preserved)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertIn("核对工具", self.win.status.text())
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.assertEqual(len(self.model.requests), 2)
 
     def test_text_and_tool_in_one_event_batch_keep_original_order(self):
         self.model.responses.extend([
@@ -236,6 +449,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.bridge.cancel.is_set())
         self.assertEqual(len(self.model.requests), 1)
         self.assertNotIn("收到决定", self.win.log.toPlainText())
+        self.assertTrue(self.agent.last_turn_outcome.history_preserved)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
 
     def test_tool_history_and_fenced_code_fullscreen_copy_restore_scroll(self):
         source = "def f():\n    return '" + "x" * 800 + "'"

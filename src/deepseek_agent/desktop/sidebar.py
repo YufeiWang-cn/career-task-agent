@@ -30,6 +30,7 @@ def _confirm(parent: QWidget, title: str, message: str) -> bool:
 
 class Sidebar(QWidget):
     changed = Signal()
+    session_deleted = Signal(str)
     settings_requested = Signal()
     update_requested = Signal()
 
@@ -38,7 +39,6 @@ class Sidebar(QWidget):
         self._agent = agent
         self._projects: dict[str, str] = {}
         self._groups: dict[str | None, list[tuple[str, str]]] = {}
-        self.session_ids: frozenset[str] | None = None
         self.setObjectName("sidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setMinimumWidth(204)
@@ -124,11 +124,8 @@ class Sidebar(QWidget):
             projects = {p.id: p.name for p in self._agent.list_projects()}
             sessions = self._agent.list_sessions()
         except Exception as error:
-            self.session_ids = None
             self._failure(error)
             return
-        # 供主窗口同步草稿，搜索只过滤显示内容，不改变这份会话快照。
-        self.session_ids = frozenset(session.id for session in sessions)
         self._projects = projects
         self._groups = {key: [] for key in [*projects, None]}
         for session in sessions:
@@ -226,9 +223,13 @@ class Sidebar(QWidget):
             self._change(partial(self._agent.delete_project, key))
 
     def _delete_session(self, key: str, name: str, project_id: str | None) -> None:
-        if _confirm(self, "删除会话", f"永久删除会话「{name}」？\n此操作无法撤销。"):
+        def delete() -> None:
             replacement = project_id if key == self._agent.session_id else None
-            self._change(partial(self._agent.delete_session, key, replacement_project_id=replacement))
+            deleted = self._agent.delete_session(key, replacement_project_id=replacement)
+            self.session_deleted.emit(deleted)
+
+        if _confirm(self, "删除会话", f"永久删除会话「{name}」及其草稿？\n此操作无法撤销。"):
+            self._change(delete)
 
     def _menu(self, item: QTreeWidgetItem | None) -> QMenu:
         menu = QMenu(self)
