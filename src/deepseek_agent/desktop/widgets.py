@@ -4,7 +4,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFrame, QGridLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+)
 
 
 def label(text: str, name: str = "muted") -> QLabel:
@@ -22,6 +24,29 @@ def button(text: str, action: Callable[[], None], role: str | None = None) -> QP
     if role:
         item.setProperty(role, True)
     return item
+
+
+class ExitDialog(QMessageBox):
+    """只显示未发送的草稿数量，默认保留窗口与当前任务。"""
+
+    def __init__(self, parent: QWidget, drafts: int, running: bool) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("退出职行助手")
+        self.setIcon(QMessageBox.Icon.Warning)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        if drafts:
+            message = f"有 {drafts} 个会话含未发送的草稿，退出后无法恢复。"
+            if running:
+                message += "\n当前任务也会停止。"
+            action = "丢弃草稿并退出"
+        else:
+            message = "当前任务仍在运行，退出将停止任务。"
+            action = "停止并退出"
+        self.setText(message)
+        self.exit_button = self.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
+        back = self.addButton("返回工作台", QMessageBox.ButtonRole.RejectRole)
+        self.setDefaultButton(back)
+        self.setEscapeButton(back)
 
 
 class Composer(QPlainTextEdit):

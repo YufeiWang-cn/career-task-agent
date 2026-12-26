@@ -27,6 +27,7 @@ except ModuleNotFoundError as error:
 from deepseek_agent import Agent, RunStatus, ToolExecutionStatus
 from deepseek_agent.desktop.bridge import ApprovalBridge
 from deepseek_agent.desktop.viewer import ApprovalDialog, DetailDialog
+from deepseek_agent.desktop.widgets import ExitDialog
 from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.models import TextDelta, ToolCallRequest
@@ -66,7 +67,22 @@ class WorkspaceTests(unittest.TestCase):
         self._patch(patch("socket.getaddrinfo", side_effect=AssertionError("禁止 DNS")))
         self.browser = self._patch(patch.object(QDesktopServices, "openUrl"))
         self.clipboard = self._patch(patch.object(QApplication, "clipboard")).return_value
+        run_exit = ExitDialog.exec
+        self.question = Mock(return_value=False)
+
+        def choose(dialog):
+            back = dialog.defaultButton()
+            self.assertIs(back, dialog.escapeButton())
+            self.assertEqual(back.text(), "返回工作台")
+            discard = self.question(dialog.windowTitle(), dialog.text(), dialog.exit_button.text())
+            QTimer.singleShot(0, (dialog.exit_button if discard else back).click)
+            return run_exit(dialog)
+
+        self._patch(patch.object(ExitDialog, "exec", choose))
         self.errors = self._patch(patch.object(QMessageBox, "exec", return_value=0))
+        self.warning = self._patch(
+            patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Ok)
+        )
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -97,6 +113,7 @@ class WorkspaceTests(unittest.TestCase):
         self.app.sendPostedEvents(self.win, QEvent.Type.DeferredDelete)
         self.browser.assert_not_called()
         self.errors.assert_not_called()
+        self.warning.assert_not_called()
 
     def wait_for(self, condition):
         deadline = time.monotonic() + 8
@@ -293,6 +310,145 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.win.open_settings.click()
         self.edit.assert_called_once_with(self.win)
+
+    def assert_draft_question(self, *drafts):
+        self.question.assert_called_once()
+        title, text, action = self.question.call_args.args
+        self.assertEqual(action, "丢弃草稿并退出")
+        self.assertIn("草稿", text)
+        self.assertRegex(text, rf"(?<!\d){len(drafts)}(?!\d)")
+        for draft in drafts:
+            self.assertNotIn(draft, title + text)
+
+    def test_closing_with_current_draft_can_be_declined_then_confirmed(self):
+        draft = "尚未发送的地址甲"
+        self.win.fill(draft)
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(draft)
+        self.assertTrue(self.win.isVisible())
+        self.assertEqual(self.win.prompt.toPlainText(), draft)
+
+        self.question.reset_mock()
+        self.question.return_value = True
+        with patch.object(self.agent, "save_session", wraps=self.agent.save_session) as save:
+            self.assertTrue(self.win.close())
+            save.assert_called_once_with()
+        self.assert_draft_question(draft)
+        self.assertFalse(self.win.isVisible())
+
+    def test_closing_counts_hidden_and_current_drafts_and_keeps_both_on_refusal(self):
+        first = self.agent.session_id
+        hidden, current = "仅在甲会话的住址", "仅在乙会话的电话"
+        self.win.fill(hidden)
+        self.win.new_session()
+        second = self.agent.session_id
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(hidden)
+
+        self.question.reset_mock()
+        self.win.fill(current)
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(hidden, current)
+        self.assertTrue(self.win.isVisible())
+        self.assertEqual(self.win.prompt.toPlainText(), current)
+        self.win.sidebar._load(first)
+        self.assertEqual(self.win.prompt.toPlainText(), hidden)
+        self.win.sidebar._load(second)
+        self.assertEqual(self.win.prompt.toPlainText(), current)
+
+    def test_closing_without_drafts_skips_confirmation(self):
+        self.assertTrue(self.win.close())
+        self.question.assert_not_called()
+
+    def test_closing_ignores_whitespace_in_current_and_other_sessions(self):
+        self.win.prompt.setPlainText("  \t\n")
+        self.win.new_session()
+        self.win.prompt.setPlainText("\n　 ")
+        self.win.open_settings.click()
+        self.edit.assert_called_once_with(self.win)
+        self.assertTrue(self.win.close())
+        self.question.assert_not_called()
+
+    def _start_turn_with_draft(self):
+        self.model.responses.append((TextDelta("运行中"), self.model.release, TextDelta("完成")))
+        self.send("继续工作")
+        self.wait_for(lambda: "运行中" in self.win.log.toPlainText())
+        draft = "下条消息中的私人信息"
+        self.win.fill(draft)
+        return draft
+
+    def test_declining_exit_during_turn_does_not_stop_or_discard_draft(self):
+        draft = self._start_turn_with_draft()
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(draft)
+        self.assertIn("停止", self.question.call_args.args[1])
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.model.release.set()
+        self.finish()
+        self.assertTrue(self.win.isVisible())
+        self.assertEqual(self.win.prompt.toPlainText(), draft)
+        self.question.assert_called_once()
+
+    def test_confirmed_exit_stops_turn_then_closes_without_a_second_question(self):
+        hidden = "未发送的联系方式"
+        self.win.fill(hidden)
+        self.win.new_session()
+        current = self._start_turn_with_draft()
+        self.question.return_value = True
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(hidden, current)
+        self.assertTrue(self.bridge.cancel.is_set())
+        self.assertTrue(self.win.prompt.isReadOnly())
+        self.assertFalse(self.win.close())
+        self.model.release.set()
+        self.finish(RunStatus.CANCELLED)
+        self.assertFalse(self.win.isVisible())
+        self.question.assert_called_once()
+
+    def test_turn_finishing_inside_exit_question_does_not_leave_window_waiting(self):
+        draft = self._start_turn_with_draft()
+
+        def finish_before_answer(*args, **kwargs):
+            self.model.release.set()
+            self.finish()
+            return True
+
+        self.question.side_effect = finish_before_answer
+        self.assertTrue(self.win.close())
+        self.assert_draft_question(draft)
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.assertFalse(self.win.isVisible())
+
+    def test_save_error_after_stopping_keeps_draft_editable_and_rearms_confirmation(self):
+        draft = self._start_turn_with_draft()
+        self.question.return_value = True
+        self.assertFalse(self.win.close())
+        self.model.release.set()
+        self.win.worker.join(5)
+        self.assertFalse(self.win.worker.is_alive())
+        with patch.object(self.agent, "save_session", side_effect=OSError("disk full")):
+            self.win.drain()
+        self.warning.assert_called_once()
+        self.warning.reset_mock()
+        self.assertTrue(self.win.isVisible())
+        self.assertFalse(self.win.prompt.isReadOnly())
+        self.assertEqual(self.win.prompt.toPlainText(), draft)
+        self.question.reset_mock()
+        self.question.return_value = False
+        self.assertFalse(self.win.close())
+        self.assert_draft_question(draft)
+
+    def test_running_without_draft_still_requires_stop_confirmation(self):
+        self._start_turn_with_draft()
+        self.win.prompt.clear()
+        self.assertFalse(self.win.close())
+        self.question.assert_called_once()
+        _, message, action = self.question.call_args.args
+        self.assertNotIn("草稿", message)
+        self.assertEqual(action, "停止并退出")
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.model.release.set()
+        self.finish()
 
     def test_paging_search_wraparound_and_turn_navigation(self):
         self.win.log.page_size = 4

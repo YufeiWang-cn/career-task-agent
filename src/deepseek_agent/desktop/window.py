@@ -30,7 +30,7 @@ from .sidebar import Sidebar
 from .transcript import Transcript
 from .updates import about, check_updates
 from .viewer import ApprovalDialog, ConfirmationRequest, DetailDialog
-from .widgets import Composer, Welcome, button, label
+from .widgets import Composer, ExitDialog, Welcome, button, label
 
 if TYPE_CHECKING:
     from ..agent import Agent
@@ -256,9 +256,19 @@ class WorkspaceWindow(QMainWindow):
         self.log.show_history(self.agent, earlier=True)
         self.earlier.setVisible(bool(self.log.start))
 
+    def _draft_count(self) -> int:
+        # 当前会话的草稿只在编辑框里，其余会话的草稿只在内存中。
+        return int(bool(self.prompt.toPlainText().strip())) + sum(
+            bool(text.strip()) for text in self.drafts.values()
+        )
+
     def configure(self) -> None:
-        if self.worker or self.prompt.toPlainText().strip() or self.drafts:
-            self.status.setText("请先完成任务，并发送或清空草稿。")
+        if self.worker:
+            self.status.setText("请先完成当前任务。")
+            return
+        drafts = self._draft_count()
+        if drafts:
+            self.status.setText(f"有 {drafts} 个会话含未发送的草稿，请先发送或清空。")
             return
         self.edit(self)
 
@@ -466,19 +476,23 @@ class WorkspaceWindow(QMainWindow):
             if self.exiting:
                 self.close()
 
+    def _confirm_exit(self) -> bool:
+        drafts = self._draft_count()
+        if not drafts and not self.worker:
+            return True
+        dialog = ExitDialog(self, drafts, self.worker is not None)
+        self.show_dialog(dialog)
+        return dialog.clickedButton() is dialog.exit_button
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self.exiting and not self._confirm_exit():
+            event.ignore()
+            return
+        # 确认框打开期间计时器仍会处理任务结束事件，必须重新判断是否还需等待。
         if self.worker:
-            if (
-                not self.exiting
-                and QMessageBox.question(
-                    self,
-                    "退出",
-                    "停止当前任务并退出？",
-                    defaultButton=QMessageBox.StandardButton.No,
-                )
-                == QMessageBox.StandardButton.Yes
-            ):
+            if not self.exiting:
                 self.exiting = True
+                self.prompt.setReadOnly(True)
                 self.stop()
             event.ignore()
             return
@@ -486,6 +500,7 @@ class WorkspaceWindow(QMainWindow):
             self.agent.save_session()
         except Exception:
             self.exiting = False
+            self.prompt.setReadOnly(False)
             QMessageBox.warning(self, "暂时无法退出", "当前会话无法保存，请检查数据目录。")
             event.ignore()
         else:
