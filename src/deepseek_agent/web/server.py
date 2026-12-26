@@ -2,8 +2,10 @@
 
 import json
 import secrets
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
 from typing import cast
 
 from .controller import BusyError, Payload, Workbench
@@ -16,6 +18,7 @@ ASSETS = {
     "/render.js": ("render.js", "text/javascript"),
 }
 MAX_REQUEST = 256 * 1024
+REJECTION_DRAIN_SECONDS = 0.2
 
 
 def _encode(data: Payload) -> bytes:
@@ -76,6 +79,29 @@ class _Handler(BaseHTTPRequestHandler):
     def _same_host(self) -> bool:
         return self.headers.get("Host") == f"127.0.0.1:{self.local.server_port}"
 
+    def _reject_post(self, message: str, status: int) -> None:
+        """先发出拒绝响应，再限时丢弃在途字节，避免 Windows 复位连接。"""
+        self.close_connection = True
+        try:
+            self._json({"message": message}, status)
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            # RFC 9112 §9.6。只排空套接字，不解析请求体，也不根据对方声明的长度等待。
+            deadline = monotonic() + REJECTION_DRAIN_SECONDS
+            remaining = MAX_REQUEST
+            while remaining:
+                timeout = deadline - monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                chunk = self.connection.recv(min(remaining, 8192))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            # 客户端已断开或等待超时，本次连接直接结束。
+            return
+
     def do_GET(self) -> None:
         asset = ASSETS.get(self.path)
         if not self._same_host() or not asset:
@@ -108,10 +134,10 @@ class _Handler(BaseHTTPRequestHandler):
                     self.headers.get("Authorization", "").encode(),
                     f"Bearer {self.local.token}".encode(),
                 )):
-            self._json({"message": "连接无效，请重新打开本机启动链接。"}, 403)
+            self._reject_post("连接无效，请重新打开本机启动链接。", 403)
             return
         if not self.path.startswith("/api/"):
-            self._json({"message": "接口不存在。"}, 404)
+            self._reject_post("接口不存在。", 404)
             return
         route = self.path[5:]
         app = self.local.workbench
@@ -127,7 +153,7 @@ class _Handler(BaseHTTPRequestHandler):
         except BusyError as exc:
             self._json({"message": str(exc)}, 409)
         except (ValueError, RecursionError):
-            self._json({"message": "请求参数无效或操作已过期。"}, 400)
+            self._reject_post("请求参数无效或操作已过期。", 400)
         except (ConnectionError, TimeoutError):
             return
         except Exception:
