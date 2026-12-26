@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -99,6 +100,9 @@ class _Viewer(QDialog):
         self.setWindowTitle(title)
         self.resize(960, 660)
         self._sources: list[str] = []
+        self._was_maximized = False
+        self._scroll_before_fullscreen: dict[QScrollBar, int] = {}
+        self._pending_scroll: dict[QScrollBar, int] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
@@ -143,6 +147,9 @@ class _Viewer(QDialog):
         else:
             editor.setPlainText(source)
         self._sources.append(source)
+        for bar in (editor.horizontalScrollBar(), editor.verticalScrollBar()):
+            bar.valueChanged.connect(self._scroll_moved)
+            bar.rangeChanged.connect(self._restore_scroll)
         self.tabs.addTab(editor, title)
         if diff:
             self.tabs.setCurrentWidget(editor)
@@ -150,11 +157,42 @@ class _Viewer(QDialog):
     def _copy(self) -> None:
         QApplication.clipboard().setText(self._sources[self.tabs.currentIndex()])
 
+    def _scroll_moved(self, value: int) -> None:
+        # 离开过边界，即使又滚回最末端，也以新的阅读位置为准。
+        bar = self.sender()
+        if isinstance(bar, QScrollBar) and value < bar.maximum():
+            self._scroll_before_fullscreen.pop(bar, None)
+            self._pending_scroll.pop(bar, None)
+
+    def _restore_scroll(self, _minimum: int, maximum: int) -> None:
+        # 窗口尺寸变化可能异步生效，隐藏页签则要等到重新显示才更新滚动范围。
+        bar = self.sender()
+        if isinstance(bar, QScrollBar) and bar in self._pending_scroll:
+            if maximum >= self._pending_scroll[bar]:
+                bar.setValue(self._pending_scroll.pop(bar))
+
     def _toggle_fullscreen(self) -> None:
-        if self.isFullScreen():
-            self.showNormal()
-        else:
+        if not self.isFullScreen():
+            self._was_maximized = self.isMaximized()
+            self._scroll_before_fullscreen = {
+                bar: self._pending_scroll.get(bar, bar.value())
+                for editor in self.tabs.findChildren(QPlainTextEdit)
+                for bar in (editor.horizontalScrollBar(), editor.verticalScrollBar())
+            }
+            self._pending_scroll.clear()
             self.showFullScreen()
+            return
+
+        # 全屏使可滚动范围缩小。只还原被截到边界的方向，保留用户主动滚动的位置。
+        self._pending_scroll = {
+            bar: offset for bar, offset in self._scroll_before_fullscreen.items()
+            if offset > bar.maximum() and bar.value() == bar.maximum()
+        }
+        self._scroll_before_fullscreen.clear()
+        if self._was_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
 
 
 class DetailDialog(_Viewer):
