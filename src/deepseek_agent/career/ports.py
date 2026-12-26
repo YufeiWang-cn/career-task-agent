@@ -1,7 +1,7 @@
 """求职用例所需的事务存储接口；不暴露 SQL 或连接对象。"""
 
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from .domain import Json
@@ -55,6 +55,8 @@ class ExportArtifact:
 class ExportTarget:
     path: str
     workspace_id: str
+    # 当前写入约束不参与目标身份比较，读取历史记录时无需提供。
+    max_bytes: int | None = field(default=None, compare=False)
 
 
 class ReportExporter(Protocol):

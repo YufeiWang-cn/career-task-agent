@@ -338,6 +338,10 @@ class CareerUseCases:
         with self.repository.transaction() as db:
             review, content = self._render_snapshot(db, review_id)
             data = content.encode("utf-8")
+            if target.max_bytes is not None and len(data) > target.max_bytes:
+                raise CareerDataError(
+                    f"报告共 {len(data)} 字节，超过大小限制 {target.max_bytes} 字节，未导出。"
+                )
             record = dict(
                 id=uuid4().hex,
                 review_id=review_id,

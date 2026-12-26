@@ -20,7 +20,11 @@ class LocalReportExporter:
 
     def prepare_target(self, path: str) -> ExportTarget:
         resolved, _, _ = self._guard.prepare_text_write(path, "")
-        return ExportTarget(self._guard.relative_path(resolved), self.workspace_id)
+        return ExportTarget(
+            self._guard.relative_path(resolved),
+            self.workspace_id,
+            max_bytes=self._guard.max_file_size,
+        )
 
     def inspect(self, target: ExportTarget) -> Json:
         if target.workspace_id != self.workspace_id:

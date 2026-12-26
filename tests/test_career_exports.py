@@ -43,6 +43,41 @@ class ExportTrackingTests(unittest.TestCase):
     def export(self):
         return self.app.execute(ExportReview(self.review["id"], "review.md"), confirmed=True)
 
+    def test_oversized_snapshot_does_not_reserve_path_and_exact_byte_limit_succeeds(self):
+        from deepseek_agent.career.domain import CareerDataError, ExportUnconfirmedError
+
+        content = self.store.render_review(self.review["id"])
+        data = content.encode("utf-8")
+        self.assertGreater(len(data), len(content))
+        command = ExportReview(self.review["id"], "review.md")
+        generation = self.store.generation
+        small = CareerService(self.store, self.root, len(data) - 1).application
+        with patch.object(small._exporter, "write_new", wraps=small._exporter.write_new) as write:
+            with self.assertRaises(CareerDataError) as caught:
+                small.execute(command, confirmed=True)
+            self.assertEqual(self.store.list_exports(), [])
+            write.assert_not_called()
+        self.assertNotIsInstance(caught.exception, ExportUnconfirmedError)
+        self.assertIn("字节", str(caught.exception))
+        self.assertEqual(self.store.generation, generation)
+        self.assertFalse((self.root / command.path).exists())
+
+        restored = CareerStore(self.path)
+        exact = CareerService(restored, self.root, len(data)).application
+        receipt = exact.execute(command, confirmed=True)
+        self.assertFalse(receipt["reused"])
+        self.assertEqual(receipt["bytes"], len(data))
+        self.assertEqual((self.root / command.path).read_bytes(), data)
+        self.assertEqual(len(restored.list_exports()), 1)
+
+    def test_export_adapter_still_enforces_byte_limit_at_write_time(self):
+        from deepseek_agent.workspace import WorkspaceAccessError
+
+        app = CareerService(self.store, self.root, 2).application
+        with self.assertRaises(WorkspaceAccessError):
+            app._exporter.write_new("review.md", "字")
+        self.assertFalse((self.root / "review.md").exists())
+
     def test_success_returns_durable_receipt_after_restart(self):
         result = self.export()
         self.assertIn("export_id", result)

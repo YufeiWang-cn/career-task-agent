@@ -39,12 +39,13 @@ CLI / Tk ───────────────────────�
 | `career/use_cases.py` | 事实修订、报告校验、审阅和召回；通过事务协议操作数据 |
 | `career/domain.py` | 纯校验与依赖规则；不包含 SQL、模型或界面对象 |
 | `career/ports.py` | 事务、文档读取与报告导出协议 |
+| `career/context.py` | 按问题相关度选择当前事实，按实际 JSON 长度分配档案、材料和索引空间 |
 | `career/context.py` | 事实选择和模型上下文构建 |
 | `career/rendering.py` | 从已取得的数据快照生成 Markdown，不访问数据库 |
 | `career/tool_adapters.py`、`career/tools.py` | 模型工具参数到业务命令的转换、schema 和白名单 |
 | `career/service.py` | 本地求职扩展的兼容装配桥接、每轮上下文及缓存 |
 | `infrastructure/sqlite_career.py` | SQLite v3 表结构、v1/v2 备份迁移、SQL、事务提交与回滚 |
-| `infrastructure/local_reports.py` | 工作区内的本地报告文件导出 |
+| `infrastructure/local_reports.py` | 将工作区文件上限传给导出用例，写入时复核大小并排他创建文件 |
 | `career/store.py` | 兼容 `CareerStore(path)`；新的业务代码依赖用例和存储协议 |
 
 `CareerService.current_user` 保留为兼容属性，含义是“本轮用户原话”，并非身份。运行时现在显式绑定包含 profile/session/run/turn 标识与用户输入的 `RunContext`。每个 Agent 拥有自己的服务实例，不能作为多用户共享实例使用。
