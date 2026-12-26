@@ -3,6 +3,7 @@
 import json
 import tkinter as tk
 import unittest
+from unittest.mock import Mock, patch
 
 from _path_setup import add_src_to_path
 
@@ -16,6 +17,18 @@ from deepseek_agent.ui.cards import (
     UserMessageCard,
 )
 from deepseek_agent.ui.formatting import _confirmation_content_previews
+
+
+class _HiddenViewerWindow(tk.Toplevel):
+    """保留 Tk 子控件与事件循环，禁止实际显示、全屏或抢占焦点。"""
+
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent)
+        self.withdraw()
+        self.attributes = Mock()
+        self.state = Mock()
+        self.focus_set = Mock()
+        self.lift = Mock()
 
 
 class UiCardTests(unittest.TestCase):
@@ -263,7 +276,8 @@ class UiCardTests(unittest.TestCase):
             chat.pack()
             card = MarkdownCodeCard(chat, "print('hello')", "python")
             height_job = card._height_job
-            card._copy()
+            with patch.object(tk.Misc, "clipboard_clear"), patch.object(tk.Misc, "clipboard_append"):
+                card._copy()
             copy_job = card._copy_reset_job
 
             self.assertIsNotNone(height_job)
@@ -281,6 +295,60 @@ class UiCardTests(unittest.TestCase):
             self.assertIsNone(card._editor._horizontal_job)
         finally:
             root.destroy()
+
+    @patch("tkinter.Toplevel", _HiddenViewerWindow)
+    def test_code_fullscreen_copies_source_without_moving_chat(self) -> None:
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk 不可用：{error}")
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        chat = tk.Text(root, width=80, height=20)
+        chat.pack()
+        chat.insert("end", "历史消息\n" * 100)
+        source = '{"value":"' + "x" * 500 + '"}\n\n'
+        card = MarkdownCodeCard(chat, source, "json")
+        chat.window_create("end", window=card.frame)
+        card.set_width(420)
+        root.update_idletasks()
+        chat.yview_moveto(0.5)
+        position = chat.yview()
+        self.assertEqual(card._fullscreen_button.cget("text"), "全屏查看")
+        card._fullscreen_button.invoke()
+        viewer = card._viewer
+        root.update_idletasks()
+        self.assertFalse(viewer._window.winfo_ismapped())
+        viewer._window.attributes.assert_called_with("-fullscreen", True)
+        self.assertTrue(viewer._window.bind("<F11>"))
+        self.assertTrue(viewer._window.bind("<Escape>"))
+        editor = viewer._tabs.current_editor()
+        self.assertEqual(str(editor.text.cget("wrap")), "none")
+        self.assertTrue(editor._scroll_x.grid_info())
+        self.assertTrue(editor._scroll_y.grid_info())
+        self.assertNotEqual(editor.content, source)
+        with (
+            patch.object(tk.Misc, "clipboard_clear"),
+            patch.object(tk.Misc, "clipboard_append") as copy,
+        ):
+            card._copy_button.invoke()
+            copy.assert_called_once_with(source)
+            copy.reset_mock()
+            viewer._copy_current()
+            copy.assert_called_once_with(source)
+        viewer._toggle_fullscreen()
+        viewer._window.attributes.assert_called_with("-fullscreen", False)
+        card._open_fullscreen()
+        self.assertIs(card._viewer, viewer)
+        viewer._window.attributes.assert_called_with("-fullscreen", True)
+        viewer._handle_escape(tk.Event())
+        self.assertFalse(viewer._window.winfo_exists())
+        self.assertEqual(chat.yview(), position)
+        card._open_fullscreen()
+        pending = card._viewer._fullscreen_job
+        self.assertIsNotNone(pending)
+        card.destroy()
+        self.assertNotIn(pending, root.tk.call("after", "info"))
 
     def test_tool_card_builds_editor_lazily_until_expanded(self) -> None:
         try:
@@ -337,6 +405,7 @@ class UiCardTests(unittest.TestCase):
         finally:
             root.destroy()
 
+    @patch("tkinter.Toplevel", _HiddenViewerWindow)
     def test_tool_card_destroy_closes_fullscreen_viewer_callbacks(self) -> None:
         try:
             root = tk.Tk()
@@ -353,6 +422,10 @@ class UiCardTests(unittest.TestCase):
             fullscreen_job = viewer._fullscreen_job
             self.assertIsNotNone(fullscreen_job)
             self.assertIn(fullscreen_job, root.tk.call("after", "info"))
+            card.set_result("工具执行完成")
+            self.assertEqual(viewer._tabs.current_editor().content, "工具执行完成")
+            viewer._tabs.select("arguments")
+            self.assertEqual(viewer._tabs.current_editor().content, "{}")
 
             card.destroy()
 

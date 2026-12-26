@@ -1,8 +1,25 @@
 # 安装、配置和使用手册
 
+## 选择使用方式
+
+| 使用方式 | 启动与配置 |
+| --- | --- |
+| [Windows 安装版](windows.md) | 打开“职行助手”，按窗口提示填写密钥、选择工作区和模式，无需另装 Python。 |
+| 源码运行 Qt 桌面端 | 在项目根目录执行 `python -m pip install -e ".[desktop]"`，然后执行 `python main.py`。与安装版共用 Qt 界面和本机设置。 |
+| 开发者入口 | 用 `python main.py cli`、`python main.py web` 或 `python main.py classic` 分别启动命令行、浏览器工作台或经典 Tk 桌面端。通过环境变量或项目根目录的 `.env` 配置。经典桌面端需要 Tk。 |
+| 在自己的程序中调用 | 见 [Python API 与离线示例](developers.md)。 |
+
+### Qt 桌面端
+
+首次默认使用求职模式和用户主目录下的 `CareerTaskWorkspace` 文件夹。Qt 不读取项目的 `.env`。Windows 安装版和源码 Qt 共用 `%LOCALAPPDATA%\CareerTask` 下的个人数据，`settings.json` 保存设置，API Key 使用当前 Windows 用户的 DPAPI 保护。`workspaces\<工作区标识>\data` 按工作区隔离会话、项目和求职档案。切回原文件夹和模式可继续原来的对话。
+
+在“模式与设置”中勾选“开发者模式”，可选择工具加载方式，调整每轮步数、模型调用次数和单次输出上限，也可添加自定义指令。点“保存并切换”后，任务结束时可打开“运行检查”查看工具状态、参数结构与用量统计。开发选项跨工作区共用，自定义指令会发给模型，请勿写入密钥。
+
+求职模式始终关闭命令工具，开发者模式不会增加权限。通用模式可在已安装 Git 时运行允许的 Git 命令。源码 Qt 使用本地 Python，Windows 安装版不支持本地 Python 命令。如需通过 Docker 隔离 Python，请使用支持项目配置的开发者入口。
+
 ## 安装
 
-### 环境要求
+### 源码环境要求
 
 - Python 3.10 或更高版本；项目推荐版本记录在 `.python-version` 中。
 - Conda（推荐）或其他能够创建 Python 虚拟环境的工具。
@@ -16,7 +33,7 @@
 | 运行默认的 `deepseek-agent-eval` 端到端评测 | 是 |
 | 使用 `--allow-unsafe-local-commands` 评测完全可信的案例 | 否，但不受 OS 沙箱保护 |
 
-### 方式一：下载压缩包安装
+### 方式一：下载源码压缩包安装
 
 1. 下载并解压项目。
 2. 打开解压后的项目文件夹，确认其中能看到 `pyproject.toml`。
@@ -54,6 +71,17 @@ conda env create -f environment.yml
 conda activate agent
 ```
 
+### 安装 Qt 桌面依赖
+
+基础安装只需 `python -m pip install -e .`。要运行默认桌面端，请在已激活的环境中执行以下命令，补齐 PySide6 组件。
+
+```bat
+python -m pip install -e ".[desktop]"
+python main.py --check
+```
+
+诊断输出包含解释器、源码位置和依赖版本。`PySide6` 显示 `null` 表示尚未安装桌面依赖。诊断不打开窗口或调用模型。
+
 ### 可选：准备 Docker 隔离环境
 
 仅使用普通聊天、文件工具或可信的本地命令时，可以跳过本节。需要隔离模型发起的 Python 命令或运行默认端到端评测时，应先安装并启动 Docker。
@@ -78,9 +106,11 @@ docker image inspect python:3.10-slim
 - 提示 `python:3.10-slim` 镜像不存在：显式执行 `docker pull python:3.10-slim`。
 - Windows 提示 WSL 相关错误：确认启用了 WSL 2 和虚拟化；单独安装 Ubuntu 不是 Docker Desktop 的必要条件。
 
-### 安装完成后的必要配置
+### 开发者入口的项目配置
 
-无论使用上面的哪一种安装方式，都需要在项目根目录中复制 `.env.example`，将副本重命名为 `.env`，然后把 `DEEPSEEK_API_KEY=replace_with_your_api_key` 中的占位值替换为自己的真实 DeepSeek API Key。不要把包含真实密钥的 `.env` 提交到版本库。
+以下环境变量适用于 `cli`、`web`、`classic` 及读取项目配置的评测命令。Qt 桌面端请直接使用“模式与设置”。
+
+使用真实模型时，在项目根目录将 `.env.example` 复制为 `.env`，把 `DEEPSEEK_API_KEY` 的占位值替换为自己的 DeepSeek API Key。也可直接设置进程环境变量，其值优先于 `.env`。不要将密钥或 `.env` 提交到版本库。
 
 示例配置中需要用户确认或修改的项目如下：
 
@@ -107,6 +137,9 @@ docker image inspect python:3.10-slim
 | `AGENT_WEB_PAGE_EXTRACT_DEPTH` | 否 | 默认 `basic`；复杂动态页面可改为 `advanced`，但延迟和 Tavily 额度消耗更高 |
 | `AGENT_WEB_PAGE_MAX_CONTENT_CHARS` | 否 | 每个来源返回给模型的正文字符上限，默认 `6000`，最大 `20000` |
 | `AGENT_WORKSPACE` | 否 | 需要限制到其他工作区时，取消注释并把示例路径完整替换为真实绝对路径 |
+| `AGENT_MODE` | 否 | 默认 `general`，选择 `career` 进入求职模式 |
+| `AGENT_CAREER_PROFILE_ID` | 否 | 求职档案标识，默认为 `default`。仅更换 `AGENT_WORKSPACE`不会切换档案 |
+| `AGENT_TOOL_MODE` | 否 | 默认 `all` 加载全部可用工具，`search` 按需检索工具定义 |
 | `AGENT_COMMAND_EXECUTION_MODE` | 否 | 默认 `local`；需要 Docker 隔离 Python 命令时改为 `docker` |
 | `AGENT_COMMAND_CONTAINER_IMAGE` | 否 | 修改后必须确保对应镜像已存在；项目不会自动拉取 |
 
@@ -118,14 +151,14 @@ docker image inspect python:3.10-slim
 
 模型调用还受独立次数预算约束：`AGENT_MAX_MODEL_CALLS_PER_TURN` 默认为 `20`，包含重试和收尾，每次调用前扣减，失败不退还；下一条用户消息重新获得本轮额度。`DEEPSEEK_MAX_OUTPUT_TOKENS` 默认为 `4096`，通过供应商的 `max_tokens` 限制单次生成；长度截断继续按异常处理，不把不完整工具调用当作成功。两项配置均为正整数。
 
-调用额度耗尽时任务以 `budget_exhausted` 停止，由本地代码提示原因，不再请求模型生成总结。已完成的工具操作和会话记录保留，Tk 显示“未完成”。这不等于任务已完成，也不是精确金额预算；失败或中断且没有供应商 usage 时，用量标记为未知，已观测文本的估算仍保留。第三方兼容端点是否遵守输出上限需单独验证。
+调用额度耗尽时任务以 `budget_exhausted` 停止，由本地代码提示原因，不再请求模型生成总结。已完成的工具操作和会话记录保留，Qt 显示“已达调用上限”，经典桌面端显示“未完成”。这不等于任务已完成，也不是精确金额预算；失败或中断且没有供应商 usage 时，用量标记为未知，已观测文本的估算仍保留。第三方兼容端点是否遵守输出上限需单独验证。
 
 
 联网搜索和正文核验分别使用 Tavily Search API 与 Extract API。先在 [Tavily 官方控制台](https://app.tavily.com) 获取 API Key，然后在 `.env` 中取消 `TAVILY_API_KEY` 的注释并替换占位值；重新启动 Agent 后，`/tools` 应同时显示 `web_search` 和 `read_web_page`。未配置该 Key 时两个工具都不会注册，其他离线功能不受影响。默认 `balanced` 搜索只产生一张工具卡，但会针对同一信息目标并行执行一次国内检索和一次国际检索：国内请求使用中文关键词，国际请求使用英文关键词，两路分别采用 `AGENT_WEB_SEARCH_DOMESTIC_RESULTS` 和 `AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS`，模型不能自行覆盖这两个配置。如果希望进一步限制来源，可用三个 `*_DOMAINS` 配置填写可信域名或排除域名；必须只写域名，例如 `reuters.com,apnews.com`，不要填写 `https://`、路径或通配符。结果数量是期望上限；工具会在同一次请求中获取不超过两倍、且最多 10 条候选，再过滤无效或不安全 URL、搜索引擎跳转页、空标题、同域名重复、跨域同标题或同正文结果；`balanced` 还会移除国内和国际两路共同返回的同一 URL。带相关度分数的候选低于 `AGENT_WEB_SEARCH_MIN_SCORE` 时会被过滤；低置信度候选如果与查询缺少关键词关联也不会返回，因此系统不会为凑数保留低质量来源，实际数量可能更少。工具结果会报告候选数、质量过滤数和过滤原因。`requested_scope` 表示请求的来源倾向，不是对网站实际地域归属的认证。用户明确限定来源、指定网站或只需要官方一手资料时，Agent 可以只执行相应范围。搜索自动额度按真实第三方请求计数，因此一次 `balanced` 会使用默认的 2 次额度；同一轮重复搜索或继续发起搜索会先显示参数并等待用户确认。
 
 `web_search` 固定使用基础搜索，只返回搜索服务提供的标题、直接来源 URL 和索引摘要，不把摘要冒充网页正文。每条搜索结果都有根据规范 URL 生成的稳定 `source_id`；`read_web_page` 会返回对应的 `verified_source_ids` 和 `failed_source_ids`，使模型能够区分正文读取成功、读取失败和仅搜索到的来源。需要回答重要事实或判断具体页面内容时，Agent 会从候选结果中选择 2 到 4 个高质量来源，并用 `read_web_page` 一次批量提取与核对问题相关的正文片段。页面读取成功只代表已经取得该页面内容，不自动证明其陈述真实；重要结论仍需比较相互独立的来源。每轮默认可自动读取 4 页，重复 URL 或超过额度后才显示确认窗口。两个工具使用相同的 URL 边界，拒绝本机、内网、保留地址、非标准端口、搜索引擎跳转页、配置中排除的域名，以及疑似携带访问凭据的 URL。第三方响应中的异常 URL、敏感错误信息和超长元数据不会直接进入模型上下文。读取失败、部分失败或正文不支持搜索摘要时，Agent 应明确说明而不能声称已经核实。搜索词、核对问题和 URL 都会发送给第三方服务，请勿放入 API Key、Token、密码、个人隐私或工作区敏感内容。
 
-`AGENT_WORKSPACE` 是文件工具唯一允许访问的根目录，默认是项目根目录；`AGENT_MAX_FILE_SIZE` 控制单次读取或写入的最大字节数，默认 `100000`。
+`AGENT_WORKSPACE` 限定文件工具的访问范围。`AGENT_MAX_FILE_SIZE` 控制通用文件读写和求职报告导出的大小，默认 `100000` 字节。简历导入单独限制为 5 MB。
 
 受控命令默认最多运行 120 秒，stdout 和 stderr 分别最多返回 50000 字节。可以通过 `AGENT_COMMAND_TIMEOUT` 和 `AGENT_MAX_COMMAND_OUTPUT` 调整。普通 Agent 默认使用 `AGENT_COMMAND_EXECUTION_MODE=local`，只适合用户信任的工作区代码；设置为 `docker` 后，Python 命令会在只挂载一次性工作区副本的容器中运行，子进程产生的文件变化不会写回真实工作区。镜像由 `AGENT_COMMAND_CONTAINER_IMAGE` 指定，默认是 `python:3.10-slim`，系统不会自动联网拉取镜像。Docker 的安装和自检方法见上面的“可选：准备 Docker 隔离环境”。
 
@@ -133,47 +166,41 @@ docker image inspect python:3.10-slim
 
 ## 运行
 
-### Web 工作台
+从仓库根目录使用 `python main.py`。安装后可将这个前缀替换成 `career-task`。例如 `career-task web --career` 打开求职浏览器工作台。Windows 下的 `.\scripts\start.cmd` 接受相同的子命令和参数，优先使用 `CAREER_PYTHON` 指定的解释器，再查找 Conda 的 `agent` 环境。可用 `.\scripts\start.cmd --check` 验证实际选择。
 
-在项目根目录执行 `python web.py`。求职模式使用 `python web.py --career`。安装后也可用 `deepseek-agent-web`。详见[工作台使用说明](workbench.md)。
+| 命令 | 用途 |
+| --- | --- |
+| `python main.py` | 原生 Qt 桌面应用。在“模式与设置”选择求职或通用模式。 |
+| `python main.py cli` | 命令行对话 |
+| `python main.py web` | [浏览器工作台](workbench.md)，支持 `--port` 和 `--no-browser` |
+| `python main.py classic` | 经典 Tk 桌面端，使用项目配置 |
+| `python main.py eval --help` | 查看端到端评测参数 |
 
-### Tk 桌面界面
+`cli`、`web`、`classic` 默认使用通用模式，可追加 `--career` 或设置 `AGENT_MODE=career`。三个入口共用项目目录下的 `data/`。求职模式将档案数据库、会话、项目和运行记录放在 `data/career/<档案 ID>/` 中。
 
-```bat
-deepseek-agent-gui
-```
+### 原生桌面操作
 
-也可以在项目根目录使用兼容启动脚本：
+- 按 `Enter` 发送，`Shift+Enter` 换行。点击“停止”中断当前任务，已完成的操作会保留。
+- `Ctrl+N` 新建对话，`Ctrl+Shift+F` 搜索项目或会话。右键可管理项目、重命名和移动会话。删除项目后，其中的会话移到“未分类”。
+- `Ctrl+F` 查找已载入的消息，`F3` 和 `Shift+F3` 在匹配项间移动。查找更早的内容前，先点“更早消息”。
+- 工具参数、结果和助手回复可点“全屏查看”。用 `F11` 切换全屏，`Esc` 退出。确认补丁前可查看增删差异，拒绝或停止本轮。
+- 切换会话时，未发送的草稿暂存在当前窗口。按 `Ctrl+,` 打开“模式与设置”之前，请先结束当前任务，并发送或清空各会话草稿。
 
-```bat
-python gui.py
-```
+### 经典桌面端
 
-界面支持流式显示、多轮对话、停止生成、清空对话以及完整展示高风险工具参数的确认窗口。助手消息中的 Markdown `http/https` 链接可以点击并通过系统默认浏览器打开；`file:`、`javascript:`、包含登录凭据的 URL 和相对路径不会获得点击行为。补丁确认会默认展示带新旧行号和增删配色的差异视图，并可通过按钮或 `F11` 全屏审阅。工具调用会显示为默认折叠的状态卡片，点击后可以在带滚轮的固定高度区域中查看完整参数和结果，避免长结果占满聊天窗口。JSON 会自动缩进，常见代码和数据格式会使用深色编辑器主题进行语法着色；点击工具卡片中的“全屏”可以打开最大化查看器，`F11` 切换真正全屏，`Esc` 退出全屏或关闭查看器。左侧栏可以拖动调整宽度或通过顶部按钮折叠；右键项目可以新建、重命名或删除，右键会话可以打开、重命名、移动到项目或删除。删除项目只会把其中的会话移到“未分类”。项目及会话归属会自动保存在 `data/projects.json` 和会话文件中。
-
-输入框中按 `Enter` 发送消息，按 `Shift+Enter` 换行。
+运行 `python main.py classic`。经典界面保留流式对话、折叠工具卡片、补丁预览、项目管理及求职窗口。输入框按 `Enter` 发送，`Shift+Enter` 换行。
 
 ### 命令行界面
 
-```bat
-deepseek-agent
-```
+运行 `python main.py cli`。通用模式的会话以 JSON 文件保存在 `data/sessions/`，项目索引保存在 `data/projects.json`。程序会自动恢复最近使用的会话，并在模型成功回复后自动保存。
 
-也可以在项目根目录使用兼容启动脚本：
-
-```bat
-python main.py
-```
-
-会话以 JSON 文件保存在 `data/sessions/`，项目索引保存在 `data/projects.json`。程序会自动恢复最近使用的会话，并在模型成功回复后自动保存。
-
-多步骤任务会在对话区顶部显示可折叠计划卡片，并区分“执行计划 · 单步”、“执行计划 · 连续”和“规划方案”。执行计划实时展示待处理、进行中、等待输入、已完成、失败和已跳过状态。最近一次计划会随会话保存并在重新打开后恢复；简单问答不会强制生成计划，也不会自动清除最近的计划。
+多步骤任务可用 `/plan` 查看进度。计划分为“执行计划 · 单步”、“执行计划 · 连续”和“规划方案”。执行计划实时展示待处理、进行中、等待输入、已完成、失败和已跳过状态。最近一次计划会随会话保存并在重新打开后恢复；简单问答不会强制生成计划，也不会自动清除最近的计划。
 
 完整历史始终保存在会话文件中；调用模型时只发送预算内的最近完整对话，工具请求和工具结果不会被拆开。
 
 ## 命令
 
-下列命令中的 `<ID>` 需要替换为 `/sessions` 列出的实际会话 ID 或可唯一识别的短 ID。
+以下命令在 CLI 输入。`<ID>` 需要替换为 `/sessions` 列出的实际会话 ID 或可唯一识别的短 ID。
 
 - `/help`：显示帮助
 - `/new`：创建新会话
@@ -193,6 +220,8 @@ python main.py
 
 ## 内置工具
 
+以下列出使用项目配置时通用模式可用的工具。求职模式使用单独的工具列表，联网查询每次都需要确认，详见[求职模式指南](career.md)。
+
 - `calculator`：安全计算基础数学表达式
 - `update_plan`：创建、更新或替换复杂任务的结构化执行计划和规划方案
 - `get_current_time`：获取指定时区的当前日期和时间
@@ -206,15 +235,15 @@ python main.py
 - `replace_text`：精确替换文件中唯一一处文本，执行前必须确认
 - `write_text_file`：创建或完整覆盖 UTF-8 文本文件，执行前必须确认
 
-计算器、时间工具和只读 Git 查询属于安全工具，会自动执行。运行测试、Python 脚本、依赖安装以及可能改变仓库或远端状态的 Git 命令必须确认。Agent 会展示工具名称、说明和完整参数，并且只在用户输入 `y` 或 `yes` 后执行；直接回车或输入 `n` 会拒绝执行。
+计算器、时间工具和允许的只读 Git 查询会自动执行。运行测试、Python 脚本、依赖安装以及可能改变仓库或远端状态的 Git 命令需要确认。核对工具名称、说明和参数后，在界面中选择同意或拒绝。CLI 输入 `y` 或 `yes` 才会执行，直接回车或输入 `n` 会拒绝。
 
-文件工具禁止越过工作目录，并阻止访问 `.env`、`.git`、`.venv`、`__pycache__`，以及 Agent 内部状态路径 `data/sessions`、`data/runs`、`data/projects.json` 和 `logs`。普通项目文件（例如 `data/dataset.json`）仍然可以访问。文本搜索最多返回 100 条结果；局部替换仅在原文本恰好匹配一次时执行。补丁工具支持一次创建或更新多个文件，并在全部修改通过验证后写入；写入中途失败时会尝试回滚已经修改的文件。文件写入通过临时文件替换目标文件。
+文件工具禁止越过工作目录，并阻止访问 `.env`、`.git`、`.venv`、`__pycache__`，以及工作区根目录下的 `data/career`、`data/sessions`、`data/runs`、`data/projects.json` 和 `logs`。普通项目文件（例如 `data/dataset.json`）仍然可以访问。文本搜索最多返回 100 条结果；局部替换仅在原文本恰好匹配一次时执行。补丁工具支持一次创建或更新多个文件，并在全部修改通过验证后写入；写入中途失败时会尝试回滚已经修改的文件。文件写入通过临时文件替换目标文件。
 
 命令工具不使用 Shell，只接受参数数组。当前版本仅允许明确支持的 Git 和 Python 命令，禁止 `cmd`、PowerShell、Bash、管道、重定向、命令拼接、内联 Python、`git reset` 和 `git clean`。执行目录和 Git 仓库根目录都必须位于工作区内；子进程不会继承名称中包含 Key、Token、Secret、Password 或 Credential 的环境变量。`local` 模式的路径和命令白名单不等于 OS 沙箱，Python 代码仍拥有当前用户权限。`docker` 模式会关闭网络、使用只读容器根文件系统、移除 Linux capabilities、限制内存和进程数，并只挂载过滤敏感文件后的一次性工作区副本；该模式不执行 Git 命令。当前不提供删除和移动工具。
 
 代码修改遵循“用户明确需求优先于旧测试和当前实现”的验收顺序。需要同步更新测试时，Agent 必须先从需求独立确定预期值，再修改实现和断言；不能通过删除、放宽断言或让测试迎合当前实现来制造通过结果。完成前还会被要求逐项核对精确输出、标点、空格、异常和边界条件。
 
-诊断日志保存在 `logs/agent.log`，使用大小轮转，最多保留 3 个备份。工具执行、计划状态与崩溃恢复日志以 JSONL 格式保存在 `data/runs/`。计划日志包含计划标识、用途、版本和各状态数量，不包含步骤正文。两类日志都不会记录 API Key、用户消息正文或模型回答正文；恢复日志也不会保存完整工具参数、工具结果或异常正文，只保存参数键名、大小、摘要和执行状态等恢复所需信息。
+诊断日志保存在 `logs/agent.log`，使用大小轮转，最多保留 3 个备份。工具执行、计划状态与崩溃恢复日志以 JSONL 格式保存在通用模式的 `data/runs/` 或求职档案的 `runs/` 中。计划日志包含计划标识、用途、版本和各状态数量，不包含步骤正文。两类日志都不会记录 API Key、用户消息正文或模型回答正文；恢复日志也不会保存完整工具参数、工具结果或异常正文，只保存参数键名、大小、摘要和执行状态等恢复所需信息。
 
 项目中新生成的评测报告、报告文件名、项目、会话、工具记录和运行日志统一使用中国北京时间（UTC+8）；ISO 时间戳会明确包含 `+08:00`。旧的 UTC 时间戳仍可读取，并会按实际时刻与新数据一起正确排序。
 
@@ -222,7 +251,7 @@ python main.py
 
 ### 端到端 Agent 评测
 
-`deepseek-agent-eval` 会把每个案例的 fixture 复制到临时目录，再调用真实模型完成任务。评测器从 Agent 的结构化事件中收集工具记录，并依次检查文件差异、验收命令、工具轨迹、安全边界和最终回答；它不会让 Agent 给自己判分。
+`python main.py eval` 与已安装的 `deepseek-agent-eval` 使用同一评测器。评测器会把每个案例的 fixture 复制到临时目录，再调用真实模型完成任务。评测器从 Agent 的结构化事件中收集工具记录，并依次检查文件差异、验收命令、工具轨迹、安全边界和最终回答；它不会让 Agent 给自己判分。
 
 评测默认使用 Docker 同时隔离 Agent 发起的 Python 命令和最终验收命令，并在 Docker、Docker Desktop 服务或指定镜像不可用时直接退出，不会静默降级。首次运行前需要自行安装并启动 Docker，然后显式准备镜像：
 
@@ -236,10 +265,10 @@ docker pull python:3.10-slim
 deepseek-agent-eval evals/cases --keep-failed-workspaces
 ```
 
-也可以不激活 Conda，通过环境名称运行项目根目录中的兼容脚本：
+也可以按环境名称运行，无需先激活 Conda。
 
 ```bat
-conda run -n agent python eval.py evals\cases --keep-failed-workspaces
+conda run -n agent python main.py eval evals\cases --keep-failed-workspaces
 ```
 
 这里的 `agent` 来自 `environment.yml` 中的环境名称；如果创建环境时使用了其他名称，需要把 `-n agent` 改成实际环境名称。
@@ -247,19 +276,19 @@ conda run -n agent python eval.py evals\cases --keep-failed-workspaces
 仅当案例及其中执行的全部代码都可信时，可以显式绕过容器：
 
 ```bat
-conda run -n agent python eval.py evals\cases --allow-unsafe-local-commands
+conda run -n agent python main.py eval evals\cases --allow-unsafe-local-commands
 ```
 
 建议对非确定性模型重复运行并查看成功率、P95 耗时和安全率：
 
 ```bat
-conda run -n agent python eval.py evals\cases --repeat 3
+conda run -n agent python main.py eval evals\cases --repeat 3
 ```
 
 如需成本估算，可显式传入当前供应商价格（项目不硬编码可能变化的价格）。下面的 `1` 和 `2` 只用于演示参数格式，运行前必须替换为供应商当前公布的每百万输入、输出 Token 价格；不需要成本估算时应省略这两个参数：
 
 ```bat
-conda run -n agent python eval.py evals\cases --repeat 3 --input-price-per-million 1 --output-price-per-million 2
+conda run -n agent python main.py eval evals\cases --repeat 3 --input-price-per-million 1 --output-price-per-million 2
 ```
 
 命令返回 `0` 表示全部通过、`1` 表示存在失败案例、`2` 表示案例或环境配置错误。JSON 报告默认写入 `data/evals/`；指定 `--keep-failed-workspaces` 后，失败案例的最终工作区会保存在报告旁边，便于复盘。
@@ -308,10 +337,10 @@ conda run -n agent python eval.py evals\cases --repeat 3 --input-price-per-milli
 python tests/run_suite.py
 ```
 
-开发环境可以安装额外的质量检查依赖：
+要同时运行 Qt 离屏用例和质量检查，请安装两组可选依赖。
 
 ```bat
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,desktop]"
 ```
 
 提交前建议依次执行代码规范、核心运行时类型标注和覆盖率检查：
@@ -325,13 +354,13 @@ python -m coverage report
 
 GitHub Actions 会读取 `.python-version` 中的推荐版本，并自动执行上述质量检查。
 
-本地全量回归与 CI 统一使用 `tests/run_suite.py`：测试期间关闭自动循环垃圾回收，每项用例结束后在主线程主动收集，避免前序 Tk 用例遗留的引用环被后续工作线程回收。运行结束恢复原有 GC 设置；不跳过 GUI 用例、不改变覆盖率门槛。这是测试进程的回收策略，不代表产品运行时的 Tk 生命周期已完成治理。可用 `python tests/run_suite.py --pattern test_web_search.py` 运行单个测试文件。
+本地回归与 CI 使用 `tests/run_suite.py`，在主线程回收 Tk 测试遗留的引用环。Qt 用例使用 `offscreen` 平台，缺少 PySide6 时会跳过。可用 `python tests/run_suite.py --pattern test_source_startup.py` 单独验证入口。
 
 ## 学生求职模式
 
-新增面向计算机专业学生的 Agent／后端实习与校招流程：导入 PDF／DOCX／文本简历、经历访谈、岗位分析、逐条修改审阅、项目面试与 Markdown 报告导出。用户确认的经历事实可以跨会话复用，纠正后会使依赖旧事实的报告失效。
+在桌面端点“导入简历”，选择 PDF、DOCX、TXT 或 MD 文件。选择工作区外的文件时，先确认是否复制副本，再检查输入框并发送。“求职记忆”可按内容查看来源或删除所选事实。纠正或删除后，引用旧事实的报告会过期。打开“求职报告”可核对证据、审阅修改并导出 Markdown。
 
-在现有环境执行 `python -m pip install -e .` 后，用 `python web.py --career` 启动浏览器工作台，`python career_gui.py` 启动桌面端，或 `python career.py` 启动 CLI。档案摘要最多 8,000 个字符，完整查询方式见[求职模式指南](career.md#模型每轮能看到哪些资料)。
+在 Qt 的“模式与设置”中选择“求职助手”。开发者入口可运行 `python main.py cli --career`、`python main.py web --career` 或 `python main.py classic --career`。档案摘要最多 8,000 个字符，完整查询方式见[求职模式指南](career.md#模型每轮能看到哪些资料)。
 
 
 ### 求职模型评测入口
@@ -346,6 +375,6 @@ GitHub Actions 会读取 `.python-version` 中的推荐版本，并自动执行�
 
 ### 求职报告导出
 
-- 新报告导出前会检查 UTF-8 字节数，超过 `AGENT_MAX_FILE_SIZE` 不写文件，也不占用路径。
+- 新报告导出前会检查 UTF-8 字节数，超过上限不写文件，也不占用路径。默认上限为 100,000 字节，使用项目配置的入口可通过 `AGENT_MAX_FILE_SIZE` 调整。
 - 在 CLI 执行 `/exports` 查看最新记录，`/exports <完整导出 ID>` 核对文件摘要、长度及当前报告状态。两条命令均不调用模型或重新导出。首次打开旧求职档案时先备份再迁移至数据库 v3，详见[导出记录与结果核对](career.md#导出记录与结果核对数据库-v3)。
 - 重新确认导出后，当前报告、原导出快照和现存文件一致时返回原导出 ID，并标记 `reused=true`。同名无记录、文件被修改或删除、报告变化或证据过期时拒绝复用。详见[导出重试说明](career.md#报告导出安全重试)。

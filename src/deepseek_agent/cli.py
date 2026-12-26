@@ -118,7 +118,7 @@ class CliApplication:
         if command not in commands:
             return False
         if not self._agent.career_enabled:
-            print("请使用 python career.py 启动求职模式。")
+            print("请使用 python main.py cli --career 启动求职模式。")
             return True
         if command in {"/resume", "/jd"}:
             kind = "简历" if command == "/resume" else "岗位描述"

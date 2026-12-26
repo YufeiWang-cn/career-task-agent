@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -39,6 +40,17 @@ class CommandExecutor:
     """定义命令执行环境的最小接口。"""
 
     mode: str
+
+    def python_executable(self) -> str:
+        """解析执行后端使用的 Python，独立版的 sys.executable 指向应用自身。"""
+        if not getattr(sys, "frozen", False):
+            return sys.executable
+        if self.mode == DOCKER_EXECUTION_MODE:
+            return "python"
+        # 不从工作区或 PATH 自动选择未经用户指定的本地解释器。
+        raise ToolExecutionError(
+            "独立版不提供本地 Python 解释器。请使用源码环境，或配置 Docker 隔离模式。"
+        )
 
     def preflight(self) -> None:
         """在执行任务前验证后端是否可用。"""

@@ -60,6 +60,8 @@ class DocumentReader:
         try:
             from pypdf import PdfReader
         except ImportError as error:
+            if getattr(sys, "frozen", False):
+                raise CareerDataError("安装包缺少 PDF 组件，请重新安装或更新职行助手。") from error
             interpreter = Path(sys.executable)
             if interpreter.name.lower() == "pythonw.exe":
                 interpreter = interpreter.with_name("python.exe")

@@ -92,7 +92,7 @@ h1 { margin-right: auto; font-size: 16px; font-weight: 600 }
 .body { white-space: pre-wrap; line-height: 1.86; font-size: 15px; overflow-wrap: anywhere }
 .body code { padding: 2px 5px; background: #e8eee8; border-radius: 4px; font-size: 14px }
 .body pre, .trace pre, dialog pre { font: 13px/1.6 Consolas, monospace; background: #f2f4f1; padding: 14px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere }
-.body pre { background: #1f302f; color: #f4f8f4; white-space: pre; overflow-x: auto }
+.body pre { background: #1f302f; color: #f4f8f4 }
 .body b { font-size: 1.12em }
 .trace, #plan { font-size: 13px; color: var(--muted); border: 1px solid var(--edge); border-radius: 12px; background: #ffffffad }
 .trace { margin-left: 38px }
@@ -138,6 +138,32 @@ dialog pre { max-height: 42dvh; overflow: auto }
 #documents span { font-size: 13px; flex: none }
 #documents .body { margin-top: 12px }
 
+/* 代码、工具和审批共用查看区。长行横向滚动，复制时保留缩进和换行。 */
+.readout { min-width: 0; margin: 10px 0; border-radius: 12px; background: #edf2ee; overflow: hidden }
+.trace .readout { margin: 0 10px 10px }
+.body .readout { background: #29413f; color: #ebfaf5 }
+.read-tools { display: flex; align-items: center; gap: 4px; padding: 6px 9px; white-space: normal }
+.read-tools button { font-size: 13px; white-space: nowrap; padding: 6px 9px; gap: 5px }
+.read-tools button svg { width: 16px; height: 16px }
+.body .read-tools button:hover:enabled { background: #ffffff20 }
+.read-tools .read-title, #reader-title { margin-right: auto; font-size: 13px; padding-left: 6px;
+  white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+#confirm-preview .diff-switch { color: var(--teal); background: white; font-weight: 600 }
+.readout pre, .full-view pre { margin: 0; border-radius: 0; white-space: pre; overflow-wrap: normal;
+  overflow: auto; tab-size: 4; overscroll-behavior: contain; max-height: min(440px, 42dvh) }
+.readout pre:focus-visible, .full-view pre:focus-visible { outline-offset: -2px }
+dialog.full-view[open] { display: flex; flex-direction: column; width: 100vw; max-width: none;
+  height: 100vh; height: 100dvh; max-height: none; margin: 0; border-radius: 0; padding: 0 }
+#reader-title { font-size: 16px }
+#reader .read-tools { border-bottom: 1px solid var(--edge); padding: 10px 16px }
+#reader-stop { color: #983b2d }
+#approval.full-view { padding: 16px 22px }
+#approval.full-view strong { margin-top: 4px }
+#approval.full-view .actions { margin-top: 10px }
+.full-view #confirm-preview, .full-view .readout { display: flex; flex-direction: column; flex: 1; min-height: 100px }
+dialog.full-view pre { flex: 1; min-height: 0; max-height: none; padding: 18px 22px; background: #162a28;
+  color: #effbf5; font: 15px/1.75 Consolas, "SFMono-Regular", monospace }
+
 @media (min-width: 801px) {
   .collapsed aside { display: none }
   .collapsed #show { display: flex }
@@ -153,6 +179,13 @@ dialog pre { max-height: 42dvh; overflow: auto }
 }
 @media (max-width: 590px) {
   #approval { padding: 18px }
+  #approval.full-view { padding: 12px }
+  #reader .read-tools, .read-tools { padding: 6px; gap: 2px }
+  .read-tools button { padding: 8px 6px; font-size: 12px }
+  .read-tools .read-title, #reader-title { font-size: 12px; padding-left: 2px }
+  dialog.full-view pre { font-size: 14px; padding: 10px }
+  #approval .read-tools button svg { display: none }
+  #confirm-hint { font-size: 12px }
   .actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px }
   #stop-turn { grid-column: 1 / -1; margin: 0 }
   #welcome { padding: 22px 0 }

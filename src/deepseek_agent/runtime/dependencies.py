@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..context import ContextManager
@@ -33,3 +33,4 @@ class RuntimeDependencies:
     max_steps: int
     max_finalization_steps: int
     clock: Callable[[], datetime]
+    developer_instructions: str = field(default="", repr=False)

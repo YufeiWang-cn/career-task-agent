@@ -26,12 +26,12 @@ def run_web(settings: Settings, logger: Logger | None = None, *,
             gate.cancel()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="在本机启动 Agent 工作台")
     parser.add_argument("--career", action="store_true", help="使用求职档案")
     parser.add_argument("--no-browser", action="store_true", help="仅显示本机链接")
     parser.add_argument("--port", type=int, default=0, help="回环端口，默认自动选择")
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     if not 0 <= options.port <= 65535:
         parser.error("端口必须在 0 到 65535 之间")
     try:

@@ -74,8 +74,8 @@ class RunCommandTool(Tool):
         self._guard = guard
         self.timeout_seconds: float = timeout_seconds
         self._max_output_bytes = max_output_bytes
-        self._policy_resolver = CommandPolicyResolver()
         self._command_executor = command_executor or LocalCommandExecutor()
+        self._policy_resolver = CommandPolicyResolver(self._command_executor)
 
     def requires_confirmation_for(self, arguments: JsonObject) -> bool:
         # ToolExecutor 会在执行前调用本方法。

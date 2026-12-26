@@ -1,50 +1,37 @@
 ![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)
 
 <p align="center">
-  <a href="#快速启动"><strong>快速启动</strong></a>　·　
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/latest"><strong>下载 Windows 版</strong></a>　·　
+  <a href="docs/windows.md">安装与更新</a>　·　
   <a href="docs/career.md">求职指南</a>　·　
   <a href="docs/workbench.md">通用工作台</a>　·　
-  <a href="docs/architecture.md">技术架构</a>　·　
-  <a href="evals/career/README.md">评测方法</a>
+  <a href="docs/developers.md">开发者模式</a>
 </p>
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
 | 求职模式 · Career | 通用模式 · Task |
 | :--- | :--- |
-| [![求职工作台，提供诊断简历、梳理经历和匹配岗位](docs/images/career.png)](docs/career.md) | [![通用工作台，提供了解项目、审查代码和制定计划](docs/images/workbench.png)](docs/workbench.md) |
+| [![职行助手桌面求职窗口](docs/images/desktop-career.png)](docs/career.md) | [![职行助手桌面通用窗口](docs/images/desktop-general.png)](docs/developers.md) |
 | 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。可选联网检索和 Docker 命令隔离。 |
 | **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。” | **试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。” |
 
 ## 快速启动
 
-推荐使用 Python 3.10，最低要求也为 Python 3.10。以下命令使用 PowerShell，其他环境见[安装与配置](docs/usage.md)。
+**Windows 10 / 11 x64** 用户无需安装 Python、编辑配置文件或打开终端。
 
-```powershell
-python -m pip install -e .
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-```
+1. 在 [GitHub Releases](https://github.com/YufeiWang-cn/career-task-agent/releases/latest) 下载名称为 `CareerTask-Setup-版本号.exe` 的安装包，双击并按向导安装。当前版本未签名，请先阅读[下载与安全提示](docs/windows.md)。
+2. 打开“职行助手”，粘贴自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。首次默认选择求职模式，工作文件夹已预设。
+3. 点击“导入简历”，或选“从零整理经历”，核对消息再发送。要处理普通文件或代码，打开“模式与设置”选择通用模式。
 
-在 `.env` 填写自己的 `DEEPSEEK_API_KEY`。建议用 `AGENT_WORKSPACE` 指定专用工作目录。运行下表任一命令即可启动，浏览器工作台无需 Node.js。
-
-| 使用方式 | 求职模式 | 通用模式 |
-| --- | --- | --- |
-| 浏览器 · 流式对话、执行计划、工具审批 | `python web.py --career` | `python web.py` |
-| 桌面端 · 文件选择、报告审阅、补丁预览 | `python career_gui.py` | `python gui.py` |
-| 命令行 · 导入资料、查询记录 | `python career.py` | `python main.py` |
+**一套应用，两种工作模式。** Windows 版直接打开本机窗口。代码、工具参数、结果和补丁都能[全屏查看](docs/windows.md#阅读与操作)。需要调整模型预算或排查工具调用时，在同一窗口开启[开发者模式](docs/developers.md)。右图展示了开启后的“运行检查”。macOS 和 Linux 目前提供[源码启动方式](#给开发者)。
 
 > [!IMPORTANT]
 > 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。
 
 ## 一份简历建议，如何追溯到原始经历
 
-以仓库内的[虚构学生简历](examples/career/student_resume.md)和[实习岗位](examples/career/agent_backend_internship.md)为例。在求职命令行中依次输入以下内容。
-
-```text
-/resume examples/career/student_resume.md
-/jd examples/career/agent_backend_internship.md
-/match
-```
+可以先用[虚构学生简历](examples/career/student_resume.md)和[实习岗位](examples/career/agent_backend_internship.md)练习。粘贴材料后点击“岗位分析”，核对建议所依据的经历。
 
 1. **确认事实**　核对你的具体职责和来源原话。岗位要求不会被写成个人经历。
 2. **审阅建议**　涉及个人经历的分析和修改要引用已确认的事实。一般性建议独立展示，证据不足时可以继续追问。
@@ -57,7 +44,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 写入文件前，你可以核对工具、路径和参数。**拒绝本次**会跳过当前操作，**停止本轮**还会中止后续步骤，已经完成的操作保留记录。使用本地命令时，进程拥有当前系统用户的权限，请只在可信目录中启用。
 
 <details>
-<summary>查看实际审批窗口与窄屏布局</summary>
+<summary>查看可选 Web 工作台的审批与窄屏布局</summary>
 
 ![工具审批示例，使用临时工作区和模拟数据](docs/images/approval.png)
 
@@ -67,10 +54,30 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 ## 给开发者
 
-Web、Tk 和 CLI 共享同一个运行时。入口负责展示和交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
+[Python API 与离线示例](docs/developers.md) · [源码配置](docs/usage.md) · [评测方法](evals/career/README.md) · [Windows 构建](docs/windows.md#从源码构建)
+
+推荐使用 Python 3.10，最低要求也为 Python 3.10。在仓库根目录执行以下 PowerShell 命令。离线示例使用临时目录，无需模型密钥。
+
+```powershell
+python -m pip install -e ".[desktop]"
+python examples/developers/offline_agent.py
+python main.py
+```
+
+默认打开 **Qt Widgets** 独立窗口，无需本地端口或浏览器。源码启动的 Qt 版使用与安装版相同的个人目录。请避免同时打开同一工作区。其他界面是可选子命令，使用独立的[源码配置](docs/usage.md)。
+
+| 入口 | 求职模式 | 通用模式 |
+| --- | --- | --- |
+| 原生桌面 | `python main.py` → 求职 | 同一窗口 → 模式与设置 → 通用 |
+| 命令行 | `python main.py cli --career` | `python main.py cli` |
+| 经典 Tk | `python main.py classic --career` | `python main.py classic` |
+| 可选 Web | `python main.py web --career` | `python main.py web` |
+
+所有界面共用同一个运行时。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
 
 | 设计 | 实现与边界 |
 | --- | --- |
+| [原生桌面](src/deepseek_agent/desktop/window.py) | Qt 事件循环只负责交互。工作线程执行 Agent，按批次合并文本增量，首屏加载最近 60 条消息。每个工作区单独保存会话、计划与求职档案。 |
 | [按需加载工具](src/deepseek_agent/tools/discovery.py) | 可选 `AGENT_TOOL_MODE=search`。关闭联网的通用模式下，首轮工具定义从 10 项减到 6 项，紧凑 UTF-8 JSON 从 6,291 字节降到 3,450 字节。检索可能增加模型往返，默认仍提供完整定义。 |
 | [工具反馈](src/deepseek_agent/runtime/tool_feedback.py) | 按工具名和规范化参数识别重复调用。连续失败两次后拦截原样重试。已拒绝或结果未知的相同操作，本轮不再执行。 |
 | [流式工作台](src/deepseek_agent/web/controller.py) | NDJSON 分开展示文本、工具、计划和终态。首屏读取最近 60 条消息，按需向前翻页。停止请求与当轮任务绑定。 |
@@ -81,7 +88,7 @@ Web、Tk 和 CLI 共享同一个运行时。入口负责展示和交互，运行
 <summary>运行代码检查与离线用例</summary>
 
 ```powershell
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,desktop]"
 python -m ruff check src tests
 python -m mypy
 python -m coverage run tests/run_suite.py

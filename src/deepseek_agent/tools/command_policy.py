@@ -1,11 +1,11 @@
 """校验受控命令，并生成不可变的执行策略。"""
 
 import shutil
-import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .base import JsonObject, ToolEffect, ToolExecutionError
+from .command_executor import CommandExecutor, LocalCommandExecutor
 
 
 MAX_COMMAND_ARGUMENTS = 64
@@ -86,6 +86,9 @@ class CommandPolicy:
 class CommandPolicyResolver:
     """集中执行命令白名单、路径形态和副作用等级校验。"""
 
+    def __init__(self, executor: CommandExecutor | None = None) -> None:
+        self._executor = executor or LocalCommandExecutor()
+
     def resolve(self, arguments: JsonObject) -> CommandPolicy:
         """校验一次工具参数，并返回可直接执行的规范化策略。"""
         unexpected_keys = set(arguments) - {"command", "cwd"}
@@ -155,10 +158,8 @@ class CommandPolicyResolver:
             )
         raise ToolExecutionError(f"不支持 git 子命令：{subcommand}")
 
-    @staticmethod
-    def _python_policy(command: list[str]) -> CommandPolicy:
-        # 命令始终使用 Agent 当前虚拟环境中的解释器。
-        normalized = [sys.executable, *command[1:]]
+    def _python_policy(self, command: list[str]) -> CommandPolicy:
+        normalized = [self._executor.python_executable(), *command[1:]]
         if len(command) == 2 and command[1] in {"--version", "-V"}:
             return CommandPolicy(tuple(normalized), ToolEffect.READ_ONLY, False)
         if len(command) >= 3 and command[1] == "-m":

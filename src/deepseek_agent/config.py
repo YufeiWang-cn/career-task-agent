@@ -225,6 +225,9 @@ class Settings:
     max_model_calls_per_turn: int = 20
     max_output_tokens: int = 4096
     tool_mode: str = "all"
+    # 安装版将个人资料与只读程序、用户选择的工作区分开。
+    storage_root: Path | None = None
+    developer_instructions: str = ""
 
     # frozen dataclass 自动生成的 repr 会把密钥原样打进日志和异常上下文，
     # 这里改为只显示密钥是否已配置及其长度。
@@ -232,7 +235,7 @@ class Settings:
         fields = []
         for field in dataclasses.fields(self):
             value = getattr(self, field.name)
-            if field.name in {"api_key", "tavily_api_key"}:
+            if field.name in {"api_key", "tavily_api_key", "developer_instructions"}:
                 shown = f"<set:{len(value)} chars>" if value else "<not set>"
             else:
                 shown = repr(value)

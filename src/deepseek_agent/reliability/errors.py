@@ -1,15 +1,5 @@
 """将不同的 SDK 异常统一归类为稳定的模型错误类型。"""
 
-from openai import (
-    APIConnectionError,
-    APIStatusError,
-    APITimeoutError,
-    AuthenticationError,
-    BadRequestError,
-    InternalServerError,
-    RateLimitError,
-)
-
 
 class RetryableModelError(RuntimeError):
     """表示适配器或测试主动声明的临时模型错误。"""
@@ -21,6 +11,8 @@ class ModelCancelledError(RuntimeError):
 
 def retry_after_seconds(error: Exception) -> float | None:
     """读取限流响应的 Retry-After 头；缺失或非法时返回 None。"""
+    from openai import RateLimitError
+
     if not isinstance(error, RateLimitError):
         return None
     headers = getattr(getattr(error, "response", None), "headers", None)
@@ -56,6 +48,11 @@ def classify_model_error(error: Exception) -> tuple[str, bool, str]:
     """返回错误类别、是否可重试和适合展示给用户的消息。"""
     if isinstance(error, RetryableModelError):
         return "temporary", True, "模型服务暂时不可用"
+    from openai import (
+        APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError,
+        BadRequestError, InternalServerError, RateLimitError,
+    )
+
     if isinstance(error, APITimeoutError):
         return "timeout", True, "模型请求超时"
     if isinstance(error, RateLimitError):

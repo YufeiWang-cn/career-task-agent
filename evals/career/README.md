@@ -11,7 +11,7 @@ $env:PYTHONPATH = 'src'
 python -m deepseek_agent.evaluation.career_cli --compare-controls --repeat 2 --output data/evals/career-offline.json
 ```
 
-不改变原有 `eval.py` 通用评测。新入口复用 CheckResult/EvalResult、工作区快照和运行指标收集，单独维护求职多轮协议，避免让单轮代码任务解释新的业务字段。
+通用评测使用 `python main.py eval`。求职评测复用 CheckResult/EvalResult、工作区快照和运行指标收集，单独维护求职多轮协议，避免让单轮代码任务解释新的业务字段。
 
 ## 案例与评分
 

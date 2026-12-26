@@ -1,0 +1,492 @@
+"""Qt 主窗口。仅在主线程处理控件，后台任务通过队列回传事件。"""
+
+from __future__ import annotations
+
+import queue
+import threading
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QTextCursor, QTextDocument
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..presentation.chat_runner import AgentChatRunner
+from .sidebar import Sidebar
+from .transcript import Transcript
+from .updates import about, check_updates
+from .viewer import ApprovalDialog, ConfirmationRequest, DetailDialog
+from .widgets import Composer, Welcome, button, label
+
+if TYPE_CHECKING:
+    from ..agent import Agent
+    from ..desktop_profile import DesktopProfile
+    from ..planning import TaskPlan
+    from ..runtime import TurnOutcome
+    from .bridge import ApprovalBridge, Pending
+
+
+class WorkspaceWindow(QMainWindow):
+    was_maximized = False
+
+    def __init__(
+        self,
+        agent: Agent,
+        bridge: ApprovalBridge,
+        profile: DesktopProfile,
+        directory: Path,
+        version: str,
+        edit: Callable[[WorkspaceWindow], None],
+    ) -> None:
+        super().__init__()
+        self.agent, self.bridge = agent, bridge
+        self.profile, self.directory = profile, directory
+        self.version, self.edit = version, edit
+        self.worker: threading.Thread | None = None
+        self.exiting = False
+        self.pending_end: tuple[str, TurnOutcome | tuple[str, bool]] | None = None
+        self.mode = "求职" if agent.career_enabled else "通用"
+        self.drafts: dict[str, str] = {}
+        self.current_id = agent.session_id
+        self.setWindowTitle(f"职行助手    /    {self.mode}工作台")
+        area = self.screen().availableGeometry()
+        self.resize(min(1190, area.width() - 24), min(790, area.height() - 48))
+        self.split = QSplitter()
+        self.setCentralWidget(self.split)
+        self.sidebar = Sidebar(self, agent)
+        self.sidebar.changed.connect(self.reload)
+        self.sidebar.settings_requested.connect(self.configure)
+        self.sidebar.update_requested.connect(lambda: check_updates(self, version))
+        self.split.addWidget(self.sidebar)
+        host = QWidget()
+        self.split.addWidget(host)
+        self.split.setStretchFactor(1, 1)
+        self.split.setSizes([252, 938])
+        if area.width() < 1024:
+            self.sidebar.hide()
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(23, 18, 23, 16)
+        layout.setSpacing(12)
+        self.header(layout)
+        self.stack = QStackedWidget()
+        self.welcome = Welcome(agent.career_enabled, self.fill, self.resume)
+        self.log = Transcript(self)
+        self.stack.addWidget(self.welcome)
+        self.stack.addWidget(self.log)
+        layout.addWidget(self.stack, 1)
+        self.footer(layout)
+        self.log.notice.connect(self.status.setText)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.drain)
+        self.shortcuts = []
+        for key, action in (
+            ("Ctrl+N", self.new_session),
+            ("Ctrl+F", self.find_text),
+            ("Ctrl+Shift+F", self.filter),
+            (
+                "Ctrl+Down",
+                lambda: self.log.verticalScrollBar().setValue(
+                    self.log.verticalScrollBar().maximum()
+                ),
+            ),
+            ("F3", self.find_next),
+            ("Shift+F3", partial(self.find_next, True)),
+            ("Alt+Up", lambda: self.log.go_turn(-1)),
+            ("Alt+Down", lambda: self.log.go_turn(1)),
+            ("Esc", self.escape),
+            ("Ctrl+L", self.prompt.setFocus),
+            ("Ctrl+,", self.configure),
+            ("F11", self.fullscreen),
+        ):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(action)
+            self.shortcuts.append(shortcut)
+        self.reload()
+        self.prompt.setFocus()
+
+    def header(self, layout: QVBoxLayout) -> None:
+        top = QHBoxLayout()
+        top.addWidget(button("侧栏", lambda: self.sidebar.setVisible(not self.sidebar.isVisible())))
+        top.addWidget(label(self.mode, "mode"))
+        self.title = label("", "title")
+        self.title.setMinimumWidth(28)
+        top.addWidget(self.title, 1)
+        self.model = QComboBox()
+        self.model.addItems(list(self.agent.available_models))
+        self.model.setCurrentText(self.agent.model_name)
+        self.model.textActivated.connect(self.change_model)
+        top.addWidget(self.model)
+        top.addWidget(button("查找", self.find_text))
+        self.open_settings = button("模式与设置", self.configure)
+        top.addWidget(self.open_settings)
+        layout.addLayout(top)
+        tools = QHBoxLayout()
+        self.quick = QWidget()
+        quick = QHBoxLayout(self.quick)
+        quick.setContentsMargins(0, 0, 0, 0)
+        if self.agent.career_enabled:
+            quick.addWidget(button("导入简历", self.resume, "secondary"))
+            quick.addWidget(
+                button("简历诊断", lambda: self.fill("请结合我的简历，给出有依据的修改建议。"))
+            )
+            quick.addWidget(
+                button("岗位分析", lambda: self.fill("请询问我的目标岗位，再分析匹配依据与差距。"))
+            )
+            quick.addWidget(
+                button("项目面试", lambda: self.fill("请模拟一次项目面试，每次问一个问题。"))
+            )
+            quick.addWidget(button("求职记忆", self.memory))
+            quick.addWidget(button("求职报告", self.reports))
+        if self.profile.developer.enabled:
+            quick.addWidget(button("运行检查", self.inspect, "secondary"))
+        tools.addWidget(self.quick)
+        tools.addStretch()
+        self.plan = button("执行计划", self.show_plan)
+        tools.addWidget(self.plan)
+        self.earlier = button("更早消息", self.load_earlier)
+        tools.addWidget(self.earlier)
+        layout.addLayout(tools)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(
+            "查找已载入的消息    Enter 下一处    Shift+F3 上一处    Esc 退出"
+        )
+        self.search.returnPressed.connect(self.find_next)
+        layout.addWidget(self.search)
+        self.search.hide()
+
+    def footer(self, layout: QVBoxLayout) -> None:
+        box = QFrame()
+        box.setObjectName("composer")
+        inner = QVBoxLayout(box)
+        inner.setContentsMargins(14, 8, 14, 11)
+        self.prompt = Composer()
+        self.prompt.setPlaceholderText(
+            "写下你的问题，或粘贴简历和岗位描述…"
+            if self.agent.career_enabled
+            else "描述要解决的问题，也可以粘贴代码…"
+        )
+        self.prompt.submitted.connect(self.send)
+        inner.addWidget(self.prompt)
+        row = QHBoxLayout()
+        self.status = label("Enter 发送    ·    Shift+Enter 换行")
+        self.status.setMinimumWidth(40)
+        row.addWidget(self.status, 1)
+        self.clear = button("清空对话", self.clear_chat)
+        row.addWidget(self.clear)
+        self.submit = button("发送   ↗", self.send, "primary")
+        self.submit.setMinimumWidth(98)
+        row.addWidget(self.submit)
+        inner.addLayout(row)
+        layout.addWidget(box)
+        info = QHBoxLayout()
+        path = label(self.profile.workspace.name or str(self.profile.workspace))
+        path.setToolTip(str(self.profile.workspace))
+        path.setMinimumWidth(30)
+        info.addWidget(path, 1)
+        info.addWidget(label("对话和相关材料会发送给 DeepSeek，调用可能产生费用。"))
+        more = button("关于", lambda: about(self, self.version, self.directory))
+        info.addWidget(more)
+        layout.addLayout(info)
+
+    def reload(self, *, reset: bool = True) -> None:
+        if self.current_id != self.agent.session_id:
+            draft = self.prompt.toPlainText()
+            if draft and any(item.id == self.current_id for item in self.agent.list_sessions()):
+                self.drafts[self.current_id] = draft
+            self.current_id = self.agent.session_id
+            self.prompt.setPlainText(self.drafts.pop(self.current_id, ""))
+            self.prompt.moveCursor(QTextCursor.MoveOperation.End)
+        if reset and self.drafts:
+            alive = {item.id for item in self.agent.list_sessions()}
+            self.drafts = {key: value for key, value in self.drafts.items() if key in alive}
+        self.title.setText(self.agent.session_title[:24])
+        self.title.setToolTip(self.agent.session_title)
+        self.log.show_history(self.agent, reset=reset)
+        self.stack.setCurrentWidget(
+            self.log if self.log.document().characterCount() > 1 else self.welcome
+        )
+        self.earlier.setVisible(bool(self.log.start))
+        self.update_plan(self.agent.current_plan)
+
+    def new_session(self) -> None:
+        if not self.worker:
+            self.sidebar.new_session()
+
+    def clear_chat(self) -> None:
+        if self.worker:
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "清空对话",
+                "清空当前对话和计划？求职档案仍将保留。",
+                defaultButton=QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
+            try:
+                self.agent.clear_conversation()
+                self.sidebar.refresh()
+                self.reload()
+            except (OSError, RuntimeError, ValueError):
+                self.status.setText("清空失败，请检查会话存储目录。")
+
+    def change_model(self, name: str) -> None:
+        try:
+            self.agent.select_model(name)
+        except (ValueError, RuntimeError):
+            self.model.setCurrentText(self.agent.model_name)
+            self.status.setText("暂时无法切换模型。")
+
+    def load_earlier(self) -> None:
+        self.log.show_history(self.agent, earlier=True)
+        self.earlier.setVisible(bool(self.log.start))
+
+    def configure(self) -> None:
+        if self.worker or self.prompt.toPlainText().strip() or self.drafts:
+            self.status.setText("请先完成任务，并发送或清空草稿。")
+            return
+        self.edit(self)
+
+    def update_plan(self, plan: TaskPlan | None) -> None:
+        self.current_plan = plan
+        self.plan.setVisible(bool(plan))
+        if plan:
+            done = sum(step.status.value == "completed" for step in plan.steps)
+            self.plan.setText(f"计划 {done}/{len(plan.steps)}")
+
+    def show_plan(self) -> None:
+        assert self.current_plan is not None
+        states = dict(
+            completed="完成",
+            pending="待处理",
+            in_progress="进行中",
+            waiting_user="待确认",
+            failed="失败",
+            skipped="跳过",
+        )
+        content = "\n\n".join(
+            f"{i}. {states.get(s.status.value, s.status.value)}　{s.step}"
+            for i, s in enumerate(self.current_plan.steps, 1)
+        )
+        dialog = DetailDialog(self, "当前计划", content)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def find_text(self) -> None:
+        self.search.show()
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def find_next(self, backwards: bool = False) -> None:
+        text = self.search.text()
+        if not text:
+            self.find_text()
+            return
+        flags = QTextDocument.FindFlag.FindBackward if backwards else QTextDocument.FindFlag(0)
+        if not self.log.find(text, flags):
+            cursor = self.log.textCursor()
+            cursor.movePosition(
+                QTextCursor.MoveOperation.End if backwards else QTextCursor.MoveOperation.Start
+            )
+            self.log.setTextCursor(cursor)
+            if not self.log.find(text, flags):
+                self.status.setText("已载入的消息中没有找到匹配内容。")
+
+    def filter(self) -> None:
+        self.sidebar.show()
+        self.sidebar.search.setFocus()
+
+    def fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showMaximized() if self.was_maximized else self.showNormal()
+        else:
+            self.was_maximized = self.isMaximized()
+            self.showFullScreen()
+
+    def escape(self) -> None:
+        if self.search.isVisible():
+            self.search.hide()
+        elif self.isFullScreen():
+            self.fullscreen()
+        self.prompt.setFocus()
+
+    def fill(self, text: str) -> None:
+        current = self.prompt.toPlainText()
+        if current.strip():
+            self.prompt.appendPlainText(text)
+        else:
+            self.prompt.setPlainText(text)
+        self.prompt.moveCursor(QTextCursor.MoveOperation.End)
+        self.prompt.setFocus()
+
+    def resume(self) -> None:
+        from .career import choose_resume
+
+        path = choose_resume(self, self.profile.workspace)
+        if path:
+            self.fill(f"请从我的工作区导入简历《{path}》，保存来源，指出最值得修改的三项问题。")
+            self.status.setText("请核对消息，点击发送后开始诊断。")
+
+    def memory(self) -> None:
+        from .career import CareerMemoryDialog
+
+        self.show_dialog(CareerMemoryDialog(self, self.agent.career_application))
+
+    def reports(self) -> None:
+        from .career import CareerReportDialog
+
+        self.show_dialog(
+            CareerReportDialog(self, self.agent.career_application, self.profile.workspace)
+        )
+
+    def inspect(self) -> None:
+        from .inspection import InspectorDialog
+
+        self.show_dialog(InspectorDialog(self, self.agent))
+
+    @staticmethod
+    def show_dialog(dialog: QDialog) -> None:
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def lock(self, busy: bool) -> None:
+        for widget in (
+            self.quick,
+            self.sidebar,
+            self.open_settings,
+            self.model,
+            self.earlier,
+            self.clear,
+        ):
+            widget.setEnabled(not busy)
+        self.submit.setText("停止" if busy else "发送   ↗")
+        self.submit.setEnabled(True)
+
+    def send(self) -> None:
+        if self.worker:
+            if self.sender() is self.submit:
+                self.stop()
+            return
+        text = self.prompt.toPlainText().strip()
+        if not text:
+            return
+        self.prompt.clear()
+        self.stack.setCurrentWidget(self.log)
+        self.log.append_live(text, start_turn=True)
+        self.status.setText("正在思考…")
+        self.bridge.cancel.clear()
+        self.lock(True)
+        runner = AgentChatRunner(self.agent, self.bridge.events, self.bridge.cancel)
+        self.worker = threading.Thread(target=runner.run, args=(text,), daemon=True)
+        self.worker.start()
+        self.timer.start(24)
+
+    def stop(self) -> None:
+        self.bridge.cancel.set()
+        self.submit.setEnabled(False)
+        self.status.setText("正在停止，请稍候…")
+
+    def approve(self, pending: Pending) -> None:
+        try:
+            if self.bridge.cancel.is_set():
+                return
+            dialog = ApprovalDialog(self, ConfirmationRequest(pending.tool, pending.arguments))
+            self.show_dialog(dialog)
+            if dialog.decision == "stop":
+                self.stop()
+            pending.allowed = dialog.decision == "allow"
+        finally:
+            pending.finished.set()
+
+    def drain(self) -> None:
+        chunks: list[str] = []
+        for _ in range(256):
+            try:
+                kind, value = self.bridge.events.get_nowait()
+            except queue.Empty:
+                break
+            if chunks and kind != "text":
+                self.log.append_live("".join(chunks))
+                chunks.clear()
+            if kind == "text":
+                chunks.append(value)
+            elif kind == "plan_updated":
+                self.update_plan(value)
+            elif kind == "tool_call":
+                self.log.append_live(f"\n正在调用　{value.name}\n")
+                self.status.setText(f"正在调用 {value.name}")
+            elif kind == "tool_result":
+                self.status.setText("工具已返回，正在整理…")
+            elif kind == "approval":
+                self.approve(value)
+            else:
+                self.pending_end = kind, value
+                break
+        if chunks:
+            self.log.append_live("".join(chunks))
+        if self.pending_end and self.worker is not None and not self.worker.is_alive():
+            kind, value = self.pending_end
+            self.pending_end = self.worker = None
+            self.timer.stop()
+            self.lock(False)
+            self.reload(reset=False)
+            self.sidebar.refresh()
+            state = {
+                "error": "本轮未完成",
+                "cancelled": "已停止",
+                "budget_exhausted": "已达调用上限",
+                "step_limit_reached": "已达步数上限",
+                "waiting_user": "等待你的回复",
+            }
+            self.status.setText(state.get(kind, "已完成"))
+            if kind == "error":
+                assert isinstance(value, tuple)
+                message = QMessageBox(self)
+                message.setWindowTitle("本轮未完成")
+                message.setTextFormat(Qt.TextFormat.PlainText)
+                message.setText(str(value[0]))
+                self.show_dialog(message)
+            if self.exiting:
+                self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.worker:
+            if (
+                not self.exiting
+                and QMessageBox.question(
+                    self,
+                    "退出",
+                    "停止当前任务并退出？",
+                    defaultButton=QMessageBox.StandardButton.No,
+                )
+                == QMessageBox.StandardButton.Yes
+            ):
+                self.exiting = True
+                self.stop()
+            event.ignore()
+            return
+        try:
+            self.agent.save_session()
+        except Exception:
+            self.exiting = False
+            QMessageBox.warning(self, "暂时无法退出", "当前会话无法保存，请检查数据目录。")
+            event.ignore()
+        else:
+            event.accept()

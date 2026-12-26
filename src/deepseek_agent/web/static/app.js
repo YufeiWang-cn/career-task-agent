@@ -1,4 +1,7 @@
-import { $, el, icon, message, updateTrace, showPlan, welcome, statusLabel, format } from "./render.js";
+import {
+  $, el, icon, message, updateTrace, showPlan, welcome, statusLabel, format,
+  approvalPreview, shrinkApproval, closeReader,
+} from "./render.js";
 
 const mobile = matchMedia("(max-width: 800px)");
 const viewport = $("viewport");
@@ -65,6 +68,8 @@ mobile.onchange = () => sidebar(!mobile.matches);
 function actions() {
   const locked = !state || busy;
   const sending = Boolean(activeRequest);
+  $("reader-stop").hidden = !sending;
+  $("reader-stop").disabled = !sending;
   $("new").disabled = locked;
   for (const id of ["models", "reports", "earlier"]) $(id).disabled = locked || needsSelection;
   $("sessions").inert = locked;
@@ -85,7 +90,7 @@ field.onkeydown = event => {
   }
 };
 document.onkeydown = event => {
-  if (approval.open || library.open) return;
+  if (approval.open || library.open || $("reader").open) return;
   if (event.key === "Escape" && document.body.classList.contains("open") && mobile.matches) {
     sidebar(false);
     return;
@@ -270,6 +275,8 @@ $("earlier").onclick = async () => {
 function closeApproval() {
   confirmation = undefined;
   if (approval.open) approval.close();
+  approval.classList.remove("full-view");
+  $("confirm-preview").replaceChildren();
 }
 function lockApproval(locked) {
   for (const id of ["approve", "reject", "stop-turn"]) $(id).disabled = locked;
@@ -282,10 +289,11 @@ function approvalError(message) {
   $("reject").focus();
 }
 function ask(event) {
+  closeReader();
   closeApproval();
   confirmation = event.id;
   approval.querySelector("strong").textContent = event.name;
-  approval.querySelector("pre").textContent = event.detail;
+  approvalPreview(event);
   approval.querySelector("p").hidden = true;
   // 停止请求可能已发出，迟到的确认事件不能重新启用授权按钮。
   lockApproval($("send").disabled);
@@ -308,7 +316,11 @@ $("approve").onclick = () => decide(true);
 $("stop-turn").onclick = () => {
   if (approval.open && !$("stop-turn").disabled) return cancel();
 };
-approval.oncancel = event => { event.preventDefault(); decide(false); };
+approval.oncancel = event => {
+  event.preventDefault();
+  if (!shrinkApproval()) decide(false);
+};
+$("reader-stop").onclick = () => { closeReader(); cancel(); };
 
 async function* lines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -386,7 +398,7 @@ async function stream(prompt, requestId) {
 async function cancel() {
   const requestId = activeRequest;
   if (!requestId || $("send").disabled) return;
-  $("send").disabled = true;
+  $("reader-stop").disabled = $("send").disabled = true;
   if (approval.open) lockApproval(true);
   $("activity").textContent = "正在停止…";
   try {
@@ -397,7 +409,7 @@ async function cancel() {
       if (approval.open) approvalError("停止请求未送达。" + error.message);
       else notice(error.message);
       $("activity").textContent = "停止请求未送达";
-      $("send").disabled = false;
+      $("reader-stop").disabled = $("send").disabled = false;
     }
   }
 }
@@ -450,7 +462,7 @@ $("composer").onsubmit = async event => {
     busy = false;
     $("activity").textContent = needsSelection ? "请重新选择会话" : "";
     actions();
-    if (!mobile.matches && !needsSelection) field.focus({ preventScroll: true });
+    if (!mobile.matches && !needsSelection && !$("reader").open) field.focus({ preventScroll: true });
   }
 };
 

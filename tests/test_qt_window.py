@@ -1,0 +1,367 @@
+"""真实 Agent、会话存储和 Qt 工作台的离屏集成测试。模型由本地脚本驱动。"""
+
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from collections import deque
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from _path_setup import add_src_to_path
+
+add_src_to_path()
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+try:
+    from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMessageBox
+except ModuleNotFoundError as error:
+    if error.name != "PySide6":
+        raise
+    raise unittest.SkipTest("未安装桌面依赖 PySide6") from error
+
+from deepseek_agent import Agent, RunStatus, ToolExecutionStatus
+from deepseek_agent.desktop.bridge import ApprovalBridge
+from deepseek_agent.desktop.viewer import ApprovalDialog, DetailDialog
+from deepseek_agent.desktop.window import WorkspaceWindow
+from deepseek_agent.desktop_profile import DesktopProfile
+from deepseek_agent.models import TextDelta, ToolCallRequest
+
+
+class ScriptedModel:
+    model_name = "offline"
+
+    def __init__(self):
+        self.responses = deque()
+        self.requests = []
+        self.release = threading.Event()
+
+    def stream(self, messages, tools):
+        self.requests.append(messages[-1])
+        for event in self.responses.popleft():
+            if event is self.release:
+                if not self.release.wait(10):
+                    raise TimeoutError("等待测试放行超时")
+            else:
+                yield event
+
+
+class WorkspaceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        if cls.app.platformName() != "offscreen":
+            raise unittest.SkipTest("仅在 Qt 离屏平台运行")
+
+    def _patch(self, replacement):
+        self.addCleanup(replacement.stop)
+        return replacement.start()
+
+    def setUp(self):
+        self._patch(patch("socket.create_connection", side_effect=AssertionError("禁止联网")))
+        self._patch(patch("socket.getaddrinfo", side_effect=AssertionError("禁止 DNS")))
+        self.browser = self._patch(patch.object(QDesktopServices, "openUrl"))
+        self.clipboard = self._patch(patch.object(QApplication, "clipboard")).return_value
+        self.errors = self._patch(patch.object(QMessageBox, "exec", return_value=0))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.workspace = root / "workspace"
+        self.workspace.mkdir()
+        profile = DesktopProfile(self.workspace, mode="general", key="offline")
+        directory = root / "profile"
+        self.model = ScriptedModel()
+        self.bridge = ApprovalBridge()
+        self.agent = Agent(profile.settings(directory), model=self.model, confirmer=self.bridge)
+        self.edit = Mock()
+        self.win = WorkspaceWindow(
+            self.agent, self.bridge, profile, directory, "1.2.3", self.edit
+        )
+        self.addCleanup(self._cleanup_window)
+        self.win.show()
+        self.app.processEvents()
+
+    def _cleanup_window(self):
+        self.win.timer.stop()
+        self.bridge.cancel.set()
+        self.model.release.set()
+        if self.win.worker:
+            self.win.worker.join(5)
+            self.assertFalse(self.win.worker.is_alive())
+        self.win.hide()
+        self.win.deleteLater()
+        self.app.sendPostedEvents(self.win, QEvent.Type.DeferredDelete)
+        self.browser.assert_not_called()
+        self.errors.assert_not_called()
+
+    def wait_for(self, condition):
+        deadline = time.monotonic() + 8
+        while not condition():
+            if time.monotonic() > deadline:
+                self.fail(f"等待工作台超时，当前状态为 {self.win.status.text()}")
+            QTest.qWait(8)
+
+    def send(self, prompt):
+        self.win.prompt.setPlainText(prompt)
+        self.win.submit.click()
+        self.assertIsNotNone(self.win.worker)
+
+    def finish(self, status=RunStatus.COMPLETED):
+        self.wait_for(lambda: self.win.worker is None)
+        self.assertFalse(self.win.timer.isActive())
+        self.assertTrue(self.win.submit.isEnabled())
+        self.assertTrue(self.win.sidebar.isEnabled())
+        self.assertFalse(self.win.log.streaming)
+        self.assertEqual(self.agent.last_turn_outcome.status, status)
+        self.assertTrue(self.bridge.events.empty())
+
+    def test_stream_displays_partial_text_and_protects_next_draft(self):
+        self.model.responses.append((TextDelta("前一段"), self.model.release, TextDelta("后一段")))
+        self.assertIs(self.win.stack.currentWidget(), self.win.welcome)
+        self.win.fill("第一行")
+        QTest.keyClick(self.win.prompt, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(self.win.prompt.toPlainText(), "第一行\n")
+        self.win.prompt.insertPlainText("第二行")
+        QTest.keyClick(self.win.prompt, Qt.Key.Key_Return)
+        self.wait_for(lambda: "前一段" in self.win.log.toPlainText())
+        self.assertIs(self.win.stack.currentWidget(), self.win.log)
+        self.assertTrue(self.win.log.streaming)
+        self.assertNotIn("后一段", self.win.log.toPlainText())
+        self.assertFalse(self.win.sidebar.isEnabled())
+        self.assertFalse(self.win.model.isEnabled())
+        self.assertFalse(self.win.open_settings.isEnabled())
+        self.assertEqual(self.win.submit.text(), "停止")
+        self.win.fill("下一条草稿")
+        QTest.keyClick(self.win.prompt, Qt.Key.Key_Return)
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.model.release.set()
+        self.finish()
+        self.assertEqual(self.win.prompt.toPlainText(), "下一条草稿")
+        self.assertEqual(self.win.log.toPlainText().count("前一段后一段"), 1)
+        self.assertEqual(
+            [m["content"] for m in self.agent.history()], ["第一行\n第二行", "前一段后一段"]
+        )
+
+    def test_stop_rolls_back_partial_text_and_next_turn_can_start(self):
+        self.model.responses.extend([
+            (TextDelta("尚未生成完"), self.model.release, TextDelta("不应显示")),
+            (TextDelta("下一轮正常"),),
+        ])
+        self.send("第一轮")
+        self.wait_for(lambda: "尚未生成完" in self.win.log.toPlainText())
+        self.win.submit.click()
+        self.assertTrue(self.bridge.cancel.is_set())
+        self.assertFalse(self.win.submit.isEnabled())
+        self.model.release.set()
+        self.finish(RunStatus.CANCELLED)
+        self.assertEqual(self.agent.history(), [])
+        self.assertNotIn("尚未生成完", self.win.log.toPlainText())
+        self.assertIs(self.win.stack.currentWidget(), self.win.welcome)
+        self.send("第二轮")
+        self.finish()
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.assertIn("下一轮正常", self.win.log.toPlainText())
+
+    def test_text_and_tool_in_one_event_batch_keep_original_order(self):
+        self.model.responses.extend([
+            (
+                TextDelta("首先"), TextDelta("计算"),
+                ToolCallRequest(id="calc-1", name="calculator", arguments='{"expression":"6*7"}'),
+            ),
+            (self.model.release, TextDelta("计算完毕"),),
+        ])
+        self.send("第一轮")
+        # 等计算器完成再消费这批事件，避免依赖后台任务与定时器的调度顺序。
+        self.win.timer.stop()
+        self.wait_for(lambda: len(self.model.requests) == 2)
+        self.win.drain()
+        live = self.win.log.toPlainText()
+        self.assertLess(live.index("首先计算"), live.index("calculator"))
+        self.model.release.set()
+        self.win.timer.start()
+        self.finish()
+
+    def _approve_write(self, action):
+        raw = '{"path":"pending.txt","content":"临时文字"}'
+        self.model.responses.extend([
+            (ToolCallRequest(id="write-1", name="write_text_file", arguments=raw),),
+            (TextDelta("收到决定"),),
+        ])
+        previews = []
+        run = ApprovalDialog.exec
+
+        def choose(dialog):
+            previews.append(dialog.tabs.widget(0).toPlainText())
+            QTimer.singleShot(0, getattr(dialog, f"{action}_button").click)
+            return run(dialog)
+
+        with patch.object(ApprovalDialog, "exec", choose):
+            self.send("请在工作区写入 pending.txt")
+            self.finish(RunStatus.CANCELLED if action == "stop" else RunStatus.COMPLETED)
+        self.assertEqual([json.loads(value) for value in previews], [json.loads(raw)])
+        self.assertFalse((self.workspace / "pending.txt").exists())
+
+    def test_deny_records_rejection_and_continues_the_turn(self):
+        self._approve_write("deny")
+        self.assertFalse(self.bridge.cancel.is_set())
+        self.assertEqual(len(self.model.requests), 2)
+        record, = self.agent.last_turn_outcome.tool_records
+        self.assertEqual(record.status, ToolExecutionStatus.REJECTED)
+        self.assertIn("已拒绝", self.win.log.toPlainText())
+        self.assertIn("收到决定", self.win.log.toPlainText())
+
+    def test_stop_at_approval_never_reenters_model(self):
+        self._approve_write("stop")
+        self.assertTrue(self.bridge.cancel.is_set())
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertNotIn("收到决定", self.win.log.toPlainText())
+
+    def test_tool_history_and_fenced_code_fullscreen_copy_restore_scroll(self):
+        source = "def f():\n    return '" + "x" * 800 + "'"
+        reply = "核算完毕\n\n~~~python\n" + source + "\n~~~\n\n" + "一段说明\n\n" * 35
+        self.model.responses.extend([
+            (ToolCallRequest(id="calc-1", name="calculator", arguments='{"expression":"6*7"}'),),
+            (TextDelta(reply),),
+        ])
+        self.send("计算 6*7")
+        self.finish()
+        self.assertEqual(self.model.requests[-1]["content"], "42")
+        self.assertIn("成功", self.win.log.toPlainText())
+        details = self.win.log.details
+        titles = [title for title, _, _ in details]
+        arguments = details[titles.index("calculator · 参数")][1]
+        self.assertEqual(json.loads(arguments), {"expression": "6*7"})
+        bar = self.win.log.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(bar.maximum() // 3)
+        position = bar.value()
+        opened = []
+        run = DetailDialog.exec
+
+        def view(dialog):
+            opened.append((dialog.isFullScreen(), dialog.tabs.currentWidget().toPlainText()))
+            QTimer.singleShot(0, dialog.reject)
+            return run(dialog)
+
+        with patch.object(DetailDialog, "exec", view):
+            for title, expected in (
+                ("calculator · 结果", "42"), ("python", source), ("助手回复", reply),
+            ):
+                index = titles.index(title)
+                self.win.log.anchorClicked.emit(QUrl(f"view:{index}"))
+                self.assertEqual(opened[-1], (True, expected))
+                self.assertEqual(bar.value(), position)
+                self.clipboard.reset_mock()
+                self.win.log.anchorClicked.emit(QUrl(f"copy:{index}"))
+                self.clipboard.setText.assert_called_once_with(expected)
+        self.assertEqual(len(opened), 3)
+        original = self.agent.session_id
+        self.win.new_session()
+        self.assertEqual(self.win.log.details, [])
+        self.clipboard.reset_mock()
+        self.win.log.anchorClicked.emit(QUrl("copy:0"))
+        self.clipboard.setText.assert_not_called()
+        self.win.sidebar._load(original)
+        details = self.win.log.details
+        self.assertIn(("calculator · 结果", "42", ""), details)
+        self.assertIn(("calculator · 参数", arguments, "json"), details)
+
+    def test_unsent_drafts_follow_sessions_and_block_settings(self):
+        first = self.agent.session_id
+        self.win.fill("甲的草稿")
+        self.win.open_settings.click()
+        self.edit.assert_not_called()
+        self.win.new_session()
+        second = self.agent.session_id
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.win.open_settings.click()
+        self.edit.assert_not_called()
+        self.win.fill("乙的草稿")
+        self.win.sidebar._load(first)
+        self.assertEqual(self.win.prompt.toPlainText(), "甲的草稿")
+        self.win.sidebar._load(second)
+        self.assertEqual(self.win.prompt.toPlainText(), "乙的草稿")
+        self.win.prompt.clear()
+        self.win.sidebar._load(first)
+        self.win.prompt.clear()
+        self.win.sidebar._load(second)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.win.open_settings.click()
+        self.edit.assert_called_once_with(self.win)
+
+    def test_paging_search_wraparound_and_turn_navigation(self):
+        self.win.log.page_size = 4
+        for index in range(3):
+            self.model.responses.append((TextDelta(f"匹配词 {index}"),))
+            self.agent.chat(f"问题 {index}")
+        self.win.reload()
+        self.assertTrue(self.win.earlier.isVisible())
+        self.assertNotIn("问题 0", self.win.log.toPlainText())
+        self.win.find_text()
+        self.win.search.setText("问题 0")
+        self.win.find_next()
+        self.assertIn("没有找到", self.win.status.text())
+        self.win.earlier.click()
+        self.assertFalse(self.win.earlier.isVisible())
+        self.win.find_next()
+        self.assertEqual(self.win.log.textCursor().selectedText(), "问题 0")
+        self.win.search.setText("匹配词")
+        self.win.find_next()
+        first = self.win.log.textCursor().position()
+        self.win.find_next(True)
+        last = self.win.log.textCursor().position()
+        self.assertGreater(last, first)
+        self.win.find_next()
+        self.assertEqual(self.win.log.textCursor().position(), first)
+        self.win.log.go_turn(1)
+        self.assertEqual(self.win.log.textCursor().position(), self.win.log.turns[1])
+        self.win.log.go_turn(-1)
+        self.assertEqual(self.win.log.textCursor().position(), self.win.log.turns[0])
+
+    def test_page_starting_inside_tool_group_keeps_matching_arguments(self):
+        self.model.responses.extend([
+            (
+                ToolCallRequest(id="calc-1", name="calculator", arguments='{"expression":"6*7"}'),
+                ToolCallRequest(id="calc-2", name="calculator", arguments='{"expression":"2*9"}'),
+            ),
+            (TextDelta("计算完毕"),),
+            (TextDelta("下一轮"),),
+        ])
+        self.agent.chat("分别计算两个表达式")
+        self.agent.chat("继续")
+        self.win.log.page_size = 4
+        self.win.reload()
+        self.assertEqual(self.win.log.start, 3)
+        self.assertNotIn("分别计算", self.win.log.toPlainText())
+
+        def tools():
+            return [
+                (title, json.loads(text)) for title, text, _ in self.win.log.details
+                if title.startswith("calculator")
+            ]
+
+        first = [("calculator · 结果", 42), ("calculator · 参数", {"expression": "6*7"})]
+        second = [("calculator · 结果", 18), ("calculator · 参数", {"expression": "2*9"})]
+        self.assertEqual(tools(), second)
+        self.win.earlier.click()
+        self.assertEqual(self.win.log.start, 0)
+        self.assertEqual(tools(), first + second)
+
+    def test_escape_from_restored_fullscreen_and_search(self):
+        self.win.showFullScreen()
+        self.win.find_text()
+        self.win.escape()
+        self.assertFalse(self.win.search.isVisible())
+        self.assertTrue(self.win.isFullScreen())
+        self.win.escape()
+        self.assertFalse(self.win.isFullScreen())
+        self.win.showMaximized()
+        self.win.fullscreen()
+        self.assertTrue(self.win.isFullScreen())
+        self.win.escape()
+        self.assertTrue(self.win.isMaximized())

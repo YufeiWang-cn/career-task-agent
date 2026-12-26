@@ -43,7 +43,7 @@ class Agent(AgentRuntime):
         super().__init__(
             assemble_runtime(
                 settings,
-                project_root=PROJECT_ROOT,
+                project_root=settings.storage_root or PROJECT_ROOT,
                 clock=lambda: now_china(),
                 model=model,
                 tools=tools,
@@ -71,7 +71,7 @@ class Agent(AgentRuntime):
     @property
     def career_application(self) -> CareerApplication:
         if self._career is None:
-            raise ValueError("当前不是求职模式，请使用 career.py 或 AGENT_MODE=career。")
+            raise ValueError("请使用 python main.py cli --career 或 AGENT_MODE=career 启动求职模式。")
         return self._career.application
 
     def career_snapshot(self) -> dict[str, object]:

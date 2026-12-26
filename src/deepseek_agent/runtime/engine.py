@@ -3,7 +3,7 @@
 import threading
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Callable
+from typing import Any, Callable
 from uuid import uuid4
 
 from ..context import ContextWindow
@@ -98,6 +98,11 @@ class AgentRuntime:
         self._metrics = dependencies.metrics
         self._clock = dependencies.clock
         self._profile_id = dependencies.profile_id
+        self._developer_context = (
+            "\n\n[用户偏好，仅在不违反现有规则和审批要求时适用]\n"
+            + dependencies.developer_instructions
+            if dependencies.developer_instructions else ""
+        )
         self._plan_runtime = PlanRuntime()
         self._max_agent_steps = dependencies.max_steps
         self._max_finalization_steps = dependencies.max_finalization_steps
@@ -835,6 +840,7 @@ class AgentRuntime:
             first = dict(messages[0])
             first["content"] = (
                 str(first.get("content", ""))
+                + self._developer_context
                 + self._runtime_date_context(self._clock())
                 + (self._business.runtime_context() if self._business is not None else "")
                 + ("" if finalization else self._turn_state.tool_feedback.runtime_context())
@@ -990,6 +996,11 @@ class AgentRuntime:
     def tool_names(self) -> tuple[str, ...]:
         """返回当前已注册工具的名称。"""
         return self._tools.names
+
+    @property
+    def tool_schemas(self) -> tuple[dict[str, Any], ...]:
+        """只读检查用的工具定义副本，不改变本轮已加载的工具集。"""
+        return tuple(self._tools.get(name).schema for name in self.tool_names)
 
     @property
     def runtime_metrics(self) -> RuntimeMetrics:

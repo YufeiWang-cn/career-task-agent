@@ -22,6 +22,7 @@ from .theme import (
     TEXT_SECONDARY,
     USER_COLOR,
 )
+from .tool_cards import FullscreenCodeViewer
 
 
 class RenderedMarkdownPreview(tk.Frame):
@@ -200,7 +201,8 @@ class MarkdownCodeCard:
             content.rstrip("\n"),
             language,
         )
-        self._content = formatted
+        self._content = content
+        self._viewer: FullscreenCodeViewer | None = None
         self._language = detected_language or "text"
         self._line_count = max(1, formatted.count("\n") + 1)
         self._height_job: str | None = None
@@ -229,20 +231,20 @@ class MarkdownCodeCard:
         toolbar = tk.Frame(self._surface, background=EDITOR_TOOLBAR, height=40)
         toolbar.pack(fill="x")
         toolbar.pack_propagate(False)
-        tk.Label(
+        language_label = tk.Label(
             toolbar,
             text=self._language.upper(),
             background=EDITOR_TOOLBAR,
             foreground="#3157B7",
             font=("Cascadia Mono", 9, "bold"),
-        ).pack(side="left", padx=(14, 9), pady=10)
-        tk.Label(
+        )
+        count_label = tk.Label(
             toolbar,
             text=f"{self._line_count} 行",
             background=EDITOR_TOOLBAR,
             foreground=EDITOR_MUTED,
             font=("Microsoft YaHei UI", 9),
-        ).pack(side="left", pady=9)
+        )
         self._copy_button = tk.Button(
             toolbar,
             text="复制",
@@ -259,6 +261,24 @@ class MarkdownCodeCard:
             pady=3,
         )
         self._copy_button.pack(side="right", padx=9, pady=6)
+        self._fullscreen_button = tk.Button(
+            toolbar,
+            text="全屏查看",
+            command=self._open_fullscreen,
+            background="#FFFFFF",
+            activebackground="#E7EBF1",
+            foreground="#3157B7",
+            activeforeground=TEXT_PRIMARY,
+            relief="flat",
+            borderwidth=0,
+            cursor="hand2",
+            font=("Microsoft YaHei UI", 9),
+            padx=9,
+            pady=3,
+        )
+        self._fullscreen_button.pack(side="right", pady=6)
+        language_label.pack(side="left", padx=(14, 9), pady=10)
+        count_label.pack(side="left", pady=9)
 
         tk.Frame(self._surface, background=EDITOR_BORDER, height=1).pack(fill="x")
         self._editor = SyntaxText(
@@ -300,6 +320,9 @@ class MarkdownCodeCard:
         self._apply_measured_height()
 
     def destroy(self) -> None:
+        if self._viewer is not None:
+            self._viewer.close()
+            self._viewer = None
         for attribute in ("_height_job", "_copy_reset_job"):
             job = getattr(self, attribute)
             if job is None:
@@ -311,6 +334,13 @@ class MarkdownCodeCard:
             setattr(self, attribute, None)
         self._editor.destroy()
         self.frame.destroy()
+
+    def _open_fullscreen(self) -> None:
+        if self._viewer is not None and self._viewer.reopen():
+            return
+        self._viewer = FullscreenCodeViewer(
+            self.frame.winfo_toplevel(), self._content, self._language
+        )
 
     def _copy(self) -> None:
         self.frame.clipboard_clear()

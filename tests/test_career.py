@@ -672,23 +672,28 @@ class CareerTests(unittest.TestCase):
             application.handle_command("/memory")
         self.assertEqual(agent.career_snapshot()["facts"], [])
 
-    def test_gui_import_only_prepares_prompt_and_rejects_outside_workspace(self):
+    def test_gui_import_only_prepares_prompt_and_rejects_missing_outside_file(self):
         app = AgentApp.__new__(AgentApp)
         app._root = Mock()
-        app._workspace_root = self.root
+        # Windows 默认临时目录可能位于隐藏的 AppData 下，文件选择器拒绝隐藏路径。
+        visible = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        self.addCleanup(visible.cleanup)
+        app._workspace_root = Path(visible.name)
         app._is_busy = Mock(return_value=False)
         app._use_prompt_suggestion = Mock()
+        app._status = Mock()
+        (app._workspace_root / "resume.pdf").write_bytes(b"synthetic")
         with patch(
-            "deepseek_agent.ui.tk_app.filedialog.askopenfilename",
-            return_value=str(self.root / "resume.pdf"),
+            "deepseek_agent.ui.resume_picker.filedialog.askopenfilename",
+            return_value=str(app._workspace_root / "resume.pdf"),
         ):
             app._import_career_resume()
         self.assertIn("resume.pdf", app._use_prompt_suggestion.call_args[0][0])
         app._use_prompt_suggestion.reset_mock()
         with (
             patch(
-                "deepseek_agent.ui.tk_app.filedialog.askopenfilename",
-                return_value=str(self.root.parent / "outside.pdf"),
+                "deepseek_agent.ui.resume_picker.filedialog.askopenfilename",
+                return_value=str(self.root.parent / (self.root.name + "-outside.pdf")),
             ),
             patch("deepseek_agent.ui.tk_app.messagebox.showerror") as error,
         ):

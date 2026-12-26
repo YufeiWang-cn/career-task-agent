@@ -1,0 +1,122 @@
+# 职行助手开发者模式
+
+在桌面窗口打开 **模式与设置**，勾选 **开发者模式**，保存后即可在当前应用中使用。求职和通用模式都支持。普通用户可以直接查看代码、工具和补丁，也能复制和全屏阅读。
+
+| 选项 | 建议从哪里开始 |
+| --- | --- |
+| 工具加载 | 默认全部提供。工具多时可选“按需检索”，先提供常用工具和检索入口，可能多一次模型往返。 |
+| 每轮步数 | 默认 12，可选 1 至 100。需要分阶段检查时可以调小。 |
+| 每轮模型调用 | 默认 20，可选 1 至 100。重试也会消耗额度，提高上限可能增加费用。 |
+| 输出上限 | 默认 4096 Token，每次可选 256 至 8192。 |
+| 自定义指令 | 比如“解释代码时给出文件名和行号，先提出最小修改方案”。最多 2000 个字符。 |
+
+任务结束后点击 **运行检查**，查看本次运行的请求、重试、Token 用量、上一轮工具执行状态和参数结构。这里不显示原始对话、调用参数值或密钥。要查看具体参数和结果，请回到该条对话，点击对应的“全屏查看”。
+
+选项在同一系统用户的各个桌面工作区之间共用。自定义指令以明文保存在本机设置中，随模型请求发送，切勿填写密钥或敏感资料。关闭并保存后恢复默认值，不再附加指令。已有对话和模型回复会保留。工作区限制、文件审批和求职档案权限始终有效。
+
+## 用 Python 接入同一个运行时
+
+`Agent.chat()` 同步执行一轮对话。你可以通过回调接收进度，结束后读取 `TurnOutcome`。使用 Python 3.10 或更高版本，在已激活的虚拟环境中运行以下命令。
+
+```sh
+git clone https://github.com/YufeiWang-cn/career-task-agent.git
+cd career-task-agent
+python -m pip install -e .
+python examples/developers/offline_agent.py
+```
+
+已有源码时，从安装依赖这一步开始。安装依赖后，[离线示例](../examples/developers/offline_agent.py) 可以直接运行，无需 API Key、`.env` 或桌面应用。
+
+```text
+调用 calculator
+工具状态 succeeded
+共需准备 42 份材料。
+本轮状态 completed，完成 1 次工具调用。
+```
+
+示例向 `Agent` 传入一个脚本模型和一个只包含计算器的 `ToolRegistry`。第一次调用时，模型发出 `ToolCallRequest`。运行时执行计算器，把结果写入对话。第二次调用时，模型读取这条工具消息，分两段返回答案。临时工作区和会话目录在示例结束时一起清理。
+
+## 在应用中接收事件
+
+在仓库根目录可以直接导入示例中的 `run_demo`。
+
+```python
+from examples.developers.offline_agent import run_demo
+
+events = []
+result = run_demo(
+    on_event=events.append,
+    on_text=lambda chunk: print(chunk, end="", flush=True),
+)
+print()
+print(result.status.value, result.final_text)
+for record in result.tool_records:
+    print(record.tool_name, record.status.value)
+```
+
+- `on_event` 接收 `AgentEvent`，可按 `turn_id` 和 `sequence` 排序。它也包含文本增量，同时订阅 `on_text` 时只渲染一次。
+- `result.succeeded` 表示本轮已完成。需要判断某次工具是否成功时，读取对应的 `record.status.succeeded`。遇到 `result_unknown` 时先核对外部结果，避免重复执行写操作。
+- `should_cancel` 接收无参数函数，例如 `threading.Event().is_set`。取消会抛出 `AgentCancelledError`，已执行的操作可能保留。模型或存储异常也可能直接抛给调用方。
+
+## 换用真实模型
+
+把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。
+
+```python
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from deepseek_agent import Agent, Settings
+from deepseek_agent.tools import ToolRegistry
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    settings = Settings(
+        api_key=os.environ["DEEPSEEK_API_KEY"],
+        base_url="https://api.deepseek.com",
+        model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-pro"),
+        system_prompt="请用中文简洁回答。",
+        workspace_root=root,
+        storage_root=root / "state",
+        max_model_calls_per_turn=3,
+    )
+    agent = Agent(settings, tools=ToolRegistry())
+    result = agent.chat("用两句话介绍 Python 的生成器。")
+    print(result.status.value, result.final_text)
+```
+
+需要保留历史时，把 `storage_root` 指向独立且可写的持久目录。为不同用户分配不同目录，避免会话混用。`workspace_root` 控制内置文件工具的访问范围。不要把密钥、完整会话或工具参数写入公开日志。
+
+## 注册自己的只读工具
+
+下面的工具只在本地统计字符数。注册表检查输入能否解析为 JSON 对象，具体类型、长度和允许的字段由工具自己验证。
+
+```python
+from deepseek_agent.tools import JsonObject, Tool, ToolExecutionError, ToolRegistry
+
+
+class CountCharacters(Tool):
+    name = "count_characters"
+    description = "统计文本中的字符数，包含空格。"
+    parameters = {
+        "type": "object",
+        "properties": {"text": {"type": "string", "maxLength": 2000}},
+        "required": ["text"],
+        "additionalProperties": False,
+    }
+
+    def execute(self, arguments: JsonObject) -> str:
+        value = arguments.get("text")
+        if set(arguments) != {"text"} or not isinstance(value, str) or len(value) > 2000:
+            raise ToolExecutionError("请只提供一个不超过 2000 个字符的 text 字符串。")
+        return str(len(value))
+
+
+tools = ToolRegistry([CountCharacters()])
+print(tools.get("count_characters").execute({"text": "你好"}))  # 2
+```
+
+将上例中的 `Agent(settings, tools=ToolRegistry())` 换为 `Agent(settings, tools=tools)` 即可让模型调用它。通用模式下，省略 `tools` 会加载默认工具集合。求职模式还会按业务规则筛选和添加工具。
+
+写文件或调用外部服务的工具应设置对应的 `ToolEffect` 和 `requires_confirmation = True`，在执行前校验权限和目标。直接调用 `execute()` 会跳过运行时的确认流程，只适合这里的纯计算测试。自定义工具拥有宿主 Python 进程的权限，处理文件时应显式使用 `WorkspaceGuard`。

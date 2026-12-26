@@ -53,7 +53,7 @@ export function format(text) {
   const parts = text.split(/^\x60{3}[^\n]*\n?/gm);
   parts.forEach((part, index) => {
     if (index % 2) {
-      body.append(el("pre", part));
+      body.append(readout("代码块", part));
       return;
     }
     const tokens = /^(#{1,6})[ \t]+(.+)$|\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/gm;
@@ -70,22 +70,123 @@ export function format(text) {
   return body;
 }
 
-function copyButton(content) {
-  const button = el("button", null, "icon");
+function copyButton(content, label = "回复") {
+  const button = el("button", null, label === "回复" ? "icon" : "copy-text");
   button.append(icon("copy"));
-  button.title = "复制回复";
+  if (label !== "回复") button.append("复制");
+  button.title = "复制" + label;
   button.setAttribute("aria-label", button.title);
   button.onclick = async () => {
+    const title = "复制" + label;
+    button.disabled = true;
     try {
       await navigator.clipboard.writeText(content);
-      button.textContent = "✓";
+      button.textContent = label === "回复" ? "✓" : "已复制";
+      button.title = "已复制";
     } catch {
-      button.textContent = "×";
+      button.textContent = label === "回复" ? "×" : "复制失败";
       button.title = "复制失败，请手动选择文本";
     }
-    setTimeout(() => button.replaceChildren(icon("copy")), 1600);
+    button.setAttribute("aria-label", button.title);
+    setTimeout(() => {
+      button.replaceChildren(icon("copy"));
+      if (label !== "回复") button.append("复制");
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.disabled = false;
+    }, 1600);
   };
   return button;
+}
+
+// 全屏查看使用独立的文本副本。原始节点不离开对话，滚动与工具展开状态均保留。
+export function closeReader() {
+  const reader = $("reader");
+  if (!reader.open) return;
+  reader.close();
+  reader.oncancel = $("reader-exit").onclick = null;
+  reader.querySelector("pre").textContent = "";
+  $("reader-copy").replaceChildren();
+  $("reader-title").textContent = "";
+}
+
+function openReader(title, content, trigger) {
+  const reader = $("reader");
+  const source = trigger.closest("dialog") || $("viewport");
+  const top = source.scrollTop;
+  $("reader-title").textContent = title;
+  $("reader-copy").replaceChildren(copyButton(content, title));
+  const text = reader.querySelector("pre");
+  text.textContent = content;
+  function exit() {
+    closeReader();
+    if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    source.scrollTop = top;
+  }
+  $("reader-exit").onclick = exit;
+  reader.oncancel = event => { event.preventDefault(); exit(); };
+  reader.showModal();
+  text.focus({ preventScroll: true });
+  text.scrollTop = text.scrollLeft = 0;
+}
+
+function readout(title, content, onExpand) {
+  const block = el("div", null, "readout");
+  const tools = el("div", null, "read-tools");
+  const expand = el("button", null, "expand");
+  expand.append(icon("expand"), "全屏查看");
+  expand.onclick = () => onExpand ? onExpand(expand) : openReader(title, content, expand);
+  tools.append(el("span", title, "read-title"), copyButton(content, title), expand);
+  const text = el("pre", content);
+  text.tabIndex = 0;
+  text.setAttribute("role", "region");
+  text.setAttribute("aria-label", title);
+  block.append(tools, text);
+  return block;
+}
+
+export function shrinkApproval() {
+  const approval = $("approval");
+  if (!approval.classList.contains("full-view")) return false;
+  approval.classList.remove("full-view");
+  const expand = approval.querySelector(".expand");
+  expand.replaceChildren(icon("expand"), "全屏查看");
+  expand.focus({ preventScroll: true });
+  return true;
+}
+
+export function approvalPreview(event) {
+  const approval = $("approval");
+  const preview = $("confirm-preview");
+  // 始终保留未经修改的工具说明和参数。补丁的独立视图只解码后端生成的 diff。
+  let diff;
+  if (event.name === "apply_patch") {
+    const split = event.detail.indexOf("\n\n");
+    try {
+      if (split >= 0) diff = JSON.parse(event.detail.slice(split + 2))?.diff;
+    } catch { /* 旧版或无法解析的参数仍可阅读完整原文。 */ }
+  }
+  function show(patch) {
+    const block = readout(patch ? "修改差异" : "完整参数", patch ? diff : event.detail, expand => {
+      if (shrinkApproval()) return;
+      approval.classList.add("full-view");
+      expand.replaceChildren(icon("close"), "退出全屏");
+      block.querySelector("pre").focus({ preventScroll: true });
+    });
+    if (approval.classList.contains("full-view")) {
+      block.querySelector(".expand").replaceChildren(icon("close"), "退出全屏");
+    }
+    if (typeof diff === "string" && diff) {
+      const switcher = el("button", patch ? "完整参数" : "查看差异", "diff-switch");
+      switcher.onclick = () => {
+        show(!patch);
+        preview.querySelector(".diff-switch").focus({ preventScroll: true });
+      };
+      block.querySelector(".read-title").after(switcher);
+    }
+    preview.replaceChildren(block);
+  }
+  show(false);
 }
 
 export function updateTrace(node, item) {
@@ -94,7 +195,9 @@ export function updateTrace(node, item) {
   else if (item.status && item.status !== "running") label.dataset.tone = "warn";
   const summary = el("summary");
   summary.append(icon("terminal"), item.name || "工具结果", label);
-  node.replaceChildren(summary, el("pre", item.content || "暂无返回内容"));
+  const content = item.content ? readout(item.name || "工具结果", item.content)
+    : el("pre", item.status === "running" ? "正在等待工具返回…" : "暂无返回内容");
+  node.replaceChildren(summary, content);
 }
 
 export function message(item) {

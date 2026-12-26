@@ -1,12 +1,15 @@
 # 职行助手 · CareerTask Agent 架构
 
-三个入口共用一个运行时。入口负责接收用户操作、展示进度和征求许可。运行时负责模型、工具和会话的顺序。业务规则通过接口接入，求职模式将事实及其依赖保存在本机 SQLite v3。见[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
+[Windows 安装版](windows.md)和源码默认入口使用 PySide6 的 Qt Widgets 原生桌面应用。Qt、经典 Tk、浏览器和命令行共用 Agent 运行时及求职业务接口。各入口负责接收操作、展示进度和征求许可。运行时协调模型、工具和会话。求职模式将事实及其依赖保存在本机 SQLite 数据库（档案格式 v3）。见 [Python API](developers.md)、[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
+
+源码的 `python main.py` 与安装后的 `career-task` 都由 `launcher.py` 选择入口。默认加载 `desktop.app`，指定 `classic`、`web`、`cli` 或 `eval` 则只加载相应模块。`--check` 单独报告解释器、源码与依赖。Windows 脚本 `scripts/start.cmd` 负责先选择解释器。
 
 ## 调用与依赖
 
 ```text
-浏览器 → web/server.py → web/controller.py ─┐
-CLI / Tk ──────────────────────────────────┴─→ Agent → bootstrap.assemble_runtime
+Qt → desktop/app.py → desktop/window.py ───┐
+浏览器 → web/server.py → web/controller.py ─┤
+CLI / 经典 Tk ─────────────────────────────┴─→ Agent → bootstrap.assemble_runtime
                                                 │
                                           AgentRuntime
                                       ┌─────────┼──────────┐
@@ -25,6 +28,12 @@ CLI / Tk ───────────────────────�
 
 | 模块 | 职责 |
 | --- | --- |
+| `desktop/app.py`、`desktop_profile.py`、`desktop_secrets.py` | Qt 应用启动、工作区隔离、设置切换及 Windows 密钥保护 |
+| `desktop/window.py`、`desktop/sidebar.py`、`desktop/transcript.py` | 主窗口、会话与项目导航、历史分页和流式消息展示 |
+| `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
+| `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
+| `desktop/career.py`、`ui/` | Qt 与经典 Tk 分别实现简历、事实和报告窗口 |
+| `career/resume_selection.py`、`career/presentation.py` | 两种桌面界面共用的简历路径检查、确认复制、审阅状态和版本化证据展示 |
 | `web/static/` | 界面布局、按帧合并流式文本、渲染计划和审批窗口 |
 | `web/server.py` | 绑定回环地址，检查来源和临时凭据，分发静态资源、JSON 与 NDJSON |
 | `web/controller.py` | 串行化会话操作，投影允许展示的事件字段，匹配一次性审批决定 |
@@ -49,18 +58,33 @@ CLI / Tk ───────────────────────�
 
 `CareerService.current_user` 保留为兼容属性，含义是“本轮用户原话”，并非身份。运行时现在显式绑定包含 profile/session/run/turn 标识与用户输入的 `RunContext`。每个 Agent 拥有自己的服务实例，不能作为多用户共享实例使用。
 
+## 配置与存储
+
+`workspace_root` 限定文件工具的工作区，`storage_root` 决定应用数据的位置。默认存储按下表选择。
+
+| 入口 | 配置 | 数据根目录 |
+| --- | --- | --- |
+| Qt 安装版和源码 Qt（Windows） | `%LOCALAPPDATA%\CareerTask\settings.json`，不加载项目 `.env` | `%LOCALAPPDATA%\CareerTask\workspaces\<工作区标识>\data` |
+| `web`、`cli`、`classic` | 进程环境变量和项目 `.env` | 项目下的 `data/`，不随 `AGENT_WORKSPACE` 改变 |
+
+Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分别加载会话和档案，密钥与开发者选项仍共用。个人数据目录在 macOS 为 `~/Library/Application Support/CareerTask`，Linux 使用 `$XDG_DATA_HOME/career-task-agent`，默认 `~/.local/share/career-task-agent`。只有 Windows 使用当前用户的 DPAPI 保存 API Key，其他平台需在启动时填写。工作区不能与个人数据目录重叠，安装版还会检查程序目录。
+
+通用模式在数据根目录保存 `sessions/`、`projects.json` 和 `runs/`。求职模式在 `career/<档案 ID>/` 下保存同名内容和 `profile.sqlite3`。简历副本及导出报告保存在用户工作区。
+
+开发者模式可调整工具加载、模型调用和输出上限、执行步数及自定义指令，沿用当前模式的工具白名单与审批规则。求职模式无命令工具。安装版通用模式可执行允许的 Git 命令，本地 Python 命令会被拒绝，避免把指向应用自身的 `sys.executable` 当成解释器。源码 Qt 使用本地解释器。读取项目配置的入口还可选 Docker 隔离执行 Python。
+
 ## 确认边界
 
-保存/删除事实、接受/拒绝报告和导出需要确认。模型路径先经过 `ToolExecutor`；它完成确认后，工具适配器再调用 `CareerApplication.execute(..., confirmed=True)`。Tk 和 CLI 的明确删除操作在现有确认窗口或输入确认后调用同一命令。
+保存或删除事实、接受或拒绝报告、导出报告均需要确认。模型路径经过 `ToolExecutor` 确认后，工具适配器调用 `CareerApplication.execute(..., confirmed=True)`。桌面端的“求职记忆”在确认删除所选事实后复核版本，再执行删除。CLI 的 `/forget` 和桌面端的报告审阅、导出也在本地确认后调用业务命令，无需请求模型。
 
 应用入口默认 `confirmed=False`。只有完成确认的本地调用方可声明 `confirmed=True`。浏览器只回传当前待审请求的 ID 和决定，服务端的 `ApprovalGate` 检查请求是否仍有效。等待超过 180 秒、取消或重复提交都不能授权执行。单用户本机服务没有跨进程审批恢复和多用户身份管理。
 
-保留原有界面行为：导入按钮仍准备提示词，用户发送后由模型调用导入工具；没有增加自动导入、自动接受或自动导出。`CareerStore` 与 `CareerUseCases` 属于内部业务层，不负责弹出确认窗口。
+桌面端选择工作区内的简历时，只将验证过的相对路径填入提示词。选中工作区外的文件时，先征求复制许可，确认后创建改名副本。只有用户发送后，模型才能据此调用导入工具。`CareerStore` 与 `CareerUseCases` 属于内部业务层，不负责弹出确认窗口。
 
 ## 事务与数据兼容
 
 - 事实当前值更新、修订历史追加及历史裁剪在同一个 SQLite 事务中进行。
-- 事务提交成功后才更新进程内 generation；异常回滚不会使缓存错误失效。
+- 事务提交成功后才更新当前存储实例的 `generation`。档案上下文在同一轮按该值和用户原话缓存，构建成功后才整体替换。新一轮清空缓存，以便读取其他实例已提交的更改。
 - 数据库路径保持兼容；v1/v2→v3 迁移前备份、失败回滚，保留旧内容但不自动认证旧依赖或补造历史导出记录。
 - 初稿和报告在保存事务中采集事实版本；报告依赖合并初稿、正文判断与逐条修改的引用。
 - 新报告以 findings/general_advice/changes 为输入，由纯渲染层生成 Markdown；旧 markdown 入口只保留待核验存档能力。
@@ -69,7 +93,9 @@ CLI / Tk ───────────────────────�
 
 ## 事件与入口兼容
 
-Tk 的 `AgentChatRunner` 和 CLI 使用统一 `AgentEvent` 流展示文本、工具调用、结果和计划。每个运行时事件附带 `run_id`、`turn_id` 和轮次内递增的 `sequence`。
+Qt 与经典 Tk 共用 `presentation/chat_runner.py` 中的 `AgentChatRunner`。Qt 工作线程通过队列传回事件，主线程由 `QTimer` 驱动界面更新与审批。关闭审批或取消任务不会授权工具。Qt 启动无需初始化 Tk 或浏览器服务。
+
+各入口通过 `AgentEvent` 展示文本、工具调用、结果和计划。每个运行时事件附带 `run_id`、`turn_id` 和轮次内递增的 `sequence`。
 
 `Agent.chat` 原有 `on_text`、`on_tool_call`、`on_tool_result` 回调仍保留供既有调用者使用；入口只订阅统一流，避免重复渲染。运行终态仍通过 `TurnOutcome` 或携带该结果的异常返回。
 
@@ -77,7 +103,7 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 
 ## 工具发现与失败反馈
 
-`AGENT_TOOL_MODE=all` 保持原有行为。选择 `search` 后，装配层先建立通用或求职工具白名单，再生成可检索目录。初始请求保留计划、时间、计算器和模式常用的读取工具。未配置的联网工具及求职白名单外的写文件、命令工具都不会进入目录。外部注入的注册表由调用方管理，可在注册完成后显式调用 `enable_search(always)`。
+项目配置中的 `AGENT_TOOL_MODE=all` 对应 Qt 开发者选项的“全部加载”，`search` 对应“按需检索”。按需检索时，装配层先建立通用或求职工具白名单，再生成可检索目录。初始请求保留计划、时间、计算器和模式常用的读取工具。未配置的联网工具及求职白名单外的写文件、命令工具都不会进入目录。外部注入的注册表由调用方管理，可在注册完成后显式调用 `enable_search(always)`。
 
 例如模型可以用 `{"query":"写入文件"}` 检索。客户端按完整名称、工具名中的单词、中文相邻字和描述匹配，按得分降序、同分按名称排序。精确命中只开一项，关键词最多开三项。命中的定义在后续模型请求中可见，新轮次重置。加载定义不会执行工具，也不会绕开审批、工作区限制、调用额度或收尾范围。
 

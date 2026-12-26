@@ -1,21 +1,20 @@
 """构建 Tk 桌面应用，并协调后台 Agent 线程和主线程界面事件。"""
 
 import logging
-import json
 import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
-from pathlib import Path
+from tkinter import messagebox, ttk
 from typing import Any
 
 from ..agent import Agent
 from ..config import Settings
-from ..career.commands import ForgetFact, RecallMemory
 from ..models import ToolCallRequest
 from ..runtime import TurnOutcome
 from .career_reports import CareerReportWindow
+from .career_memory import CareerMemoryWindow
+from .resume_picker import prepare_resume
 from .chat_runner import AgentChatRunner
 from .confirmation import (
     ConfirmationRequest,
@@ -262,7 +261,6 @@ class AgentApp:
                 ("项目面试", lambda: self._use_prompt_suggestion(
                     "请围绕我的项目与目标岗位进行模拟面试，一次问一个问题。")),
                 ("求职记忆", self._show_career_memory),
-                ("删除事实", self._forget_career_fact),
                 ("求职报告", self._show_career_reports),
             ]
             for index, (label, callback) in enumerate(buttons):
@@ -273,20 +271,12 @@ class AgentApp:
     def _import_career_resume(self) -> None:
         if self._is_busy():
             return
-        path = filedialog.askopenfilename(
-            parent=self._root, title="选择工作区中的简历", initialdir=str(self._workspace_root),
-            filetypes=[("简历", "*.pdf *.docx *.txt *.md"), ("所有文件", "*.*")])
-        if not path:
-            return
-        try:
-            relative = Path(path).resolve().relative_to(self._workspace_root.resolve()).as_posix()
-        except ValueError:
-            messagebox.showerror("文件不在工作区", "请将简历放入 AGENT_WORKSPACE 目录，或直接粘贴文字。",
-                                 parent=self._root)
+        relative = prepare_resume(self._root, self._workspace_root)
+        if not relative:
             return
         self._use_prompt_suggestion(
-            f"请导入我的简历，工作区相对路径：{relative}\n"
-            "使用 import_career_document 保存来源，再诊断最值得修改的三项问题。")
+            f"请从我的工作区导入简历《{relative}》，保存来源，指出最值得修改的三项问题。")
+        self._status.set("已选择简历。核对消息后点击发送，即可开始诊断。")
 
     def _show_career_reports(self) -> None:
         if self._is_busy():
@@ -300,25 +290,10 @@ class AgentApp:
     def _show_career_memory(self) -> None:
         if self._is_busy():
             return
-        try:
-            snapshot = self._agent.career_application.execute(RecallMemory(limit=200))
-            messagebox.showinfo("求职记忆 · 用户确认事实", json.dumps(snapshot, ensure_ascii=False, indent=2),
-                                parent=self._root)
-        except ValueError as error:
-            messagebox.showerror("读取失败", str(error), parent=self._root)
-
-    def _forget_career_fact(self) -> None:
-        if self._is_busy():
-            return
-        fact_id = simpledialog.askstring("删除长期事实", "输入求职记忆中的完整事实 ID：", parent=self._root)
-        if not fact_id or not messagebox.askyesno(
-            "确认删除", "删除该事实及纠正历史？原简历和聊天历史仍保留。", parent=self._root):
-            return
-        try:
-            self._agent.career_application.execute(ForgetFact(fact_id.strip()), confirmed=True)
-            self._status.set("长期事实已删除；依赖该事实的报告需要重新生成")
-        except ValueError as error:
-            messagebox.showerror("删除失败", str(error), parent=self._root)
+        window = CareerMemoryWindow(
+            self._root, self._agent.career_application, set_status=self._status.set,
+        )
+        window.grab_set()
 
     def _build_input(self, main: ttk.Frame) -> None:
         composer = ttk.Frame(main, style="Card.TFrame", padding=(12, 9))
@@ -402,6 +377,7 @@ class AgentApp:
     def _bind_shortcuts(self) -> None:
         self._root.bind("<Control-l>", self._focus_composer)
         self._root.bind("<Control-f>", self._open_search)
+        self._root.bind("<Control-Shift-I>", lambda _: self.show_inspector())
         self._root.bind("<Control-Shift-F>", self._focus_session_filter)
         self._root.bind("<Control-Down>", self._shortcut_scroll_to_bottom)
         self._root.bind("<Control-n>", self._shortcut_new_session)
@@ -884,6 +860,19 @@ class AgentApp:
         )
         self._session_title.set(title)
         self._session_project.set(project_name)
+
+    def show_inspector(self) -> None:
+        """只读取空闲时的工具定义和上轮记录。"""
+        if self._is_busy() or self._close_pending:
+            self._status.set("请在任务结束后查看运行记录。")
+            return
+        from .developer_inspector import DeveloperInspector
+
+        inspector = DeveloperInspector(self._root, self._agent)
+        if self._root.winfo_viewable():
+            inspector.grab_set()
+        else:
+            inspector.withdraw()
 
     def _on_close(self) -> None:
         if self._close_pending or self._closed:

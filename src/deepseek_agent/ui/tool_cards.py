@@ -18,19 +18,18 @@ from .theme import (
 )
 
 
-class FullscreenToolViewer:
-    """在独立窗口中展示较长的工具参数和结果。"""
+class _FullscreenViewer:
+    """独立的只读编辑器窗口，滚动与窗口切换不会重新布局聊天区。"""
 
     def __init__(
         self,
         parent: tk.Misc,
         name: str,
-        arguments: str,
-        result: str | None,
-        result_language: str,
+        subtitle: str,
+        copy_label: str,
     ) -> None:
         self._window = tk.Toplevel(parent)
-        self._window.title(f"工具详情 · {name}")
+        self._window.title(f"{subtitle} · {name}")
         self._window.configure(background="#F5F7FA")
         self._fullscreen = True
         self._fullscreen_job: str | None = None
@@ -47,7 +46,7 @@ class FullscreenToolViewer:
         ).pack(side="left", padx=(18, 8), pady=14)
         tk.Label(
             toolbar,
-            text="工具调用详情",
+            text=subtitle,
             background="#FFFFFF",
             foreground=TEXT_SECONDARY,
             font=("Microsoft YaHei UI", 9),
@@ -81,7 +80,7 @@ class FullscreenToolViewer:
         self._fullscreen_button.pack(side="right", padx=5, pady=8)
         tk.Button(
             toolbar,
-            text="复制全部",
+            text=copy_label,
             command=self._copy_current,
             background="#EEF2F6",
             activebackground="#DDE3EB",
@@ -93,7 +92,7 @@ class FullscreenToolViewer:
             pady=5,
         ).pack(side="right", padx=5, pady=8)
 
-        self._status = tk.StringVar()
+        self._status = tk.StringVar(self._window)
         self._tabs = EditorTabs(
             self._window,
             on_change=self._update_status,
@@ -101,15 +100,6 @@ class FullscreenToolViewer:
             tab_font_size=10,
         )
         self._tabs.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-        self._tabs.add_or_update("arguments", "参数", arguments, "json")
-        if result is not None:
-            self._tabs.add_or_update(
-                "result",
-                "结果",
-                result,
-                result_language,
-                select=True,
-            )
 
         status_bar = tk.Frame(self._window, background="#FFFFFF", height=30)
         status_bar.pack(fill="x")
@@ -136,8 +126,17 @@ class FullscreenToolViewer:
 
     def _enter_fullscreen(self) -> None:
         self._fullscreen_job = None
-        if self._window.winfo_exists():
+        if self._fullscreen and self._window.winfo_exists():
             self._window.attributes("-fullscreen", True)
+
+    def reopen(self) -> bool:
+        if not self._window.winfo_exists():
+            return False
+        if not self._fullscreen:
+            self._toggle_fullscreen()
+        self._window.lift()
+        self._window.focus_set()
+        return True
 
     def _close(self) -> None:
         if not self._window.winfo_exists():
@@ -156,7 +155,10 @@ class FullscreenToolViewer:
 
     def _copy_current(self) -> None:
         self._window.clipboard_clear()
-        self._window.clipboard_append(self._tabs.current_editor().content)
+        self._window.clipboard_append(self._copy_content())
+
+    def _copy_content(self) -> str:
+        return self._tabs.current_editor().content
 
     def _update_status(self, editor: SyntaxText) -> None:
         line_count = editor.content.count("\n") + 1
@@ -183,6 +185,43 @@ class FullscreenToolViewer:
             self._toggle_fullscreen()
         else:
             self._close()
+        return "break"
+
+
+class FullscreenToolViewer(_FullscreenViewer):
+    """在独立窗口中展示较长的工具参数和结果。"""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        name: str,
+        arguments: str,
+        result: str | None,
+        result_language: str,
+    ) -> None:
+        super().__init__(parent, name, "工具调用详情", "复制全部")
+        self._tabs.add_or_update("arguments", "参数", arguments, "json")
+        if result is not None:
+            self.set_result(result, result_language)
+
+    def set_result(self, result: str, language: str) -> None:
+        if self._window.winfo_exists():
+            self._tabs.add_or_update("result", "结果", result, language, select=True)
+
+
+class FullscreenCodeViewer(_FullscreenViewer):
+    """高亮显示回复中的代码，复制时保留原始格式和末尾换行。"""
+
+    def __init__(self, parent: tk.Misc, content: str, language: str) -> None:
+        super().__init__(parent, language.upper(), "代码查看", "复制原始代码")
+        self._source = content
+        self._tabs.add_or_update("code", "代码", content, language)
+
+    def _copy_content(self) -> str:
+        return self._source
+
+    def _handle_escape(self, _event: tk.Event) -> str:
+        self.close()
         return "break"
 
 
@@ -226,7 +265,6 @@ class ToolCallCard:
             padx=12,
             pady=8,
         )
-        self._toggle_button.pack(side="left", fill="x", expand=True)
         self._status = tk.Label(
             header,
             text="运行中",
@@ -239,7 +277,7 @@ class ToolCallCard:
         self._status.pack(side="right", padx=(7, 5), pady=8)
         tk.Button(
             header,
-            text="查看",
+            text="全屏查看",
             command=self._open_fullscreen,
             background="#E9EEF5",
             activebackground="#E2E8F0",
@@ -252,6 +290,7 @@ class ToolCallCard:
             padx=8,
             pady=3,
         ).pack(side="right", padx=(5, 0), pady=8)
+        self._toggle_button.pack(side="left", fill="x", expand=True)
 
         self._summary = tk.Label(
             self.frame,
@@ -328,6 +367,8 @@ class ToolCallCard:
             background="#FEF2F2" if is_failure else "#FFF7ED" if is_partial else "#ECFDF5",
         )
         self._summary.configure(text=self._make_result_summary(self._name, result))
+        if self._viewer is not None:
+            self._viewer.set_result(result, self._result_language)
         if self._tabs is None:
             # 从未展开过：结果先保存，等首次展开时一并构建。
             return
@@ -375,9 +416,7 @@ class ToolCallCard:
         self.frame.destroy()
 
     def _open_fullscreen(self) -> None:
-        if self._viewer is not None and self._viewer._window.winfo_exists():
-            self._viewer._window.lift()
-            self._viewer._window.focus_force()
+        if self._viewer is not None and self._viewer.reopen():
             return
         self._viewer = FullscreenToolViewer(
             self.frame.winfo_toplevel(),

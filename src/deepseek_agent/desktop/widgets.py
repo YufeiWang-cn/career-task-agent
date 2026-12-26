@@ -1,0 +1,149 @@
+"""原生工作台的对话编辑器、欢迎页和通用控件。"""
+
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+
+
+def label(text: str, name: str = "muted") -> QLabel:
+    widget = QLabel()
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setText(text)
+    widget.setObjectName(name)
+    return widget
+
+
+def button(text: str, action: Callable[[], None], role: str | None = None) -> QPushButton:
+    item = QPushButton(text)
+    item.setCursor(Qt.CursorShape.PointingHandCursor)
+    item.clicked.connect(action)
+    if role:
+        item.setProperty(role, True)
+    return item
+
+
+class Composer(QPlainTextEdit):
+    submitted = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("prompt")
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(64)
+        self.document().documentLayout().documentSizeChanged.connect(
+            lambda size: self.setFixedHeight(
+                min(146, max(64, int(size.height()) * self.fontMetrics().height() + 24))
+            )
+        )
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if (
+            event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+        ):
+            if not event.isAutoRepeat():
+                self.submitted.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class Welcome(QFrame):
+    def __init__(
+        self, career: bool, fill: Callable[[str], None], resume: Callable[[], None]
+    ) -> None:
+        super().__init__()
+        self.career = career
+        self.setObjectName("start")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 18, 32, 18)
+        layout.addStretch(2)
+        layout.addWidget(
+            label("CAREER    /    求职工作台" if career else "TASK    /    通用工作台", "eyebrow")
+        )
+        layout.addSpacing(10)
+        hero = label("今天，想为哪份工作做准备？" if career else "今天，想完成什么任务？", "hero")
+        self.hero = hero
+        hero.setWordWrap(True)
+        layout.addWidget(hero)
+        sub = label(
+            "从一份简历或一段经历开始。你可以随时查看建议的依据。"
+            if career
+            else "告诉我目标，或从下面选个起点。修改文件前会请你确认。"
+        )
+        sub.setWordWrap(True)
+        layout.addWidget(sub)
+        layout.addSpacing(22)
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        items: list[tuple[str, str | None]] = (
+            [
+                ("导入简历", None),
+                ("从零整理经历", "我还没有简历。请从一段经历开始，每次问我一个具体的问题。"),
+                (
+                    "分析目标岗位",
+                    "请对照我的经历分析目标岗位，先询问岗位描述，再列出有依据的匹配点和缺口。",
+                ),
+                ("模拟项目面试", "请围绕我的项目进行模拟面试，每次问一个问题，根据我的回答追问。"),
+            ]
+            if career
+            else [
+                ("了解工作区", "请只读查看工作区，概括目录结构和重要文件。"),
+                ("制定执行计划", "请帮我把以下目标拆成可检查的步骤，先等我确认计划。"),
+                ("审阅代码", "请只读检查当前项目，优先指出影响用户的缺陷，给出文件位置和理由。"),
+                ("整理文档", "请阅读当前文档，提出整理建议，等我确认后再修改文件。"),
+            ]
+        )
+        for i, (title, prompt) in enumerate(items):
+            if prompt is None:
+                action = resume
+            else:
+                prompt_text = prompt
+
+                def fill_prompt(checked: bool = False, text: str = prompt_text) -> None:
+                    fill(text)
+
+                action = fill_prompt
+            card = button(f"0{i + 1}      {title}    ↗", action, "secondary" if not i else None)
+            card.setObjectName("example")
+            grid.addWidget(card, i // 2, i % 2)
+        layout.addLayout(grid)
+        layout.addStretch(3)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        # 在宽窗口的标题留白中绘制两种工作模式的标识，小窗口优先保留文字。
+        if self.width() < 690 or self.height() < 300:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width() - 150, self.hero.y() - 32)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#D4EFE5"))
+        painter.drawEllipse(-20, 2, 114, 91)
+        painter.save()
+        painter.translate(24, 4)
+        painter.rotate(12)
+        painter.setBrush(QColor("#79BCA8"))
+        painter.drawRoundedRect(0, 0, 64, 76, 8, 8)
+        painter.restore()
+        painter.setPen(QPen(QColor("#397D70"), 2))
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawRoundedRect(0, 0, 66, 81, 8, 8)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#106757"))
+        for i, width in enumerate((25, 45, 37, 42)):
+            painter.drawRoundedRect(11, 14 + i * 14, width, 5 if i == 0 else 3, 1, 1)
+        painter.setBrush(QColor("#106757" if self.career else "#244878"))
+        painter.drawEllipse(46, 47, 44, 44)
+        painter.setPen(QPen(QColor("#FFFFFF"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        if self.career:
+            painter.drawLine(58, 69, 65, 76)
+            painter.drawLine(65, 76, 79, 61)
+        else:
+            for x, step in ((63, -7), (73, 7)):
+                painter.drawLine(x, 62, x + step, 69)
+                painter.drawLine(x + step, 69, x, 76)
+        painter.end()

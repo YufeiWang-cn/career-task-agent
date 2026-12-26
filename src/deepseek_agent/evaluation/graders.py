@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -78,13 +77,13 @@ class CommandGrader:
         results: list[dict[str, Any]] = []
         all_passed = True
         for command in case.commands:
-            argv = [
-                sys.executable if argument == "{python}" else argument
-                for argument in command.argv
-            ]
+            argv = list(command.argv)
             prepared = None
             cleanup_error: str | None = None
             try:
+                if "{python}" in argv:
+                    python = self._command_executor.python_executable()
+                    argv = [python if arg == "{python}" else arg for arg in argv]
                 prepared = self._command_executor.prepare(
                     tuple(argv),
                     effect=ToolEffect.EXTERNAL_SIDE_EFFECT,

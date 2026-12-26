@@ -1,0 +1,213 @@
+"""Qt 只读详情与工具审批窗口。审批仅返回决定，不执行工具。"""
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import (
+    QColor,
+    QFontDatabase,
+    QKeySequence,
+    QShortcut,
+    QTextCharFormat,
+    QTextCursor,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..tools import Tool
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmationRequest:
+    tool: Tool
+    arguments: str
+
+
+_HUNK = re.compile(r"^@@ -(\d{1,12})(?:,(\d{1,12}))? \+(\d{1,12})(?:,(\d{1,12}))? @@")
+
+
+def _show_diff(editor: QPlainTextEdit, source: str) -> str:
+    """根据每个区块的行数识别文件头，以免将正文中的 --- 和 +++ 误读为路径。"""
+    styles = {}
+    for kind, fg, bg in (
+        ("file", "#172E2C", "#E0EBE8"),
+        ("hunk", "#11538B", "#E1F2FF"),
+        ("add", "#10613A", "#DBF6E6"),
+        ("delete", "#982B39", "#FFE6E8"),
+        ("context", "#374E4B", "#FFFFFF"),
+    ):
+        style = QTextCharFormat()
+        style.setForeground(QColor(fg))
+        style.setBackground(QColor(bg))
+        styles[kind] = style
+
+    files = added = deleted = 0
+    old = new = old_left = new_left = 0
+    cursor = QTextCursor(editor.document())
+    cursor.beginEditBlock()
+    for line in source.splitlines():
+        left = right = ""
+        kind = "context"
+        match = _HUNK.match(line)
+        if match:
+            old, old_left, new, new_left = map(int, match.groups("1"))
+            kind = "hunk"
+        elif not (old_left or new_left) and line.startswith(("--- ", "+++ ")):
+            files += int(line.startswith("+++ "))
+            kind = "file"
+        elif line.startswith("+"):
+            kind = "add"
+            added += 1
+            if new_left:
+                right = str(new)
+                new += 1
+                new_left -= 1
+        elif line.startswith("-"):
+            kind = "delete"
+            deleted += 1
+            if old_left:
+                left = str(old)
+                old += 1
+                old_left -= 1
+        elif line.startswith(" ") and old_left and new_left:
+            left, right = str(old), str(new)
+            old += 1
+            new += 1
+            old_left -= 1
+            new_left -= 1
+        cursor.insertText(f"{left:>6} {right:>6}  {line}\n", styles[kind])
+    cursor.endEditBlock()
+    editor.moveCursor(QTextCursor.MoveOperation.Start)
+    return f"修改差异 · 旧行 / 新行 · {files} 个文件  +{added}  −{deleted}"
+
+
+class _Viewer(QDialog):
+    def __init__(self, parent: QWidget | None, title: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(960, 660)
+        self._sources: list[str] = []
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+        heading = QLabel()
+        heading.setTextFormat(Qt.TextFormat.PlainText)
+        heading.setText(title)
+        heading.setWordWrap(True)
+        heading.setStyleSheet("font-size: 17px; font-weight: 600; color: #172E2C")
+        layout.addWidget(heading)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        self._actions = QHBoxLayout()
+        layout.addLayout(self._actions)
+        self.fullscreen_button = self._button("切换全屏  F11")
+        self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
+        self._shortcut = QShortcut(QKeySequence("F11"), self)
+        self._shortcut.activated.connect(self._toggle_fullscreen)
+        self.copy_button = self._button("复制原文")
+        self.copy_button.clicked.connect(self._copy)
+        self._actions.addStretch()
+
+    def _button(self, label: str) -> QPushButton:
+        button = QPushButton(label)
+        button.setAutoDefault(False)
+        self._actions.addWidget(button)
+        return button
+
+    def _add_text(self, title: str, source: str, *, diff: bool = False) -> None:
+        editor = QPlainTextEdit()
+        editor.setReadOnly(True)
+        editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        font.setPointSize(11)
+        editor.setFont(font)
+        editor.setStyleSheet(
+            "QPlainTextEdit { background: white; color: #172E2C; padding: 8px; "
+            "border: 1px solid #D7E4E0; selection-background-color: #106757; "
+            "selection-color: white; }"
+        )
+        if diff:
+            title = _show_diff(editor, source)
+        else:
+            editor.setPlainText(source)
+        self._sources.append(source)
+        self.tabs.addTab(editor, title)
+        if diff:
+            self.tabs.setCurrentWidget(editor)
+
+    def _copy(self) -> None:
+        QApplication.clipboard().setText(self._sources[self.tabs.currentIndex()])
+
+    def _toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+
+class DetailDialog(_Viewer):
+    """完整保留输入文本供复制，包括 Qt 控件会归一化的换行符。"""
+
+    def __init__(
+        self, parent: QWidget | None, title: str, content: str, *, language: str = ""
+    ) -> None:
+        super().__init__(parent, title)
+        self._add_text(language.upper() or "原文", content, diff=language.lower() == "diff")
+        self._button("关闭  Esc").clicked.connect(self.reject)
+
+
+class ApprovalDialog(_Viewer):
+    """只有明确点击同意才能授权。回车、Esc 和关闭窗口均默认拒绝。"""
+
+    def __init__(self, parent: QWidget | None, request: ConfirmationRequest) -> None:
+        tool = request.tool
+        description = tool.confirmation_description or tool.description
+        super().__init__(parent, f"确认调用 {tool.name} · {description}")
+        self.decision: Literal["allow", "deny", "stop"] = "deny"
+        self._add_text("完整参数", request.arguments)
+        try:
+            params = json.loads(request.arguments)
+        except (ValueError, RecursionError):
+            params = None
+        if isinstance(params, dict):
+            for key, title in (
+                ("content", "内容预览"),
+                ("text", "文本预览"),
+                ("old_text", "原文本"),
+                ("new_text", "新文本"),
+                ("replacement", "替换内容"),
+                ("diff", "修改差异"),
+            ):
+                value = params.get(key)
+                if isinstance(value, str) and value:
+                    self._add_text(title, value, diff=key == "diff")
+
+        self.stop_button = self._button("停止本轮")
+        self.stop_button.clicked.connect(self._stop)
+        self.deny_button = self._button("拒绝  Esc")
+        self.deny_button.clicked.connect(self.reject)
+        self.deny_button.setDefault(True)
+        self.deny_button.setFocus()
+        self.allow_button = self._button("同意执行")
+        self.allow_button.setProperty("primary", True)
+        self.allow_button.clicked.connect(self._allow)
+
+    def _allow(self) -> None:
+        self.decision = "allow"
+        self.accept()
+
+    def _stop(self) -> None:
+        self.decision = "stop"
+        self.reject()

@@ -1,0 +1,266 @@
+"""桌面项目和会话导航。树的选中状态与实际加载会话互相独立。"""
+
+from collections.abc import Callable
+from functools import partial
+
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
+    QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+from ..agent import Agent
+
+_ID = Qt.ItemDataRole.UserRole
+
+
+def _confirm(parent: QWidget, title: str, message: str) -> bool:
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(message)
+    remove = box.addButton("删除", QMessageBox.ButtonRole.DestructiveRole)
+    cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is remove
+
+
+class Sidebar(QWidget):
+    changed = Signal()
+    settings_requested = Signal()
+    update_requested = Signal()
+
+    def __init__(self, parent: QWidget, agent: Agent) -> None:
+        super().__init__(parent)
+        self._agent = agent
+        self._projects: dict[str, str] = {}
+        self._groups: dict[str | None, list[tuple[str, str]]] = {}
+        self.setObjectName("sidebar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setMinimumWidth(204)
+        self.setStyleSheet(
+            "QWidget#sidebar {background:white; border-right:1px solid #E1EAE6;}"
+            "QLabel {background:transparent;}"
+            "QTreeWidget {background:white; border:0; outline:0;}"
+            "QTreeView::branch:selected {background:white;}"
+            "QTreeWidget::item {border-radius:7px; padding:7px 4px;}"
+            "QTreeWidget::item:hover {background:#F1F6F4;}"
+            "QTreeWidget::item:selected {background:#DCF0E7; color:#106757;}"
+            "QLineEdit {padding:8px; background:#F4F7F6; border:1px solid #E3ECE8; border-radius:9px;}"
+            "QLineEdit:focus {border:1px solid #106757;}"
+            "QPushButton[minor=true] {border:none; padding:6px; background:transparent; color:#44665F;}"
+            "QPushButton[minor=true]:hover {background:#EDF6F1;}"
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 18, 14, 14)
+        layout.setSpacing(12)
+        brand = QHBoxLayout()
+        icon = QLabel()
+        logo = QApplication.windowIcon()
+        if logo.isNull():
+            icon.setText("职")
+            icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            icon.setStyleSheet("background:#106757; color:white; border-radius:9px; font-weight:700;")
+        else:
+            icon.setPixmap(logo.pixmap(QSize(34, 34)))
+        icon.setFixedSize(34, 34)
+        brand.addWidget(icon)
+        title = QLabel("职行助手")
+        title.setStyleSheet("font-weight:700; font-size:19px;")
+        brand.addWidget(title)
+        brand.addStretch()
+        layout.addLayout(brand)
+        self._new = QPushButton("＋   新建对话")
+        self._new.setProperty("primary", True)
+        self._new.clicked.connect(self.new_session)
+        layout.addWidget(self._new)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索项目或会话")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._render)
+        layout.addWidget(self.search)
+
+        heading = QHBoxLayout()
+        self._count = QLabel()
+        self._count.setStyleSheet("color:#647D76; font-size:12px; font-weight:600;")
+        heading.addWidget(self._count)
+        heading.addStretch()
+        self._add = QPushButton("＋ 新建项目")
+        self._add.setProperty("minor", True)
+        self._add.clicked.connect(self._create)
+        heading.addWidget(self._add)
+        layout.addLayout(heading)
+        self.tree = QTreeWidget()
+        self.tree.setAccessibleName("项目与会话")
+        self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(15)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._context)
+        # 只处理主动打开，不在筛选、右键选中或重建树时切换会话。
+        self.tree.itemClicked.connect(self._open)
+        self.tree.itemActivated.connect(self._open)
+        layout.addWidget(self.tree, 1)
+        footer = QHBoxLayout()
+        self._settings = QPushButton("模式与设置")
+        self._update = QPushButton("检查更新")
+        self._settings.clicked.connect(self.settings_requested.emit)
+        self._update.clicked.connect(self.update_requested.emit)
+        for button in (self._settings, self._update):
+            button.setProperty("minor", True)
+            footer.addWidget(button)
+        layout.addLayout(footer)
+        self.refresh()
+
+    def sizeHint(self) -> QSize:
+        return QSize(248, super().sizeHint().height())
+
+    def refresh(self) -> None:
+        try:
+            projects = {p.id: p.name for p in self._agent.list_projects()}
+            sessions = self._agent.list_sessions()
+        except Exception as error:
+            self._failure(error)
+            return
+        self._projects = projects
+        self._groups = {key: [] for key in [*projects, None]}
+        for session in sessions:
+            key = session.project_id if session.project_id in projects else None
+            self._groups[key].append((session.id, session.title))
+        self._render()
+
+    def _render(self) -> None:
+        query = self.search.text().strip().casefold()
+        count = 0
+        with QSignalBlocker(self.tree):
+            self.tree.clear()
+            for project_id, sessions in self._groups.items():
+                name = self._projects[project_id] if project_id else "未分类"
+                matches = query in name.casefold()
+                rows = [(sid, title) for sid, title in sessions if matches or query in title.casefold()]
+                if not rows and not matches:
+                    continue
+                count += len(rows)
+                group = QTreeWidgetItem(self.tree, [f"{name}  ·  {len(rows)}"])
+                group.setData(0, _ID, project_id)
+                font = group.font(0)
+                font.setBold(True)
+                group.setFont(0, font)
+                group.setForeground(0, QColor("#43665D"))
+                for sid, title in rows:
+                    item = QTreeWidgetItem(group, [title])
+                    item.setData(0, _ID, sid)
+                    if sid == self._agent.session_id:
+                        self.tree.setCurrentItem(item)
+                        item.setFont(0, font)
+                        item.setForeground(0, QColor("#106757"))
+                group.setExpanded(True)
+            if self.tree.currentItem():
+                self.tree.scrollToItem(self.tree.currentItem())
+        self._count.setText(f"会话  ·  {count}" if count or not query else "没有匹配项")
+
+    def _failure(self, error: Exception) -> None:
+        box = QMessageBox(self)
+        box.setWindowTitle("项目或会话操作失败")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(str(error))
+        box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+
+    def _change(self, operation: Callable[[], object], *, reset_filter: bool = False) -> None:
+        if not self.isEnabled():
+            return
+        try:
+            operation()
+        except Exception as error:
+            self._failure(error)
+            self._render()
+            return
+        if reset_filter:
+            with QSignalBlocker(self.search):
+                self.search.clear()
+        self.refresh()
+        self.changed.emit()
+
+    def _create(self) -> None:
+        name, ok = QInputDialog.getText(self, "新建项目", "项目名称")
+        if ok and name.strip():
+            self._change(partial(self._agent.create_project, name.strip()), reset_filter=True)
+
+    def new_session(self) -> None:
+        item = self.tree.currentItem()
+        group = (item.parent() or item) if item else None
+        self._new_in(group.data(0, _ID) if group else None)
+
+    def _new_in(self, project_id: str | None) -> None:
+        self._change(partial(self._agent.start_new_session, project_id), reset_filter=True)
+
+    def _open(self, item: QTreeWidgetItem) -> None:
+        if item.parent() is not None:
+            self._load(item.data(0, _ID))
+
+    def _load(self, session_id: str) -> None:
+        if session_id != self._agent.session_id:
+            self._change(partial(self._agent.load_session, session_id))
+
+    def _rename(self, key: str, name: str, project: bool) -> None:
+        kind = "项目" if project else "会话"
+        value, ok = QInputDialog.getText(self, "重命名" + kind, kind + "名称", text=name)
+        if ok and value.strip() and value.strip() != name:
+            rename = self._agent.rename_project if project else self._agent.rename_session
+            self._change(partial(rename, key, value.strip()))
+
+    def _delete_project(self, key: str) -> None:
+        count = len(self._groups[key])
+        if _confirm(
+            self, "删除项目", f"删除项目「{self._projects[key]}」？\n"
+            f"其中的 {count} 个会话会移到“未分类”，不会被删除。",
+        ):
+            self._change(partial(self._agent.delete_project, key))
+
+    def _delete_session(self, key: str, name: str, project_id: str | None) -> None:
+        if _confirm(self, "删除会话", f"永久删除会话「{name}」？\n此操作无法撤销。"):
+            replacement = project_id if key == self._agent.session_id else None
+            self._change(partial(self._agent.delete_session, key, replacement_project_id=replacement))
+
+    def _menu(self, item: QTreeWidgetItem | None) -> QMenu:
+        menu = QMenu(self)
+        parent = item.parent() if item else None
+        group = parent or item
+        project_id = group.data(0, _ID) if group else None
+        menu.addAction("新建对话", partial(self._new_in, project_id))
+        if not parent or not item:
+            menu.addAction("新建项目", self._create)
+            if project_id is not None:
+                menu.addSeparator()
+                rename = partial(self._rename, project_id, self._projects[project_id], True)
+                menu.addAction("重命名项目", rename)
+                menu.addAction("删除项目", partial(self._delete_project, project_id))
+            return menu
+
+        # 捕获菜单打开时的标识，刷新或焦点变动不会改为操作另一条会话。
+        key, name = item.data(0, _ID), item.text(0)
+        menu.addSeparator()
+        menu.addAction("打开会话", partial(self._load, key))
+        menu.addAction("重命名会话", partial(self._rename, key, name, False))
+        move = menu.addMenu("移动到项目")
+        for target in self._groups:
+            label = self._projects[target] if target else "未分类"
+            change = partial(self._agent.move_session, key, target)
+            action = move.addAction(label.replace("&", "&&"), partial(self._change, change))
+            action.setEnabled(target != project_id)
+        menu.addSeparator()
+        menu.addAction("删除会话", partial(self._delete_session, key, name, project_id))
+        return menu
+
+    def _context(self, point: QPoint) -> None:
+        if not self.isEnabled():
+            return
+        menu = self._menu(self.tree.itemAt(point))
+        try:
+            menu.exec(self.tree.viewport().mapToGlobal(point))
+        finally:
+            menu.deleteLater()

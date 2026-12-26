@@ -134,5 +134,6 @@ def assemble_runtime(
         profile_id=settings.career_profile_id,
         max_steps=settings.max_agent_steps,
         max_finalization_steps=settings.max_finalization_steps,
+        developer_instructions=settings.developer_instructions,
         clock=clock,
     )

@@ -2,9 +2,10 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from openai import OpenAI
+if TYPE_CHECKING:
+    from openai import OpenAI as Client
 
 from ..config import Settings
 from ..conversation import Message
@@ -22,6 +23,17 @@ DEEPSEEK_MODELS = (
     "deepseek-v4-flash",
     "deepseek-v4-pro",
 )
+
+
+def _create_client(*, api_key: str, base_url: str, timeout: float, max_retries: int) -> "Client":
+    """推迟导入模型 SDK，打开本地会话和审阅报告无需创建 HTTP 客户端。"""
+    from openai import OpenAI as SDKClient
+
+    return SDKClient(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=max_retries)
+
+
+# 保留调用方注入客户端工厂的入口。
+OpenAI = _create_client
 
 
 @dataclass(slots=True)
@@ -62,13 +74,8 @@ class DeepSeekModel:
     def __init__(self, settings: Settings) -> None:
         self._model_name = settings.model
         self._max_output_tokens = settings.max_output_tokens
-        self._client = OpenAI(
-            api_key=settings.api_key,
-            base_url=settings.base_url,
-            timeout=settings.request_timeout,
-            # 由项目自己的可靠性层统一重试，避免与 SDK 内置重试叠加。
-            max_retries=0,
-        )
+        self._settings = settings
+        self._client: Client | None = None
 
     @property
     def model_name(self) -> str:
@@ -118,6 +125,14 @@ class DeepSeekModel:
         ):
             request["extra_body"] = {"thinking": {"type": "disabled"}}
 
+        if self._client is None:
+            self._client = OpenAI(
+                api_key=self._settings.api_key,
+                base_url=self._settings.base_url,
+                timeout=self._settings.request_timeout,
+                # 重试由运行时统一计费和控制。
+                max_retries=0,
+            )
         response = self._client.chat.completions.create(**request)
         # SDK 会把同一个工具调用拆成多个增量，因此需要按索引重新拼接。
         pending_tool_calls: dict[int, _PendingToolCall] = {}

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deepseek-agent"
-version = "0.1.0"
-description = "A local DeepSeek agent with a web workbench, desktop UI and CLI."
+version = "0.2.0"
+description = "CareerTask Agent for evidence-based career advice and supervised workspace tasks."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+desktop = ["PySide6-Essentials==6.10.3"]
 dev = [
     "coverage[toml]>=7.6,<8",
     "mypy>=1.11,<2",
@@ -22,11 +23,7 @@ dev = [
 ]
 
 [project.scripts]
-deepseek-agent = "deepseek_agent.cli:main"
-deepseek-agent-gui = "deepseek_agent.gui_app:main"
-deepseek-agent-web = "deepseek_agent.web_app:main"
-career-agent = "deepseek_agent.cli:career_main"
-career-agent-gui = "deepseek_agent.gui_app:career_main"
+career-task = "deepseek_agent.launcher:main"
 deepseek-agent-eval = "deepseek_agent.evaluation.cli:main"
 career-model-eval = "deepseek_agent.evaluation.career_model_cli:main"
 career-eval-review = "deepseek_agent.evaluation.career_comparison:main"
