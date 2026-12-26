@@ -19,7 +19,7 @@ from ..developer_config import DeveloperConfig, LIMITS, MAX_INSTRUCTIONS
 _KEY_URL = "https://platform.deepseek.com/api_keys"
 _STYLE = """
 QDialog, QWidget#page, QScrollArea { background: #F4F7F6; border: 0; }
-QWidget { color: #172E2C; font-family: "Microsoft YaHei UI", "PingFang SC", sans-serif; font-size: 14px; }
+QWidget { color: #172E2C; font-size: 14px; }
 QFrame[card=true] { background: white; border: 1px solid #DCE7E3; border-radius: 14px; }
 QLabel, QCheckBox { background: transparent; border: 0; }
 QLabel[role=title] { font-size: 21px; font-weight: 700; }

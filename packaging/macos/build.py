@@ -52,8 +52,9 @@ def build_app(stage: Path, image: Path, release: str, arch: str) -> None:
         "--add-data", f"{metadata.name}:{metadata.name}",
         "--add-data", f"{PACKAGE}/prompts/*.md:deepseek_agent/prompts",
         "--collect-submodules", "openai",
+        "--recursive-copy-metadata", "openai",
     ]
-    for package in ("openai", "pydantic", "httpx", "pypdf", "python-dotenv"):
+    for package in ("pypdf", "python-dotenv"):
         command.extend(("--copy-metadata", package))
     for module in (
         "tkinter", "_tkinter", "deepseek_agent.ui", "deepseek_agent.web",

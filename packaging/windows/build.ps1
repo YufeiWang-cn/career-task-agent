@@ -60,8 +60,8 @@ try {
         '--add-data', "$($metadata):$metadata",
         '--add-data', "$package\prompts\*.md:deepseek_agent/prompts",
         '--collect-submodules', 'openai',
-        '--copy-metadata', 'openai', '--copy-metadata', 'pydantic',
-        '--copy-metadata', 'httpx', '--copy-metadata', 'pypdf',
+        '--recursive-copy-metadata', 'openai',
+        '--copy-metadata', 'pypdf',
         '--copy-metadata', 'python-dotenv'
     )
     & $Python -I -m PyInstaller @options $entry

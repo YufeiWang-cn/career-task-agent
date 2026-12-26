@@ -1,5 +1,7 @@
 """通用的原生控件配色，使用系统字体和 Qt 的 DPI 缩放。"""
 
+import sys
+
 from PySide6.QtGui import QFont, QPalette, QColor
 from PySide6.QtWidgets import QApplication
 
@@ -24,9 +26,11 @@ def apply_theme(app: QApplication) -> None:
         palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
     app.setPalette(palette)
     font = QFont(app.font())
-    font.setFamilies(
-        ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", font.family()]
-    )
+    # Asking macOS for Windows fonts forces an expensive font-alias lookup.
+    if sys.platform == "win32":
+        font.setFamilies(["Microsoft YaHei UI", "Microsoft YaHei", font.family()])
+    elif sys.platform == "darwin":
+        font.setFamilies(["PingFang SC", font.family()])
     font.setPointSize(10)
     app.setFont(font)
     app.setStyleSheet("""

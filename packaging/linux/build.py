@@ -117,6 +117,8 @@ def freeze(stage: Path, bundle: Path, release: str) -> None:
         f"{ROOT}/src/deepseek_agent/prompts/*.md:deepseek_agent/prompts",
         "--collect-submodules",
         "openai",
+        "--recursive-copy-metadata",
+        "openai",
     ]
     for module in (
         "tkinter",
@@ -129,7 +131,7 @@ def freeze(stage: Path, bundle: Path, release: str) -> None:
         "PySide6.QtWebEngineWidgets",
     ):
         options.extend(["--exclude-module", module])
-    for package in ("openai", "pydantic", "httpx", "pypdf", "python-dotenv"):
+    for package in ("pypdf", "python-dotenv"):
         options.extend(["--copy-metadata", package])
     subprocess.run([*options, ROOT / "packaging/desktop.py"], cwd=stage, check=True)
     bundle.parent.mkdir(parents=True)

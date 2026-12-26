@@ -48,6 +48,9 @@ jobs:
         run: python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging pillow
       - name: 自检源码入口
         run: python packaging/desktop.py --self-check
+      - name: 检查 Linux 包结构与卸载保护
+        if: runner.os == 'Linux'
+        run: python -I packaging/linux/test_build.py
       - name: 制作并挂载检查 macOS 磁盘映像
         if: runner.os == 'macOS'
         run: python -I packaging/macos/build.py --arch ${{ matrix.arch }}
