@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.error import HTTPError, URLError
@@ -31,6 +31,7 @@ from .web_sources import (
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 DEFAULT_SEARCH_TIMEOUT_SECONDS = 20.0
+SEARCH_POLL_INTERVAL_SECONDS = 0.1
 DEFAULT_MAX_RESULTS = 5
 DEFAULT_MINIMUM_SCORE = 0.25
 MAX_RESULTS = 10
@@ -433,8 +434,8 @@ class WebSearchTool(Tool):
         )
 
     def _record_request(self, validated: SearchArguments) -> None:
-        """请求真正发起后才占用本轮的自动额度与去重记录。"""
-        self._turn_request_count += validated.provider_request_count
+        """逐次计入已提交的请求，两路搜索共用同一个去重签名。"""
+        self._turn_request_count += 1
         self._turn_signatures.add(self._signature(validated))
 
     def confirmation_arguments_for(
@@ -459,7 +460,6 @@ class WebSearchTool(Tool):
     ) -> str:
         validated = self._validate_arguments(arguments)
         self._raise_if_cancelled(context)
-        self._record_request(validated)
         timeout_seconds = self._effective_timeout(context)
         if validated.scope == "balanced":
             payload = self._execute_balanced(
@@ -468,6 +468,7 @@ class WebSearchTool(Tool):
                 context=context,
             )
         else:
+            self._record_request(validated)
             response = self._search_scope(
                 query=validated.query,
                 scope=validated.scope,
@@ -476,7 +477,7 @@ class WebSearchTool(Tool):
                 time_range=validated.time_range,
                 timeout_seconds=timeout_seconds,
             )
-            self._raise_if_cancelled(context)
+            self._raise_if_cancelled(context, dispatched=True)
             payload = self._normalize_response(
                 response,
                 query=validated.query,
@@ -487,6 +488,27 @@ class WebSearchTool(Tool):
             )
             payload["provider_request_count"] = 1
         return json.dumps(payload, ensure_ascii=False)
+
+    def _completed_searches(
+        self,
+        futures: Iterable[Future[JsonObject]],
+        context: ToolExecutionContext,
+    ) -> Iterator[Future[JsonObject]]:
+        """即使两路都没有返回，也能感知停止信号和整批搜索的期限。"""
+        pending = set(futures)
+        while pending:
+            self._raise_if_cancelled(context, dispatched=True)
+            timeout = None
+            if context.deadline is not None:
+                remaining = max(0.0, context.deadline - context.clock())
+                timeout = min(SEARCH_POLL_INTERVAL_SECONDS, remaining)
+            elif context.should_cancel is not None:
+                timeout = SEARCH_POLL_INTERVAL_SECONDS
+            done, pending = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
+            for future in done:
+                # 在单路异常处理之外中断整批，避免把停止误报为部分搜索失败。
+                self._raise_if_cancelled(context, dispatched=True)
+                yield future
 
     def _execute_balanced(
         self,
@@ -505,14 +527,14 @@ class WebSearchTool(Tool):
         groups: JsonObject = {}
         errors: JsonObject = {}
         futures: dict[Future[JsonObject], tuple[str, str, int]] = {}
-        # 不用 with 语句：退出时它会 shutdown(wait=True)，等两路 HTTP 全部
-        # 返回（最长一个超时周期）；取消时先停掉未启动的任务立即返回。
+        # 停止时只取消尚未启动的任务。正在执行的 HTTP 请求自行结束，不等待或合并迟到结果。
         executor = ThreadPoolExecutor(
             max_workers=2,
             thread_name_prefix="web-search",
         )
         try:
             for scope, (query, max_results) in requests.items():
+                self._raise_if_cancelled(context, dispatched=bool(futures))
                 future = executor.submit(
                     self._search_scope,
                     query=query,
@@ -523,10 +545,8 @@ class WebSearchTool(Tool):
                     timeout_seconds=timeout_seconds,
                 )
                 futures[future] = (scope, query, max_results)
-            for future in as_completed(futures):
-                if context.should_cancel is not None and context.should_cancel():
-                    # 剩余 future 交给 finally 取消；已完成的照常收集。
-                    break
+                self._record_request(arguments)
+            for future in self._completed_searches(futures, context):
                 scope, query, max_results = futures[future]
                 try:
                     response = future.result()
@@ -545,7 +565,7 @@ class WebSearchTool(Tool):
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
-        self._raise_if_cancelled(context)
+        self._raise_if_cancelled(context, dispatched=True)
         if not groups:
             details = "；".join(
                 f"{scope}: {message}" for scope, message in sorted(errors.items())
@@ -810,11 +830,16 @@ class WebSearchTool(Tool):
         return min(timeout_seconds, remaining)
 
     @staticmethod
-    def _raise_if_cancelled(context: ToolExecutionContext) -> None:
+    def _raise_if_cancelled(context: ToolExecutionContext, *, dispatched: bool = False) -> None:
         if context.timed_out:
-            raise ToolExecutionError("联网搜索超过执行期限。")
-        if context.cancellation_requested:
-            raise ToolExecutionError("联网搜索已取消。")
+            message = "联网搜索超过执行期限。"
+        elif context.cancellation_requested:
+            message = "联网搜索已取消。"
+        else:
+            return
+        if dispatched:
+            message += "已提交的搜索可能消耗服务额度，请先核对用量。"
+        raise ToolExecutionError(message, side_effect_possible=dispatched)
 
     def _normalize_response(
         self,

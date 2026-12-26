@@ -5,9 +5,11 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
@@ -24,6 +26,7 @@ from deepseek_agent.tools import (
     WebSearchTool,
     build_default_registry,
 )
+from deepseek_agent.tools.web_search import SearchTransport
 
 
 class RecordingTransport:
@@ -84,10 +87,12 @@ class ParallelTransport:
         ).encode("utf-8")
 
 
-class HalfBlockingTransport:
-    """国际一路立即返回，国内一路阻塞直到放行，用于验证取消不被网络卡住。"""
+class BlockingTransport:
+    """国内一路始终等待放行，国际一路可选择立即返回或一起等待。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, block_both: bool = False) -> None:
+        self.both_started = threading.Event()
+        self._block_both = block_both
         self._release = threading.Event()
         self.calls: list[dict[str, object]] = []
         self._lock = threading.Lock()
@@ -114,10 +119,12 @@ class HalfBlockingTransport:
         with self._lock:
             self.calls.append(request)
             self.worker_threads.add(threading.current_thread())
+            if len(self.calls) == 2:
+                self.both_started.set()
         query = str(request["query"])
-        if query == "人工智能进展":
-            self._release.wait(timeout=5)
-            raise URLError("domestic side aborted")
+        if self._block_both or query == "人工智能进展":
+            if not self._release.wait(timeout=10):
+                raise AssertionError("模拟请求未被放行")
         return json.dumps(
             {
                 "results": [
@@ -164,7 +171,7 @@ class RejectingConfirmer:
 class WebSearchToolTests(unittest.TestCase):
     def build_tool(
         self,
-        transport: RecordingTransport,
+        transport: SearchTransport,
         *,
         timeout_seconds: float = 20,
         default_max_results: int = 5,
@@ -759,6 +766,21 @@ class WebSearchToolTests(unittest.TestCase):
                     )
                 self.assertEqual(transport.calls, [])
 
+    def test_stop_after_single_request_keeps_usage_warning(self) -> None:
+        transport = RecordingTransport()
+        tool = self.build_tool(transport)
+        executor = ToolExecutor(ToolRegistry([tool]), RejectingConfirmer())
+        arguments = dict(query="岗位", scope="domestic")
+        request = ToolCallRequest("search", "web_search", json.dumps(arguments))
+
+        record = executor.execute(request, should_cancel=lambda: bool(transport.calls))
+
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(record.status, ToolExecutionStatus.RESULT_UNKNOWN)
+        self.assertIn("已取消", record.model_result)
+        self.assertIn("额度", record.model_result)
+        self.assertTrue(tool.requires_confirmation_for(arguments))
+
     def test_http_and_protocol_errors_are_mapped_without_leaking_key(self) -> None:
         cases = (
             (
@@ -875,7 +897,7 @@ class WebSearchToolTests(unittest.TestCase):
     def test_balanced_search_runs_two_scopes_in_parallel(self) -> None:
         transport = ParallelTransport()
         tool = self.build_tool(
-            transport,  # type: ignore[arg-type]
+            transport,
             domestic_results=2,
             international_results=4,
             domestic_domains=("Gov.cn",),
@@ -914,7 +936,7 @@ class WebSearchToolTests(unittest.TestCase):
         transport = ParallelTransport(
             failing_queries={"artificial intelligence progress"}
         )
-        tool = self.build_tool(transport)  # type: ignore[arg-type]
+        tool = self.build_tool(transport)
 
         result = json.loads(
             tool.execute(
@@ -938,7 +960,7 @@ class WebSearchToolTests(unittest.TestCase):
                 "artificial intelligence progress",
             }
         )
-        tool = self.build_tool(transport)  # type: ignore[arg-type]
+        tool = self.build_tool(transport)
 
         with self.assertRaisesRegex(ToolExecutionError, "均失败"):
             tool.execute(
@@ -951,7 +973,7 @@ class WebSearchToolTests(unittest.TestCase):
 
     def test_balanced_cancel_returns_before_blocked_side_finishes(self) -> None:
         """国际一路完成即检测取消，不等待国内一路的网络返回。"""
-        transport = HalfBlockingTransport()
+        transport = BlockingTransport()
         tool = self.build_tool(transport)
         arguments = {
             "query": "人工智能进展",
@@ -961,7 +983,7 @@ class WebSearchToolTests(unittest.TestCase):
 
         def should_cancel() -> bool:
             # 国际一路已发起（第二条调用记录出现）后取消。
-            return len(transport.calls) >= 2
+            return transport.both_started.is_set()
 
         try:
             with self.assertRaisesRegex(ToolExecutionError, "已取消"):
@@ -971,6 +993,101 @@ class WebSearchToolTests(unittest.TestCase):
                 )
         finally:
             transport.release()
+
+    def test_stop_between_submissions_only_counts_the_first_request(self) -> None:
+        tool = self.build_tool(RecordingTransport(), auto_calls_per_turn=3)
+        args = dict(query="面试", international_query="interview", scope="balanced")
+        with patch("deepseek_agent.tools.web_search.ThreadPoolExecutor") as pool:
+            executor = pool.return_value
+            context = ToolExecutionContext(should_cancel=lambda: executor.submit.called)
+            with self.assertRaisesRegex(ToolExecutionError, "已取消") as caught:
+                tool.execute_with_context(args, context)
+
+        executor.submit.assert_called_once()
+        executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+        self.assertTrue(caught.exception.side_effect_possible)
+        self.assertTrue(tool.requires_confirmation_for(args))
+        other = dict(query="实习", international_query="internship", scope="balanced")
+        self.assertFalse(tool.requires_confirmation_for(other))
+
+    def test_stop_while_both_requests_are_blocked_keeps_credits_and_marks_unknown(self) -> None:
+        transport = BlockingTransport(block_both=True)
+        tool = self.build_tool(transport)
+        executor = ToolExecutor(ToolRegistry([tool]), RejectingConfirmer())
+        arguments = dict(query="岗位", international_query="jobs", scope="balanced")
+        request = ToolCallRequest("search", "web_search", json.dumps(arguments))
+        stop = threading.Event()
+        with ThreadPoolExecutor(max_workers=1) as caller:
+            result = caller.submit(executor.execute, request, should_cancel=stop.is_set)
+            try:
+                self.assertTrue(transport.both_started.wait(5))
+                stop.set()
+                record = result.result(timeout=2)
+                self.assertEqual(record.status, ToolExecutionStatus.RESULT_UNKNOWN)
+                self.assertIn("已取消", record.model_result)
+                self.assertIn("额度", record.model_result)
+                self.assertTrue(tool.requires_confirmation_for(dict(query="其他", scope="domestic")))
+                tool.begin_turn()
+            finally:
+                transport.release()
+        self.assertEqual(len(transport.calls), 2)
+        self.assertFalse(tool.requires_confirmation_for(arguments))
+
+    def test_stop_after_fast_scope_was_processed_does_not_wait_for_slow_scope(self) -> None:
+        transport = BlockingTransport()
+        tool = self.build_tool(transport)
+        args = dict(query="人工智能进展", international_query="AI news", scope="balanced")
+        processed, stop = threading.Event(), threading.Event()
+        normalize = tool._normalize_response
+
+        def capture(*args, **kwargs):
+            group = normalize(*args, **kwargs)
+            processed.set()
+            return group
+
+        with (
+            patch.object(tool, "_normalize_response", side_effect=capture) as collect,
+            ThreadPoolExecutor(max_workers=1) as caller,
+        ):
+            result = caller.submit(tool.execute_with_context, args, ToolExecutionContext(stop.is_set))
+            try:
+                self.assertTrue(transport.both_started.wait(5))
+                self.assertTrue(processed.wait(5))
+                stop.set()
+                with self.assertRaisesRegex(ToolExecutionError, "已取消"):
+                    result.result(timeout=2)
+            finally:
+                transport.release()
+            collect.assert_called_once()
+
+    def test_deadline_while_both_scopes_are_blocked_interrupts_the_batch(self) -> None:
+        transport = BlockingTransport(block_both=True)
+        tool = self.build_tool(transport)
+        args = dict(query="面试", international_query="interview", scope="balanced")
+        expired = threading.Event()
+        context = ToolExecutionContext(deadline=20, clock=lambda: 20 if expired.is_set() else 0)
+        with ThreadPoolExecutor(max_workers=1) as caller:
+            result = caller.submit(tool.execute_with_context, args, context)
+            try:
+                self.assertTrue(transport.both_started.wait(5))
+                expired.set()
+                with self.assertRaisesRegex(ToolExecutionError, "超过执行期限") as caught:
+                    result.result(timeout=2)
+                self.assertTrue(caught.exception.side_effect_possible)
+            finally:
+                transport.release()
+
+    def test_deadline_expiring_before_dispatch_does_not_charge_or_mark_duplicate(self) -> None:
+        transport = RecordingTransport()
+        tool = self.build_tool(transport)
+        args = dict(query="面试", international_query="interview", scope="balanced")
+        clock = iter([0.0, 1.0])
+        context = ToolExecutionContext(deadline=1, clock=lambda: next(clock, 1.0))
+        with self.assertRaisesRegex(ToolExecutionError, "超过执行期限") as caught:
+            tool.execute_with_context(args, context)
+        self.assertFalse(caught.exception.side_effect_possible)
+        self.assertEqual(transport.calls, [])
+        self.assertFalse(tool.requires_confirmation_for(args))
 
     def test_balanced_search_uses_two_automatic_request_credits(self) -> None:
         tool = self.build_tool(RecordingTransport(), auto_calls_per_turn=2)
