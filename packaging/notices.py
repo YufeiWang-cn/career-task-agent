@@ -18,10 +18,12 @@ QT_BASE = {
     "Core", "Gui", "Widgets", "Network", "OpenGL", "OpenGLWidgets", "PrintSupport",
     "Concurrent", "DBus", "Sql", "Test", "Xml",
     "XcbQpa", "EglFSDeviceIntegration", "EglFsKmsSupport", "EglFSKmsSupport", "KmsSupport",
+    # Qt 6.10.3 builds these client modules in qtbase/src/plugins/platforms/wayland.
+    "WaylandClient", "WlShellIntegration",
 }
 QT_SVG = {"Svg", "SvgWidgets"}
 QT_IMAGES = {"qicns", "qtga", "qtiff", "qwbmp", "qwebp"}
-QT_WAYLAND = {"WaylandClient", "WaylandEglClientHwIntegration"}
+QT_WAYLAND = {"WaylandEglClientHwIntegration"}
 
 
 def _qt_inventory(root: Path) -> tuple[set[str], set[str]]:

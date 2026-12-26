@@ -3,6 +3,11 @@ name: 构建桌面安装包
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: 选择构建平台，已完成的平台可以跳过
+        type: choice
+        options: [all, macos, linux]
+        default: all
       save_packages:
         description: 通过检查后将安装包和 SHA-256 保存到 Actions 一天
         type: boolean
@@ -12,18 +17,48 @@ permissions:
   contents: read
 
 jobs:
-  package:
+  plan:
     if: github.ref == 'refs/heads/master_wyf'
+    name: 选择目标平台
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - id: select
+        name: 匹配原生运行器与处理器架构
+        shell: python
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          import json, os
+          platforms = {
+              "macos": [
+                  ("macos-15", "arm64", "arm64", "dmg"),
+                  ("macos-15-intel", "x86_64", "x64", "dmg"),
+              ],
+              "linux": [
+                  ("ubuntu-24.04", "amd64", "x64", "deb"),
+                  ("ubuntu-24.04-arm", "arm64", "arm64", "deb"),
+              ],
+          }
+          target = os.environ["PLATFORM"] or "all"
+          selected = platforms if target == "all" else [target]
+          jobs = [
+              dict(platform=name, runner=runner, arch=arch, python_arch=python_arch, ext=ext)
+              for name in selected for runner, arch, python_arch, ext in platforms[name]
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print("targets=" + json.dumps(jobs), file=output)
+
+  package:
+    needs: plan
     name: ${{ matrix.platform }} · ${{ matrix.arch }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-15, platform: macos, arch: arm64, python_arch: arm64, ext: dmg}
-          - {runner: macos-15-intel, platform: macos, arch: x86_64, python_arch: x64, ext: dmg}
-          - {runner: ubuntu-24.04, platform: linux, arch: amd64, python_arch: x64, ext: deb}
-          - {runner: ubuntu-24.04-arm, platform: linux, arch: arm64, python_arch: arm64, ext: deb}
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     env:
       PYTHONUTF8: '1'

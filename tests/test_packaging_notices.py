@@ -48,10 +48,13 @@ class PackagingNoticeTests(unittest.TestCase):
 
     def test_linux_image_plugins_wayland_and_translations(self):
         self.stub(*(f"_internal/libQt6{lib}.so.6.10.3"
-                    for lib in ("Core", "Gui", "Widgets", "XcbQpa", "WaylandClient")))
+                    for lib in ("Core", "Gui", "Widgets", "XcbQpa", "WaylandClient",
+                                "WlShellIntegration")))
         self.stub("_internal/plugins/libqwebp.so", "_internal/translations/qtbase_zh_CN.qm")
         text = notices._qt_notices(self.stage, check=True)
-        for package in ("qtbase", "qtimageformats", "qttranslations", "qtwayland"):
+        self.assertIn("Qt6WlShellIntegration", text)
+        self.assertNotIn("qtwayland-everywhere-src", text)
+        for package in ("qtbase", "qtimageformats", "qttranslations"):
             self.assertIn(f"{package}-everywhere-src", text)
 
     def test_empty_framework_folder_is_not_a_library(self):
