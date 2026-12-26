@@ -95,6 +95,7 @@ python main.py
 
 ```powershell
 python -m pip install -e ".[dev,desktop]"
+python packaging/desktop.py --self-check
 python -m ruff check src tests
 python -m mypy
 python -m coverage run tests/run_suite.py
@@ -102,7 +103,7 @@ python -m coverage report
 python -m deepseek_agent.evaluation.career_cli --compare-controls --repeat 2
 ```
 
-离线用例使用脚本模型和临时工作区。需要 Docker 的集成用例在服务不可用时跳过。使用付费模型前，请先查看[评测预算与对照方式](evals/career/README.md)。
+桌面自检使用临时工作区，通过真实 SDK 读取本地模拟的流式消息，让 Agent 调用计算器并回传结果。无需 API Key 或联网。需要 Docker 的集成用例在服务不可用时跳过。使用付费模型前，请先查看[评测预算与对照方式](evals/career/README.md)。
 
 </details>
 

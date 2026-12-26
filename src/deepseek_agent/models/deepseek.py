@@ -71,11 +71,12 @@ class _PendingToolCall:
 class DeepSeekModel:
     """封装 DeepSeek 客户端、模型切换和流式工具调用片段拼接。"""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, client: "Client | None" = None) -> None:
+        """未注入客户端时按需创建，外部传入的客户端由调用方关闭。"""
         self._model_name = settings.model
         self._max_output_tokens = settings.max_output_tokens
         self._settings = settings
-        self._client: Client | None = None
+        self._client: Client | None = client
 
     @property
     def model_name(self) -> str:

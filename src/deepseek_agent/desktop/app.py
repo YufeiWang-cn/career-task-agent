@@ -52,20 +52,18 @@ def build_window(
 def self_check() -> None:
     """离屏检查实际控件、业务模式、密钥保护和打包资源，不使用个人档案。"""
     from pypdf import PdfReader
-    from ..models.deepseek import OpenAI
 
     from .career import CareerMemoryDialog, CareerReportDialog
     from .inspection import InspectorDialog
+    from .sdk_check import check_chat
     from .viewer import DetailDialog
 
     if QApplication.platformName() != "offscreen" or not callable(PdfReader):
         raise RuntimeError("缺少离屏检查依赖")
     if sys.platform == "win32" and unprotect_key(protect_key("offline")) != "offline":
         raise RuntimeError("密钥保护不可用")
-    # 自检额外检查延迟加载的 SDK，构造本地客户端后即关闭，不发起请求。
-    with OpenAI(api_key="offline", base_url="https://example.invalid", timeout=1.0, max_retries=0):
-        pass
     with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
+        check_chat(Path(temp) / "sdk")
         directory = Path(temp) / "profile"
         logger = build_file_logger(directory / "logs" / "agent.log")
         for handler in list(logger.handlers):

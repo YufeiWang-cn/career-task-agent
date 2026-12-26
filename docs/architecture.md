@@ -71,6 +71,8 @@ Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分�
 
 三种桌面构建共用 `packaging/desktop.py` 和 `packaging/notices.py`。各自的打包脚本在目标系统上运行，按实际动态库检查 Qt 模块与源码清单。更新检查按系统和处理器选择对应的 DMG 或 DEB，保留原有通用 DMG、AppImage 和 Windows EXE 的命名兼容性。GitHub Actions 的[手动构建](desktop-packages.md)不会修改 Releases。
 
+桌面入口仅在 `--self-check` 时加载[离线聊天自检](../src/deepseek_agent/desktop/sdk_check.py)。自检给 `DeepSeekModel` 注入带内存传输的 SDK 客户端，分两次返回模拟的 SSE 数据。第一轮把计算参数拆成两片，Agent 执行唯一注册的计算器。第二轮核对调用 ID、工具结果、协议字段、可见文本和两次用量。传输不兼容时自检失败，不会回退到网络。普通启动仍在第一次请求时按需创建客户端。
+
 通用模式在数据根目录保存 `sessions/`、`projects.json` 和 `runs/`。求职模式在 `career/<档案 ID>/` 下保存同名内容和 `profile.sqlite3`。简历副本及导出报告保存在用户工作区。
 
 开发者模式可调整工具加载、模型调用和输出上限、执行步数及自定义指令，沿用当前模式的工具白名单与审批规则。求职模式无命令工具。安装版通用模式可执行允许的 Git 命令，本地 Python 命令会被拒绝，避免把指向应用自身的 `sys.executable` 当成解释器。源码 Qt 使用本地解释器。读取项目配置的入口还可选 Docker 隔离执行 Python。
