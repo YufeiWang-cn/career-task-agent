@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
@@ -11,6 +12,8 @@ add_src_to_path()
 from deepseek_agent.models import TextDelta, UsageUpdate
 from deepseek_agent.observability import RuntimeMetrics, build_file_logger
 from deepseek_agent.reliability import (
+    ModelBudget,
+    ModelBudgetExceeded,
     ModelCallError,
     ModelCancelledError,
     RetryableModelError,
@@ -101,6 +104,57 @@ class RetryingChatModelTests(unittest.TestCase):
         self.assertEqual(clock.sleeps, [])
         self.assertEqual(metrics.failed_requests, 1)
 
+    def test_exhausted_budget_skips_backoff_and_does_not_count_a_retry(self) -> None:
+        for scope in ("turn", "batch"):
+            with self.subTest(scope=scope):
+                clock = FakeClock()
+                metrics = RuntimeMetrics()
+                batch = ModelBudget(1 if scope == "batch" else 2)
+                base_model = SequenceModel([RetryableModelError("temporary")])
+                model = RetryingChatModel(
+                    base_model,
+                    RetryPolicy(max_retries=1, base_delay_seconds=30),
+                    metrics,
+                    sleeper=clock.sleep,
+                    clock=clock.now,
+                    max_calls_per_turn=1 if scope == "turn" else 2,
+                    budget=batch,
+                )
+
+                with self.assertRaises(ModelBudgetExceeded) as caught:
+                    list(model.stream([], []))
+
+                self.assertEqual(caught.exception.scope, scope)
+                self.assertEqual(clock.sleeps, [])
+                self.assertEqual(base_model.calls, 1)
+                self.assertEqual(batch.snapshot()["used"], 1)
+                self.assertEqual(metrics.api_attempts, 1)
+                self.assertEqual(metrics.retries, 0)
+                self.assertEqual(metrics.failed_requests, 1)
+                self.assertEqual(metrics.budget_rejections, 1)
+                self.assertEqual(metrics.usage_unknown_attempts, 1)
+
+    def test_shared_budget_can_be_consumed_by_another_caller_during_backoff(self) -> None:
+        batch = ModelBudget(2)
+        metrics = RuntimeMetrics()
+        base_model = SequenceModel([RetryableModelError("temporary")])
+        model = RetryingChatModel(
+            base_model,
+            RetryPolicy(max_retries=1),
+            metrics,
+            sleeper=lambda seconds: ModelBudget.consume(batch),
+            budget=batch,
+        )
+
+        with self.assertRaises(ModelBudgetExceeded) as caught:
+            list(model.stream([], []))
+
+        self.assertEqual(caught.exception.scope, "batch")
+        self.assertEqual(base_model.calls, 1)
+        self.assertEqual(model.budget_snapshot()["turn"]["used"], 1)
+        self.assertEqual(metrics.retries, 0)
+        self.assertEqual(metrics.budget_rejections, 1)
+
     def test_api_usage_is_consumed_and_recorded_exactly(self) -> None:
         model, _base_model, metrics, _clock = self.build_model(
             [[TextDelta("ok"), UsageUpdate(100, 25, 125)]]
@@ -185,7 +239,7 @@ class RetryingChatModelTests(unittest.TestCase):
         )
 
     def test_cancel_during_retry_wait_stops_immediately(self) -> None:
-        model, base_model, _metrics, clock = self.build_model(
+        model, base_model, metrics, clock = self.build_model(
             [
                 RetryableModelError("temporary 1"),
                 [TextDelta("不应到达")],
@@ -206,6 +260,33 @@ class RetryingChatModelTests(unittest.TestCase):
         # 取消在第一个 0.1s 轮询片内生效，而不是等满整段退避时间。
         self.assertEqual(clock.sleeps, [0.1])
         self.assertEqual(base_model.calls, 1)
+        self.assertEqual(metrics.retries, 0)
+
+    def test_jitter_respects_retry_after_and_configured_cap(self) -> None:
+        for jitter, retry_after, expected in (
+            (15, None, 30),
+            (-15, 25, 25),
+            (-15, 60, 30),
+            (-15, None, 15),
+        ):
+            with self.subTest(jitter=jitter, retry_after=retry_after):
+                clock = FakeClock()
+                model = RetryingChatModel(
+                    SequenceModel([RetryableModelError("temporary"), [TextDelta("ok")]]),
+                    RetryPolicy(1, 30, max_delay_seconds=30, jitter_fraction=0.5),
+                    RuntimeMetrics(),
+                    sleeper=clock.sleep,
+                    clock=clock.now,
+                )
+                with (
+                    patch("deepseek_agent.reliability.retry.random.uniform", return_value=jitter),
+                    patch(
+                        "deepseek_agent.reliability.retry.retry_after_seconds",
+                        return_value=retry_after,
+                    ),
+                ):
+                    self.assertEqual(list(model.stream([], [])), [TextDelta("ok")])
+                self.assertEqual(clock.sleeps, [expected])
 
     def test_wait_without_cancel_check_sleeps_once(self) -> None:
         model, _base_model, _metrics, clock = self.build_model(

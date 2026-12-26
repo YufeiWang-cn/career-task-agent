@@ -24,13 +24,12 @@ class CareerService:
         self.policy = (Path(__file__).parents[1] / "prompts" / "career.md").read_text(
             encoding="utf-8"
         )
-        # 运行时上下文每个模型步骤都会拼进系统提示，但内容只在
-        # 本轮用户输入或档案数据变化时才变；按 (数据版本, 用户输入) 缓存。
-        self._context_cache_key: tuple[int, str] | None = None
-        self._context_cache_value = ""
+        self._context_cache: tuple[tuple[int, str], str] | None = None
 
     def bind_turn(self, context: RunContext) -> None:
         self._run_context = context
+        # 数据版本只跟踪当前存储实例的写入，新一轮需重新读取其他实例的修改。
+        self._context_cache = None
 
     @property
     def run_context(self) -> RunContext:
@@ -47,11 +46,13 @@ class CareerService:
 
     def runtime_context(self) -> str:
         cache_key = (self.store.generation, self.current_user)
-        if self._context_cache_key == cache_key:
-            return self._context_cache_value
-        self._context_cache_key = cache_key
-        self._context_cache_value = self._build_runtime_context()
-        return self._context_cache_value
+        cached = self._context_cache
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
+        # 构建成功后一起更新键和值，读取失败时下次调用仍会重试。
+        context = self._build_runtime_context()
+        self._context_cache = (cache_key, context)
+        return context
 
     def registry(self, existing: ToolRegistry) -> ToolRegistry:
         return build_career_registry(self, existing)

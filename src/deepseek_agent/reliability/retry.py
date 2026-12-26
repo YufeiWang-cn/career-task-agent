@@ -148,6 +148,9 @@ class RetryingChatModel:
                 self._metrics.record_failure(self._clock() - started_at)
                 raise
             self._metrics.record_attempt()
+            if attempt_index > 0:
+                # 等待期间取消或其他调用用完共享额度时，不计作实际重试。
+                self._metrics.record_retry()
             # 流式输出开始后不再重试，避免向用户重复发送部分内容。
             emitted_event = False
             exact_usage: UsageUpdate | None = None
@@ -187,16 +190,18 @@ class RetryingChatModel:
                     ) from error
 
                 if retryable and not retries_exhausted:
+                    # 快照只用于跳过无意义的等待。下一次循环仍由 consume
+                    # 原子检查并扣减所有额度，统一处理额度拒绝和统计。
+                    if any(budget.snapshot()["remaining"] == 0 for budget in budgets):
+                        continue
                     retry_number = attempt_index + 1
                     delay = self._policy.delay_for_retry(retry_number)
-                    retry_after = retry_after_seconds(error)
-                    if retry_after is not None:
-                        # 限流响应的服务器指示优先，但仍受单次延迟上限约束。
-                        delay = min(max(delay, retry_after), self._policy.max_delay_seconds)
                     if self._policy.jitter_fraction > 0:
                         spread = delay * self._policy.jitter_fraction
                         delay += random.uniform(-spread, spread)
-                    self._metrics.record_retry()
+                    # 抖动不能缩短服务器要求的等待，也不能突破单次延迟上限。
+                    retry_after = retry_after_seconds(error) or 0.0
+                    delay = min(max(delay, retry_after), self._policy.max_delay_seconds)
                     self._logger.warning(
                         "model_request_retry model=%s category=%s "
                         "retry=%d delay=%.3f",

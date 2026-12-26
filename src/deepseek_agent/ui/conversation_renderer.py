@@ -96,21 +96,21 @@ class ConversationRenderer:
         if pending_codes or pending_tables or pending_users:
             # 所有换行宽度先一次性写入，再统一读取 Tk 请求尺寸。
             self._chat_view.update_idletasks()
-            for card in pending_codes:
-                card.finalize_height()
-            for card in pending_tables:
-                card.finalize_width()
-            for card in pending_users:
-                card.finalize_size()
+            for code_card in pending_codes:
+                code_card.finalize_height()
+            for table_card in pending_tables:
+                table_card.finalize_width()
+            for user_card in pending_users:
+                user_card.finalize_size()
 
     def clear(self) -> None:
         """销毁全部嵌入式卡片，防止遗留 Tk 回调和窗口资源。"""
-        for card in self.code_cards:
-            card.destroy()
-        for card in self.table_cards:
-            card.destroy()
-        for card in self.user_cards:
-            card.destroy()
+        for code_card in self.code_cards:
+            code_card.destroy()
+        for table_card in self.table_cards:
+            table_card.destroy()
+        for user_card in self.user_cards:
+            user_card.destroy()
         self.code_cards.clear()
         self.table_cards.clear()
         self.user_cards.clear()
@@ -234,7 +234,7 @@ class ConversationRenderer:
         self._chat_view.tag_bind(
             tag,
             "<Button-1>",
-            lambda _event, url=target: self._open_link(url),
+            lambda _event: self._open_link(target),
         )
         self._chat_view.tag_bind(
             tag,

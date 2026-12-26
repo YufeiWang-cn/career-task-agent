@@ -146,6 +146,8 @@ class DeepSeekModel:
                 continue
 
             choice = chunk.choices[0]
+            if finish_reasons and choice.delta and choice.delta.tool_calls:
+                raise ModelProtocolError("模型已结束响应，不能继续追加工具调用。")
             if choice.finish_reason:
                 finish_reasons.add(choice.finish_reason)
             delta = choice.delta
@@ -159,7 +161,7 @@ class DeepSeekModel:
 
             for tool_call in delta.tool_calls or ():
                 index = tool_call.index
-                if not isinstance(index, int) or index < 0:
+                if not isinstance(index, int) or isinstance(index, bool) or index < 0:
                     raise ModelProtocolError("工具调用分片缺少有效的非负索引。")
                 pending_tool_calls.setdefault(index, _PendingToolCall()).append(
                     tool_call
@@ -170,5 +172,15 @@ class DeepSeekModel:
             reasons = "、".join(sorted(unsupported_reasons))
             raise ModelProtocolError(f"模型流式响应异常结束：{reasons}。")
 
-        for index in sorted(pending_tool_calls):
-            yield pending_tool_calls[index].build(index)
+        if not pending_tool_calls:
+            if "tool_calls" in finish_reasons:
+                raise ModelProtocolError("模型声明工具调用结束，但未返回任何调用。")
+            return
+        if finish_reasons != {"tool_calls"}:
+            raise ModelProtocolError("工具调用缺少明确的 tool_calls 结束标记，已取消整批调用。")
+
+        # 先校验整批，避免后续调用损坏时已发出前面的请求。
+        requests = [pending_tool_calls[i].build(i) for i in sorted(pending_tool_calls)]
+        if len({request.id for request in requests}) != len(requests):
+            raise ModelProtocolError("不同工具调用索引返回了重复的调用 ID。")
+        yield from requests

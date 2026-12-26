@@ -458,7 +458,7 @@ class AgentApp:
         return "break"
 
     def _handle_return(self, event: tk.Event) -> str | None:
-        if event.state & 0x0001:
+        if int(event.state) & 0x0001:
             return None
         self._send()
         return "break"

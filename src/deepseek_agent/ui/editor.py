@@ -111,7 +111,7 @@ class SyntaxText(tk.Frame):
         self.text.configure(state="disabled")
         self._queue_horizontal_refresh()
 
-    def _handle_horizontal_scroll(self, first: str, last: str) -> None:
+    def _handle_horizontal_scroll(self, first: str | float, last: str | float) -> None:
         self._scroll_x.set(first, last)
         if self._auto_hide_horizontal:
             self._set_horizontal_scrollbar(float(first) > 0 or float(last) < 1)
@@ -333,7 +333,7 @@ class EditorTabs(tk.Frame):
     def _create_tab_button(self, key: str) -> tk.Button:
         button = tk.Button(
             self._tab_bar,
-            command=lambda tab_key=key: self.select(tab_key),
+            command=lambda: self.select(key),
             background=EDITOR_TOOLBAR,
             activebackground="#E7EBF1",
             foreground=EDITOR_MUTED,

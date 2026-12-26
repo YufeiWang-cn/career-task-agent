@@ -171,6 +171,57 @@ class DeepSeekModelTests(unittest.TestCase):
             ],
         )
 
+    def test_tool_calls_require_a_consistent_completion_signal(self) -> None:
+        call = _tool_delta(0, call_id="a", name="calculator", arguments="{}")
+        for reasons in ([], ["stop"], ["tool_calls", "stop"]):
+            with self.subTest(reasons=reasons):
+                model, _ = self.build_model([
+                    _chunk(tool_calls=[call]),
+                    *(_chunk(finish_reason=reason) for reason in reasons),
+                    _chunk(include_choice=False),
+                ])
+                with self.assertRaises(ModelProtocolError):
+                    next(iter(model.stream([], [])))
+
+    def test_invalid_batch_never_emits_even_the_first_tool_request(self) -> None:
+        first = _tool_delta(0, call_id="a", name="calculator")
+        for second in (
+            _tool_delta(1, call_id="a", name="read_text_file"),
+            _tool_delta(1, call_id="b", arguments="{}"),
+            _tool_delta(True, call_id="b", name="calculator"),
+        ):
+            with self.subTest(second=second):
+                model, _ = self.build_model([
+                    _chunk(tool_calls=[first, second], finish_reason="tool_calls")
+                ])
+                with self.assertRaises(ModelProtocolError):
+                    next(iter(model.stream([], [])))
+
+    def test_tool_completion_without_calls_is_rejected(self) -> None:
+        model, _ = self.build_model([_chunk(finish_reason="tool_calls")])
+        with self.assertRaises(ModelProtocolError):
+            list(model.stream([], []))
+
+    def test_fragment_after_tool_completion_cannot_change_arguments(self) -> None:
+        model, _ = self.build_model([
+            _chunk(tool_calls=[_tool_delta(0, name="calculator")], finish_reason="tool_calls"),
+            _chunk(tool_calls=[_tool_delta(0, arguments="{}")]),
+        ])
+        with self.assertRaises(ModelProtocolError):
+            next(iter(model.stream([], [])))
+
+    def test_usage_after_tool_completion_keeps_the_request(self) -> None:
+        usage = SimpleNamespace(prompt_tokens=5, completion_tokens=2, total_tokens=7)
+        model, _ = self.build_model([
+            _chunk(tool_calls=[_tool_delta(0, call_id="a", name="calculator")]),
+            _chunk(finish_reason="tool_calls"),
+            _chunk(include_choice=False, usage=usage),
+        ])
+        self.assertEqual(list(model.stream([], [])), [
+            UsageUpdate(5, 2, 7),
+            ToolCallRequest(id="a", name="calculator", arguments="{}"),
+        ])
+
     def test_empty_chunks_produce_an_empty_event_stream(self) -> None:
         model, _completions = self.build_model(
             [_chunk(include_choice=False), _chunk(finish_reason="stop")]

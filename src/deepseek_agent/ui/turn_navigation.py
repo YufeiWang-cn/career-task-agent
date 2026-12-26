@@ -1,6 +1,7 @@
 """维护对话轮次标记、侧边轨道和滚动位置同步。"""
 
 import tkinter as tk
+from tkinter.scrolledtext import ScrolledText
 from typing import Callable
 
 from .message_cards import ConversationRail, UserMessageCard
@@ -12,7 +13,7 @@ class TurnNavigationController:
     def __init__(
         self,
         root: tk.Misc,
-        chat_view: tk.Text,
+        chat_view: ScrolledText,
         rail: ConversationRail,
         bottom_button: tk.Button,
         focus_composer: Callable[[], None],
@@ -109,7 +110,7 @@ class TurnNavigationController:
         for index, card in enumerate(self._user_cards(), start=1):
             card.set_active(index == selected_turn)
 
-    def on_yview(self, first: str, last: str) -> None:
+    def on_yview(self, first: str | float, last: str | float) -> None:
         """同步原生滚动条，并延迟计算当前视口所在的轮次。"""
         self._chat_view.vbar.set(first, last)
         if float(last) < 0.995:

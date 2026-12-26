@@ -4,6 +4,7 @@ import queue
 import threading
 import tkinter as tk
 from dataclasses import dataclass
+from functools import partial
 from tkinter import ttk
 from typing import Any
 
@@ -169,11 +170,7 @@ class ToolConfirmationDialog:
                     key,
                     title,
                     "DIFF",
-                    lambda parent, diff=value: DiffViewer(
-                        parent,
-                        diff,
-                        font_size=11,
-                    ),
+                    partial(DiffViewer, content=value, font_size=11),
                     select=True,
                 )
                 continue
@@ -191,10 +188,7 @@ class ToolConfirmationDialog:
                     f"rendered_{key}",
                     "渲染预览",
                     "MARKDOWN",
-                    lambda parent, markdown=value: RenderedMarkdownPreview(
-                        parent,
-                        markdown,
-                    ),
+                    partial(RenderedMarkdownPreview, content=value),
                     select=True,
                 )
 

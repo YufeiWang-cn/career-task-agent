@@ -27,6 +27,7 @@ class UserMessageCard:
         self._active = False
         self._bubble_width = 0
         self._bubble_height = 0
+        self._pending_content_limit: int | None = None
         self.frame = tk.Frame(parent, background=CARD_BACKGROUND)
 
         tk.Label(
@@ -86,7 +87,7 @@ class UserMessageCard:
         return True
 
     def finalize_size(self) -> None:
-        content_limit = getattr(self, "_pending_content_limit", None)
+        content_limit = self._pending_content_limit
         if content_limit is None:
             return
         self._pending_content_limit = None

@@ -396,6 +396,7 @@ class MarkdownTableCard:
         self._headers = headers
         self._rows = rows
         self._labels: list[list[tk.Label]] = []
+        self._pending_size: tuple[int, int] | None = None
         self._body_font = tkfont.Font(
             root=parent,
             family="Microsoft YaHei UI",
@@ -462,7 +463,7 @@ class MarkdownTableCard:
         return True
 
     def finalize_width(self) -> None:
-        pending = getattr(self, "_pending_size", None)
+        pending = self._pending_size
         if pending is None:
             return
         visible_width, content_width = pending

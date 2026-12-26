@@ -1,6 +1,7 @@
 """负责对话渲染、搜索、轮次导航和嵌入式内容卡片。"""
 
 import tkinter as tk
+from functools import partial
 from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 from typing import Any, Callable
@@ -356,7 +357,7 @@ class ConversationView(ttk.Frame):
     ) -> None:
         self._turn_navigation.refresh(selected_turn)
 
-    def _on_chat_yview(self, first: str, last: str) -> None:
+    def _on_chat_yview(self, first: str | float, last: str | float) -> None:
         self._turn_navigation.on_yview(first, last)
 
     def _is_chat_at_bottom(self) -> bool:
@@ -484,7 +485,7 @@ class ConversationView(ttk.Frame):
             tk.Button(
                 actions,
                 text=label,
-                command=lambda value=prompt: self._use_prompt_suggestion(value),
+                command=partial(self._use_prompt_suggestion, prompt),
                 background="#FFFFFF",
                 activebackground="#EEF3FF",
                 foreground=USER_COLOR,

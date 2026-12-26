@@ -473,6 +473,39 @@ class CareerTests(unittest.TestCase):
         service.current_user = "我补充了新的原话。"
         self.assertIsNot(service.runtime_context(), refreshed)
 
+    def test_runtime_context_retries_after_first_snapshot_fails(self):
+        with patch.object(self.store, "snapshot", side_effect=CareerDataError("档案暂不可用")):
+            with self.assertRaises(CareerDataError):
+                self.service.runtime_context()
+
+        context = self.service.runtime_context()
+        self.assertIn(self.service.policy, context)
+        self.assertIn(self.fact["statement"], context)
+
+    def test_failed_runtime_refresh_does_not_cache_forgotten_facts(self):
+        self.assertIn(self.fact["statement"], self.service.runtime_context())
+        self.store.forget_fact(self.fact["id"])
+        with patch.object(self.store, "snapshot", side_effect=CareerDataError("档案暂不可用")):
+            with self.assertRaises(CareerDataError):
+                self.service.runtime_context()
+
+        refreshed = self.service.runtime_context()
+        self.assertNotIn(self.fact["statement"], refreshed)
+        self.assertIn('"total_facts": 0', refreshed)
+        self.assertIs(self.service.runtime_context(), refreshed)
+
+    def test_new_turn_with_identical_input_sees_changes_from_another_store(self):
+        first = replace(self.service.run_context, turn_id="first", user_message="我的项目职责")
+        self.service.bind_turn(first)
+        self.assertIn(self.fact["statement"], self.service.runtime_context())
+
+        CareerStore(self.store.path).forget_fact(self.fact["id"])
+        self.service.bind_turn(replace(first, turn_id="second"))
+        refreshed = self.service.runtime_context()
+        self.assertNotIn(self.fact["statement"], refreshed)
+        self.assertIn('"total_facts": 0', refreshed)
+        self.assertIs(self.service.runtime_context(), refreshed)
+
     def test_runtime_reinjects_current_facts_with_budget_and_older_fact_retrieval(self):
         agent = self.agent()
         for index in range(35):

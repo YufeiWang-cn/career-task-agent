@@ -3,6 +3,7 @@
 import re
 import tkinter as tk
 from dataclasses import dataclass
+from typing import Literal, TypedDict
 
 from .theme import (
     EDITOR_BACKGROUND,
@@ -17,6 +18,16 @@ from .theme import (
 HUNK_HEADER_PATTERN = re.compile(
     r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@"
 )
+
+
+class _DiffTextOptions(TypedDict):
+    wrap: Literal["none"]
+    height: int
+    font: tuple[str, int]
+    relief: Literal["flat"]
+    borderwidth: int
+    pady: int
+    state: Literal["disabled"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,7 +213,7 @@ class DiffViewer(tk.Frame):
         body.rowconfigure(0, weight=1)
         body.columnconfigure(1, weight=1)
 
-        common_options = {
+        common_options: _DiffTextOptions = {
             "wrap": "none",
             "height": 1,
             "font": ("Cascadia Mono", self._font_size),
@@ -301,9 +312,9 @@ class DiffViewer(tk.Frame):
         self.text.yview(*arguments)
         self.gutter.yview(*arguments)
 
-    def _sync_vertical_scroll(self, first: str, last: str) -> None:
+    def _sync_vertical_scroll(self, first: str | float, last: str | float) -> None:
         self._scroll_y.set(first, last)
-        self.gutter.yview_moveto(first)
+        self.gutter.yview_moveto(float(first))
 
     def _handle_mousewheel(self, event: tk.Event) -> str:
         delta = int(getattr(event, "delta", 0))

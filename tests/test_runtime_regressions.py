@@ -66,7 +66,8 @@ def chunk(*, reasoning=None, text=None, tool=False):
         calls = [SimpleNamespace(index=0, id="calc", function=SimpleNamespace(
             name="calculator", arguments='{"expression":"1+1"}'))]
     return SimpleNamespace(usage=None, choices=[SimpleNamespace(
-        finish_reason="tool_calls" if tool else "stop",
+        # 仅推理的中间分片尚未结束，不能先声明 stop 再继续发工具调用。
+        finish_reason="tool_calls" if tool else ("stop" if text is not None else None),
         delta=SimpleNamespace(content=text, reasoning_content=reasoning, tool_calls=calls),
     )])
 

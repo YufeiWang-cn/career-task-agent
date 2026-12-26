@@ -1,8 +1,9 @@
 """实现桌面应用中的项目与会话导航和管理操作。"""
 
 import tkinter as tk
+from functools import partial
 from tkinter import messagebox, simpledialog, ttk
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol
 
 from ..memory import Project, Session
 from .theme import SIDEBAR_BACKGROUND, SIDEBAR_TEXT, TEXT_SECONDARY
@@ -228,7 +229,7 @@ class ProjectSessionSidebar(ttk.Frame):
         return "break"
 
     def set_interaction_locked(self, locked: bool) -> None:
-        state = "disabled" if locked else "normal"
+        state: Literal["disabled", "normal"] = "disabled" if locked else "normal"
         self._create_project_button.configure(state=state)
         self._new_session_button.configure(state=state)
         self._project_tree.configure(selectmode="none" if locked else "browse")
@@ -435,9 +436,7 @@ class ProjectSessionSidebar(ttk.Frame):
         for project in self._projects:
             self._move_menu.add_command(
                 label=project.name,
-                command=lambda project_id=project.id: self._move_session_to_project(
-                    project_id
-                ),
+                command=partial(self._move_session_to_project, project.id),
             )
         try:
             self._session_menu.tk_popup(event.x_root, event.y_root)

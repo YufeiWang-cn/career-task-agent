@@ -282,10 +282,10 @@ class ToolCallCard:
         self._sync_size()
         self._bind_mousewheel(self.frame)
 
-    def _ensure_details(self) -> None:
+    def _ensure_details(self) -> EditorTabs:
         """首次需要展开或写入结果页时才构建编辑器组件。"""
         if self._tabs is not None:
-            return
+            return self._tabs
         self._tabs = EditorTabs(
             self._details_frame,
             editor_font_size=11,
@@ -307,6 +307,7 @@ class ToolCallCard:
                 select=self._expanded,
             )
         self._bind_mousewheel(self.frame)
+        return self._tabs
 
     def set_result(self, result: str, *, status: str | None = None) -> None:
         self._result = result
@@ -344,14 +345,14 @@ class ToolCallCard:
         arrow = "▼" if self._expanded else "▶"
         self._toggle_button.configure(text=f"{arrow}  {self._display_name}")
         if self._expanded:
-            self._ensure_details()
+            tabs = self._ensure_details()
             self._details_separator.pack(fill="x")
             self._details_frame.pack(
                 fill="both",
                 expand=True,
             )
             if self._result_editor is not None:
-                self._tabs.select("result")
+                tabs.select("result")
         else:
             self._details_separator.pack_forget()
             self._details_frame.pack_forget()
@@ -404,7 +405,7 @@ class ToolCallCard:
         else:
             units = -1 if getattr(event, "num", 0) == 4 else 1
 
-        if self._expanded:
+        if self._expanded and self._tabs is not None:
             target = self._tabs.current_editor().text
         else:
             target = self._chat_view
@@ -445,7 +446,8 @@ class ToolCallCard:
             "international": "联网搜索 · 国际",
             "unrestricted": "联网搜索 · 不限来源",
         }
-        return labels.get(payload.get("scope"), "联网搜索")
+        scope = payload.get("scope")
+        return labels.get(scope, "联网搜索") if isinstance(scope, str) else "联网搜索"
 
     @classmethod
     def _make_argument_summary(cls, name: str, arguments: str) -> str:
