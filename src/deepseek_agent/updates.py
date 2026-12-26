@@ -10,6 +10,7 @@ from http.client import HTTPException, HTTPSConnection
 
 _REPOSITORY = "YufeiWang-cn/career-task-agent"
 _RELEASES = f"https://github.com/{_REPOSITORY}/releases"
+LATEST_RELEASE_PAGE = f"{_RELEASES}/latest"
 _MAX_RESPONSE_BYTES = 512 * 1024
 _INSTALLERS = {
     "win32": "CareerTask-Setup-{}.exe",
@@ -21,6 +22,10 @@ _VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 class UpdateError(RuntimeError):
     """可直接显示的检查失败原因，不携带响应正文或底层异常细节。"""
+
+
+class UpdateRateLimited(UpdateError):
+    """匿名检查受限，允许用户自行浏览固定的官方发布页。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +58,7 @@ def _latest_release() -> dict[str, object]:
                 if response.status == 404:
                     raise UpdateError("暂未找到公开的稳定版本，仓库可能尚未发布或需要访问权限。")
                 if response.status in (403, 429):
-                    raise UpdateError("GitHub 暂时限制了访问，请稍后再试。")
+                    raise UpdateRateLimited("GitHub 暂时限制了访问，无法确定最新版本。")
                 if response.status != 200:
                     raise UpdateError("暂时无法获取官方发布信息，请稍后再试。")
                 body = response.read(_MAX_RESPONSE_BYTES + 1)

@@ -1,5 +1,7 @@
 """Qt 版本信息与按需更新检查。后台线程不持有任何界面对象。"""
 
+import sys
+from enum import Enum
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -12,12 +14,21 @@ from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ..updates import UpdateError, UpdateInfo, check_update
+from ..updates import LATEST_RELEASE_PAGE, UpdateError, UpdateInfo, UpdateRateLimited, check_update
 
 
-def _check(version: str, results: Queue[UpdateInfo | str | None]) -> None:
+class _Fallback(Enum):
+    RATE_LIMITED = "rate_limited"
+
+
+_Result = UpdateInfo | _Fallback | str | None
+
+
+def _check(version: str, results: Queue[_Result]) -> None:
     try:
         results.put(check_update(version))
+    except UpdateRateLimited:
+        results.put(_Fallback.RATE_LIMITED)
     except UpdateError as error:
         results.put(str(error))
     except Exception:
@@ -31,7 +42,7 @@ class _UpdateDialog(QDialog):
         self.setWindowTitle("职行助手 · 检查更新")
         self.setMinimumWidth(360)
         self.resize(450, 190)
-        self._release: UpdateInfo | None = None
+        self._page: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
@@ -57,7 +68,7 @@ class _UpdateDialog(QDialog):
         self.visit.clicked.connect(self._open_release)
         buttons.addWidget(self.visit)
         layout.addLayout(buttons)
-        self.results: Queue[UpdateInfo | str | None] = Queue()
+        self.results: Queue[_Result] = Queue()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll)
         self.timer.start(100)
@@ -74,23 +85,31 @@ class _UpdateDialog(QDialog):
             return
         self.timer.stop()
         if isinstance(result, UpdateInfo):
-            self._release = result
+            self._page = result.page_url
             self.status.setText(
                 f"发现新版本 {result.version}。是否打开官方发布页？\n"
                 "请自行下载安装包，退出应用后再安装。"
             )
             self.visit.show()
+        elif result is _Fallback.RATE_LIMITED:
+            self._page = LATEST_RELEASE_PAGE
+            self.status.setText(
+                "GitHub 暂时限制了访问，尚未确定是否有更新。\n"
+                "你可以稍后再试，或在官方发布页手动核对版本号。"
+            )
+            self.visit.setText("手动查看最新版")
+            self.visit.show()
         else:
-            self.status.setText(result or "当前已是最新稳定版本。")
+            self.status.setText(result if isinstance(result, str) else "当前已是最新稳定版本。")
 
     def _open_release(self) -> None:
-        # 仅在用户主动点击时打开经 check_update 核对过的官方发布页。
-        if self._release is None:
+        # 仅接收已核对的正式版本页或固定的官方地址，不读取错误响应中的链接。
+        if self._page is None:
             return
-        if QDesktopServices.openUrl(QUrl(self._release.page_url)):
+        if QDesktopServices.openUrl(QUrl(self._page)):
             self.accept()
         else:
-            self.status.setText("未能打开浏览器。请手动访问\n" + self._release.page_url)
+            self.status.setText("未能打开浏览器。请手动访问\n" + self._page)
 
 
 def check_updates(parent: QWidget, version: str) -> None:
@@ -107,7 +126,7 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
     dialog = QDialog(parent)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     dialog.setWindowTitle("关于职行助手")
-    dialog.resize(510, 365)
+    dialog.resize(540, 430)
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(20, 18, 20, 18)
     layout.setSpacing(12)
@@ -117,9 +136,15 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
     layout.addWidget(title)
     notes = QPlainTextEdit()
     notes.setReadOnly(True)
+    installed = sys.platform == "win32" and getattr(sys, "frozen", False)
+    uninstall = (
+        "卸载时，请先退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到"
+        "“职行助手 CareerTask Agent”，选择卸载。个人档案和工作区文件会保留。\n\n"
+        if installed else ""
+    )
     notes.setPlainText(
         f"本机数据目录\n{directory}\n\n"
-        "当前安装包未签名。请从项目官方发布页获取更新。\n\n"
+        f"当前安装包未签名。请从项目官方发布页获取更新。\n\n{uninstall}"
         "Open Source Notices · 开源许可\n"
         f"本应用动态链接 Qt {qVersion()}、PySide6 {PySide6.__version__} 和 "
         f"Shiboken {shiboken6.__version__}，按 LGPLv3 使用。\n"
@@ -127,8 +152,29 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
         "THIRD-PARTY-NOTICES.txt。"
     )
     layout.addWidget(notes)
+    actions = QHBoxLayout()
+    update = QPushButton("检查更新")
+    update.setAutoDefault(False)
+    update.clicked.connect(lambda: check_updates(dialog, version))
+    actions.addWidget(update)
+    if installed:
+        manage = QPushButton("管理安装")
+        manage.setToolTip("打开 Windows 应用管理页，不会自动卸载")
+        manage.setAutoDefault(False)
+        hint = QLabel("未能打开系统设置。请在 Windows 设置中选择“应用”管理安装。")
+        hint.setWordWrap(True)
+        hint.hide()
+        layout.addWidget(hint)
+
+        def open_settings() -> None:
+            hint.setVisible(not QDesktopServices.openUrl(QUrl("ms-settings:appsfeatures")))
+
+        manage.clicked.connect(open_settings)
+        actions.addWidget(manage)
+    actions.addStretch()
     close = QPushButton("关闭")
     close.setDefault(True)
     close.clicked.connect(dialog.accept)
-    layout.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+    actions.addWidget(close)
+    layout.addLayout(actions)
     dialog.open()

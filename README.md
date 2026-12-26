@@ -13,7 +13,7 @@
 | 求职模式 · Career | 通用模式 · Task |
 | :--- | :--- |
 | [![职行助手桌面求职窗口](docs/images/desktop-career.png)](docs/career.md) | [![职行助手桌面通用窗口](docs/images/desktop-general.png)](docs/developers.md) |
-| 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。可选联网检索和 Docker 命令隔离。 |
+| 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。使用源码的 CLI、Web 或经典窗口时，还可配置联网检索和 Docker 命令隔离。 |
 | **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。” | **试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。” |
 
 ## 快速启动
@@ -23,6 +23,8 @@
 1. 在 [GitHub Releases](https://github.com/YufeiWang-cn/career-task-agent/releases/latest) 下载名称为 `CareerTask-Setup-版本号.exe` 的安装包，双击并按向导安装。当前版本未签名，请先阅读[下载与安全提示](docs/windows.md)。
 2. 打开“职行助手”，粘贴自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。首次默认选择求职模式，工作文件夹已预设。
 3. 点击“导入简历”，或选“从零整理经历”，核对消息再发送。要处理普通文件或代码，打开“模式与设置”选择通用模式。
+
+已安装的用户可点“检查更新”，退出应用后运行新版安装包即可升级。v0.2.1 起，还可从“关于 → 管理安装”进入 Windows 应用列表。详见[更新与卸载](docs/windows.md#更新与卸载)。
 
 **一套应用，两种工作模式。** Windows 版直接打开本机窗口。代码、工具参数、结果和补丁都能[全屏查看](docs/windows.md#阅读与操作)。需要调整模型预算或排查工具调用时，在同一窗口开启[开发者模式](docs/developers.md)。右图展示了开启后的“运行检查”。macOS 和 Linux 目前提供[源码启动方式](#给开发者)。
 

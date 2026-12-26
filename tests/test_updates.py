@@ -157,12 +157,15 @@ class UpdateTests(unittest.TestCase):
                 check_update("1.0.0", platform="win32")
 
     def test_no_redirect_or_credential_retry_and_server_text_never_exposed(self):
+        from deepseek_agent.updates import UpdateRateLimited
+
         for status in (301, 302, 307, 308, 401, 403, 404, 429, 500):
             self.connection.reset_mock()
             response = self.serve(b"private", status=status)
             with self.subTest(status=status), self.assertRaises(UpdateError) as caught:
                 check_update("1.0.0", platform="win32")
             self.assertNotIn("private", str(caught.exception))
+            self.assertEqual(isinstance(caught.exception, UpdateRateLimited), status in (403, 429))
             self.assertEqual(response.reads, [])
             self.connection.request.assert_called_once()
             self.connection.close.assert_called_once()

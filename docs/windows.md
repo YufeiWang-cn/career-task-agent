@@ -6,7 +6,7 @@ Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单
 
 ## 下载与安装
 
-1. 在官方发布页展开 **Assets**，选择 `CareerTask-Setup-0.2.0.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
+1. 在官方发布页展开 **Assets**，选择 `CareerTask-Setup-0.2.1.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
 2. 确认仓库为 `YufeiWang-cn/career-task-agent`。本版**未进行代码签名**，Windows 可能提示未知发布者或阻止运行。可用支持 SHA-256 的文件校验工具对比发布页上的完整摘要。摘要只能核对文件是否一致。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
 3. 双击安装包，按向导选择安装位置和快捷方式。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\CareerTask`。以后从开始菜单的 **职行助手 CareerTask Agent** 或桌面快捷方式启动，也可以双击安装目录的 `CareerTask.exe`。请保持整个程序目录完整。
 
@@ -36,9 +36,13 @@ Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单
 
 ## 更新与卸载
 
-点 **检查更新** 时才会请求 GitHub 的最新稳定版信息。发现更新后，点击打开官方发布页，核对并下载新版，关闭应用，再运行安装包。检查过程不会自动下载或执行文件。无法访问 GitHub 时可稍后重试。
+![关于窗口左下角的“检查更新”和“管理安装”按钮，数据路径为示例](images/desktop-about.png)
 
-在 Windows 的“设置 → 应用 → 已安装的应用”或“应用和功能”中找到 **职行助手 CareerTask Agent**，选择卸载。卸载会保留个人数据和工作区文件。可从“关于”核对数据位置。
+从侧栏或“关于”点 **检查更新**，应用才会向 GitHub 查询稳定版本。发现更新后，点击打开官方发布页，核对并下载新版，保存工作并退出当前应用，再运行安装包。保留原安装目录即可覆盖升级，无需先卸载。检查过程不会自动下载或执行文件。
+
+如果 GitHub 暂时限制了匿名请求，v0.2.1 起可点 **手动查看最新版** 对比版本号。v0.2.0 用户可以直接打开[官方最新发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)。“暂时无法检查”表示版本状态未知。
+
+v0.2.1 起，安装版的 **关于 → 管理安装** 可打开 Windows 应用列表。先退出职行助手，在“设置 → 应用 → 已安装的应用”或“应用和功能”中找到 **职行助手 CareerTask Agent**，选择卸载。卸载会保留个人数据和工作区文件。可从“关于”核对数据位置。
 
 | 位置 | 内容 |
 | --- | --- |
@@ -51,6 +55,8 @@ Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单
 
 ## 从源码构建
 
+安装版从固定位置的 `_internal\deepseek_agent\desktop-version.txt` 读取构建版本。覆盖升级时该文件随程序一起更新，即使安装目录保留了旧版 Python 包信息，“关于”和“检查更新”也会显示新版本。
+
 在 Windows x64 安装 Python 3.10 和 Inno Setup 6。使用独立虚拟环境和 PowerShell，从仓库根目录执行。以下路径示例按本机安装位置调整。
 
 ```powershell
@@ -59,7 +65,7 @@ $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $python -m pip install -e ".[desktop]" "pyinstaller>=6,<7" packaging
 & $python packaging/desktop.py --self-check
 .\packaging\windows\build.ps1 -Python $python -ISCC "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-Get-FileHash .\dist\CareerTask-Setup-0.2.0.exe -Algorithm SHA256
+Get-FileHash .\dist\CareerTask-Setup-0.2.1.exe -Algorithm SHA256
 ```
 
 [构建脚本](../packaging/windows/build.ps1) 使用 PyInstaller 的目录模式，检查提示词和图标，生成第三方许可说明，用临时档案执行离屏自检后编译安装包。版本号来自 [pyproject.toml](../pyproject.toml)。Qt、PySide6 与 Shiboken 采用动态链接，许可文本、对应版本源码获取地址及替换说明见安装目录的 `THIRD-PARTY-NOTICES.txt`。

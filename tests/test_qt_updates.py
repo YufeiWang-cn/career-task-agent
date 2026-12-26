@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import sys
 import threading
 import time
 import unittest
@@ -16,10 +17,10 @@ if importlib.util.find_spec("PySide6") is None:
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton, QWidget
 
 from deepseek_agent.desktop.updates import _UpdateDialog, about, check_updates
-from deepseek_agent.updates import UpdateError, UpdateInfo
+from deepseek_agent.updates import UpdateError, UpdateInfo, UpdateRateLimited
 
 
 _RELEASE = UpdateInfo("1.2.3", "https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v1.2.3")
@@ -112,6 +113,24 @@ class QtUpdateTests(unittest.TestCase):
         self.assertIn("暂未发布", dialog.status.text())
         self.assertTrue(dialog.visit.isHidden())
 
+    def test_limit_has_manual_latest_page_without_untrusted_content_or_automatic_retry(self):
+        self.check.side_effect = UpdateRateLimited("https://example.invalid/PRIVATE")
+        dialog = self.open()
+        self.wait(dialog)
+        self.assertIn("尚未确定", dialog.status.text())
+        self.assertNotIn("PRIVATE", dialog.status.text())
+        self.assertNotIn("已是最新", dialog.status.text())
+        self.assertEqual(dialog.visit.text(), "手动查看最新版")
+        self.assertTrue(dialog.visit.isVisible())
+        self.open_url.assert_not_called()
+        self.open_url.return_value = False
+        dialog.visit.click()
+        expected = "https://github.com/YufeiWang-cn/career-task-agent/releases/latest"
+        self.open_url.assert_called_once()
+        self.assertEqual(self.open_url.call_args.args[0].toString(), expected)
+        self.assertIn(expected, dialog.status.text())
+        self.check.assert_called_once_with("1.0.0")
+
     def test_unexpected_error_is_sanitized(self):
         self.check.side_effect = RuntimeError("PRIVATE_DETAILS")
         dialog = self.open()
@@ -137,3 +156,36 @@ class QtUpdateTests(unittest.TestCase):
             self.assertIn(required, text)
         self.check.assert_not_called()
         self.open_url.assert_not_called()
+        self.assertNotIn("管理安装", [b.text() for b in dialog.findChildren(QPushButton)])
+
+    def test_windows_management_requires_click_and_only_opens_installed_apps(self):
+        with patch.object(sys, "platform", "win32"), patch.object(sys, "frozen", True, create=True):
+            about(self.parent, "0.2.1", Path("测试数据目录"))
+        dialog = self.parent.findChild(QDialog)
+        self.addCleanup(dialog.close)
+        detail = dialog.findChild(QPlainTextEdit).toPlainText()
+        self.assertIn("选择卸载", detail)
+        self.assertIn("工作区文件会保留", detail)
+        manage = next(b for b in dialog.findChildren(QPushButton) if b.text() == "管理安装")
+        self.assertFalse(manage.autoDefault())
+        self.check.assert_not_called()
+        self.open_url.assert_not_called()
+        self.open_url.return_value = False
+        manage.click()
+        self.assertEqual(self.open_url.call_args.args[0].toString(), "ms-settings:appsfeatures")
+        self.assertTrue(any("未能打开系统设置" in t.text() and t.isVisible()
+                            for t in dialog.findChildren(QLabel)))
+
+    def test_about_can_check_updates_without_the_sidebar(self):
+        about(self.parent, "0.2.1", Path("测试数据目录"))
+        dialog = self.parent.findChild(QDialog)
+        self.addCleanup(dialog.close)
+        self.check.return_value = None
+        update = next(b for b in dialog.findChildren(QPushButton) if b.text() == "检查更新")
+        update.click()
+        progress = dialog.findChild(_UpdateDialog)
+        self.wait(progress)
+        self.check.assert_called_once_with("0.2.1")
+        self.assertFalse(progress.visit.isVisible())
+        self.open_url.assert_not_called()
+        progress.close()

@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 
 
 def app_version() -> str:
+    if getattr(sys, "frozen", False):
+        # 覆盖安装后可能有多个版本的 dist-info，固定位置的资源随程序一起更新。
+        resource = Path(__file__).resolve().parents[1] / "desktop-version.txt"
+        return resource.read_text(encoding="ascii").strip()
     try:
         return version("deepseek-agent")
     except PackageNotFoundError:

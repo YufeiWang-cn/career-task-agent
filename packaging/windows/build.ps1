@@ -42,6 +42,7 @@ $destination = Join-Path $root 'dist'
 Push-Location -LiteralPath $stage
 try {
     Copy-Item -LiteralPath $icon -Destination (Join-Path $stage 'icon.ico')
+    Set-Content -LiteralPath (Join-Path $stage 'desktop-version.txt') -Value $version -Encoding ASCII
     $metadata = "deepseek_agent-$version.dist-info"
     New-Item -ItemType Directory -Path $metadata | Out-Null
     @('Metadata-Version: 2.1', 'Name: deepseek-agent', "Version: $version") |
@@ -55,6 +56,7 @@ try {
         '--exclude-module', 'deepseek_agent.web_app', '--exclude-module', 'deepseek_agent.gui_app',
         '--exclude-module', 'PySide6.QtWebEngineCore', '--exclude-module', 'PySide6.QtWebEngineWidgets',
         '--add-data', 'icon.ico:deepseek_agent',
+        '--add-data', 'desktop-version.txt:deepseek_agent',
         '--add-data', "$($metadata):$metadata",
         '--add-data', "$package\prompts\*.md:deepseek_agent/prompts",
         '--collect-submodules', 'openai',
@@ -66,11 +68,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
     foreach ($item in @('CareerTask.exe', '_internal\deepseek_agent\icon.ico',
+                        '_internal\deepseek_agent\desktop-version.txt',
                         '_internal\deepseek_agent\prompts\system.md',
                         '_internal\deepseek_agent\prompts\career.md')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $item) -PathType Leaf)) {
             throw "Incomplete PyInstaller output: $item"
         }
+    }
+    $versionFile = Join-Path $bundle '_internal\deepseek_agent\desktop-version.txt'
+    if ((Get-Content -LiteralPath $versionFile -Raw -Encoding ASCII).Trim() -ne $version) {
+        throw 'Bundled desktop version differs from the installer.'
     }
     $privateFiles = Get-ChildItem -LiteralPath $bundle -Recurse -Force -File |
         Where-Object { $_.Name -match '^\.env($|\.)|\.(sqlite3?|db|log)$' }

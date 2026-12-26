@@ -42,6 +42,17 @@ class ApplicationTests(unittest.TestCase):
         self.SettingsDialog.return_value = self.dialog
         self.build_window.return_value.agent.recovery_issues = ()
 
+    def test_upgraded_installation_uses_bundled_version_instead_of_stale_metadata(self):
+        self.directory.mkdir()
+        (self.directory / "desktop-version.txt").write_text("0.2.1\r\n", encoding="ascii")
+        with (
+            patch.object(app, "__file__", str(self.directory / "desktop" / "app.py")),
+            patch.object(app.sys, "frozen", True, create=True),
+            patch.object(app, "version", return_value="0.2.0") as metadata,
+        ):
+            self.assertEqual(app.app_version(), "0.2.1")
+            metadata.assert_not_called()
+
     def test_cancel_does_not_save_or_replace(self):
         self.dialog.exec.side_effect = [QDialog.DialogCode.Rejected]
         self.controller.edit(self.previous)
