@@ -122,6 +122,17 @@ class ModelBudgetTests(unittest.TestCase):
         self.assertIn("额度", outcome.final_text)
         self.assertTrue(outcome.history_preserved)
 
+    def test_budget_notice_reentry_does_not_leave_agent_busy(self):
+        model = FakeModel("tool")
+        agent = self.agent(model, max_model_calls_per_turn=1)
+        with self.assertRaisesRegex(RuntimeError, "正在处理对话"):
+            agent.chat("计算", on_text=lambda _: agent.clear_conversation())
+        self.assertEqual(agent.run_status.value, "budget_exhausted")
+        self.assertEqual(agent.last_turn_outcome.status, agent.run_status)
+        self.assertIn("额度", agent.history()[-1]["content"])
+        model.mode = "text"
+        self.assertTrue(agent.chat("继续").succeeded)
+
     def test_small_shared_budget_counts_failed_attempts_and_denials(self):
         budget = ModelBudget(2)
         base = FakeModel("fail")

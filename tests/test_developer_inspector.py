@@ -17,6 +17,7 @@ from deepseek_agent.ui.developer_inspector import DeveloperInspector, _snapshot
 class DeveloperInspectorTests(unittest.TestCase):
     def setUp(self):
         self.agent = SimpleNamespace(
+            session_id="PRIVATE-current",
             tool_names=("calculator", "lookup"),
             tool_schemas=(
                 {
@@ -51,6 +52,7 @@ class DeveloperInspectorTests(unittest.TestCase):
 
     def test_only_status_counts_and_parameter_structure_are_visible(self):
         self.agent.last_turn_outcome = SimpleNamespace(
+            session_id=self.agent.session_id,
             status=RunStatus.BUDGET_EXHAUSTED,
             steps_completed=2,
             final_text="PRIVATE",
@@ -93,6 +95,26 @@ class DeveloperInspectorTests(unittest.TestCase):
         self.assertEqual(shape["required"], ["queries"])
         self.assertEqual(shape["properties"]["queries"]["items"], {"type": "string"})
         self.assertEqual(shape["properties"]["queries"]["maxItems"], 4)
+
+    def test_foreign_or_unattributed_outcome_does_not_read_steps_or_turn_budget(self):
+        self.agent.model_budget_snapshot = Mock()
+        self.agent.model_budget_snapshot.get.side_effect = AssertionError("不可读取其他会话的额度")
+        for owner in ("PRIVATE-other", None):
+            with self.subTest(owner=owner):
+                self.agent.last_turn_outcome = SimpleNamespace(
+                    session_id=owner, status=RunStatus.CANCELLED, steps_completed=9,
+                    tool_records=[SimpleNamespace(tool_name="lookup", status=ToolExecutionStatus.FAILED)],
+                )
+                report = _snapshot(self.agent)
+                self.assertFalse(report.steps)
+                self.assertNotIn("cancelled", report.summary)
+                self.assertNotIn("PRIVATE", repr(report))
+                self.assertNotIn("模型调用", report.summary)
+                self.assertIn("当前会话", report.summary)
+                self.assertIn("跨会话", report.summary)
+                self.assertIn("queries", report.definitions["lookup"])
+        self.agent.history.assert_not_called()
+        self.agent.chat.assert_not_called()
 
     def test_no_turn_and_no_exposed_schema_are_supported(self):
         del self.agent.tool_schemas

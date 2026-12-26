@@ -147,11 +147,42 @@ class WorkspaceCase(unittest.TestCase):
         self.assertEqual(self.agent.last_turn_outcome.status, status)
         self.assertTrue(self.bridge.events.empty())
 
+    def inspect_turn(self):
+        with patch.object(self.win, "show_dialog") as show:
+            self.win.inspect()
+        show.assert_called_once()
+        dialog = show.call_args.args[0]
+        try:
+            self.assertGreater(dialog.names.count(), 0)
+            return dialog.summary.text(), [
+                dialog.trace.topLevelItem(i).text(1) for i in range(dialog.trace.topLevelItemCount())
+            ]
+        finally:
+            dialog.deleteLater()
+
 
 class CareerQuickActionTests(WorkspaceCase):
     mode = "career"
     developer = True
     names = ["导入简历", "简历诊断", "岗位分析", "项目面试", "求职记忆", "求职报告", "运行检查"]
+
+    def test_inspector_clearing_career_session_removes_trace_even_with_same_id(self):
+        original = self.agent.session_id
+        self.model.responses.extend([
+            (ToolCallRequest("recall", "career_memory", '{"action":"recall"}'),),
+            (TextDelta("已查看档案"),),
+        ])
+        self.send("回顾求职经历")
+        self.finish()
+        self.assertEqual(self.inspect_turn()[1], ["career_memory"])
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.win.clear.click()
+        self.assertEqual(self.agent.session_id, original)
+        summary, rows = self.inspect_turn()
+        self.assertEqual(rows, [])
+        self.assertNotIn("模型调用", summary)
+        self.assertIn("请求 2", summary)
+        self.assertEqual(len(self.model.requests), 2)
 
     def narrow(self):
         quick = self.win.quick
@@ -306,6 +337,37 @@ class StandardCareerTests(WorkspaceCase):
 
 class GeneralDeveloperTests(WorkspaceCase):
     developer = True
+
+    def test_inspector_switching_sessions_keeps_only_the_latest_matching_turn(self):
+        self.model.responses.extend([
+            (ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'),),
+            (TextDelta("42"),), (TextDelta("继续"),),
+        ])
+        self.send("计算")
+        self.finish()
+        first = self.agent.session_id
+        report = self.inspect_turn()
+        self.assertIn("模型调用 2 /", report[0])
+        self.assertEqual(report[1], ["calculator"])
+        self.win.new_session()
+        second = self.agent.session_id
+        summary, rows = self.inspect_turn()
+        self.assertEqual(rows, [])
+        self.assertNotIn("模型调用", summary)
+        self.assertIn("跨会话", summary)
+        self.assertIn("请求 2", summary)
+        self.win.sidebar.open_session(first)
+        self.assertEqual(self.inspect_turn(), report)
+        self.win.sidebar.open_session(second)
+        self.send("继续")
+        self.finish()
+        self.assertIn("模型调用 1 /", self.inspect_turn()[0])
+        self.win.sidebar.open_session(first)
+        summary, rows = self.inspect_turn()
+        self.assertEqual(rows, [])
+        self.assertNotIn("模型调用", summary)
+        self.assertIn("请求 3", summary)
+        self.assertEqual(len(self.model.requests), 3)
 
     def test_only_inspector_is_available_in_general_developer_mode(self):
         self.assertEqual([item.text() for item in self.win.quick.buttons], ["运行检查"])

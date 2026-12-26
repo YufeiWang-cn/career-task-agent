@@ -1,6 +1,8 @@
 """编排模型、工具、上下文、持久化和运行恢复等 Agent 核心流程。"""
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable
@@ -120,6 +122,7 @@ class AgentRuntime:
         self._last_turn_history_preserved = False
         self._last_turn_outcome: TurnOutcome | None = None
         self._run_status_lock = threading.Lock()
+        self._conversation_lock = threading.Lock()
         self._run_status = RunStatus.IDLE
         self._turn_state = TurnRuntimeState()
         self._event_sequence = 0
@@ -140,7 +143,6 @@ class AgentRuntime:
         已经完成的工具可能产生无法自动撤销的外部副作用。
         系统会优先保留相应工具记录，使会话历史与真实状态保持一致。
         """
-        progress = self._start_turn(prompt)
         callbacks = TurnCallbacks(
             on_text,
             on_tool_call,
@@ -148,6 +150,21 @@ class AgentRuntime:
             on_event,
             should_cancel,
         )
+        with self._exclusive_conversation():
+            return self._chat(prompt, callbacks)
+
+    @contextmanager
+    def _exclusive_conversation(self) -> Iterator[None]:
+        """从读取检查点到中断记录写完都保持会话归属，回调重入时立即拒绝。"""
+        if not self._conversation_lock.acquire(blocking=False):
+            raise RuntimeError("当前 Agent 正在处理对话，请稍后再试。")
+        try:
+            yield
+        finally:
+            self._conversation_lock.release()
+
+    def _chat(self, prompt: str, callbacks: TurnCallbacks) -> TurnOutcome:
+        progress = self._start_turn(prompt)
         try:
             return self._run_turn_loop(progress, callbacks)
         except ModelBudgetExceeded as error:
@@ -158,12 +175,14 @@ class AgentRuntime:
             except Exception as save_error:
                 self._handle_failed_turn(save_error, progress)
                 raise
-            self._emit_text(message, callbacks)
-            return self._finish_turn_outcome(
+            # 历史已经保存。先提交终态，以免额度通知回调异常导致实例一直处于运行中。
+            outcome = self._finish_turn_outcome(
                 status=RunStatus.BUDGET_EXHAUSTED, final_text=message,
                 steps_completed=progress.steps_completed, checkpoint=progress.checkpoint,
                 history_preserved=True, error_message=error.scope,
             )
+            self._emit_text(message, callbacks)
+            return outcome
         except AgentCancelledError as error:
             self._handle_cancelled_turn(error, progress)
             raise
@@ -767,12 +786,11 @@ class AgentRuntime:
             return ()
 
     def _begin_turn(self) -> None:
-        """以原子方式开始新轮次，并拒绝同一实例上的并发调用。"""
-        with self._run_status_lock:
-            if self._run_status.active:
-                raise RuntimeError("当前 Agent 已经有一轮任务正在执行。")
-            self._tools.begin_turn()
-            self._run_status = RunStatus.RUNNING
+        """会话锁已阻止并发调用，扩展工具初始化时仍可读取运行状态。"""
+        if self.run_status.active:
+            raise RuntimeError("当前 Agent 已经有一轮任务正在执行。")
+        self._tools.begin_turn()
+        self._set_run_status(RunStatus.RUNNING)
         self._plan_runtime.begin_turn()
 
     def _commit_plan(
@@ -930,7 +948,7 @@ class AgentRuntime:
 
     @property
     def last_turn_outcome(self) -> TurnOutcome | None:
-        """返回最近一轮已经结束的结构化结果。"""
+        """返回本实例最近一轮结果，切换会话后须核对结果所属的 session_id。"""
         return self._last_turn_outcome
 
     @property
@@ -1016,56 +1034,66 @@ class AgentRuntime:
         return self._sessions.rename_project(project_id, name)
 
     def delete_project(self, project_id: str) -> Project:
-        return self._sessions.delete_project(project_id, self._current_plan)
+        # 删除项目也会保存当前会话并更新项目归属。
+        with self._exclusive_conversation():
+            return self._sessions.delete_project(project_id, self._current_plan)
 
     def start_new_session(self, project_id: str | None = None) -> Session:
-        session = self._sessions.start_new_session(self._current_plan, project_id)
-        self._plan_runtime.restore(session.plan)
-        return session
+        with self._exclusive_conversation():
+            session = self._sessions.start_new_session(self._current_plan, project_id)
+            self._plan_runtime.restore(session.plan)
+            return session
 
     def clear_conversation(self) -> None:
-        session = self._sessions.clear_conversation()
-        self._plan_runtime.restore(session.plan)
+        with self._exclusive_conversation():
+            session = self._sessions.clear_conversation()
+            self._plan_runtime.restore(session.plan)
+            self._discard_session_outcome(session.id)
 
     def load_session(self, session_id: str) -> Session:
-        session = self._sessions.load_session(session_id, self._current_plan)
-        self._plan_runtime.restore(session.plan)
-        return session
+        with self._exclusive_conversation():
+            session = self._sessions.load_session(session_id, self._current_plan)
+            self._plan_runtime.restore(session.plan)
+            return session
 
     def delete_session(
         self,
         session_id: str,
         replacement_project_id: str | None = None,
     ) -> str:
-        current_session_id = self._sessions.current.id
-        deleted_id = self._sessions.delete_session(
-            session_id,
-            replacement_project_id,
-        )
-        if deleted_id == current_session_id:
-            self._plan_runtime.restore(self._sessions.current.plan)
-        return deleted_id
+        with self._exclusive_conversation():
+            current_session_id = self.session_id
+            deleted_id = self._sessions.delete_session(session_id, replacement_project_id)
+            if deleted_id == current_session_id:
+                self._plan_runtime.restore(self._sessions.current.plan)
+            self._discard_session_outcome(deleted_id)
+            return deleted_id
+
+    def _discard_session_outcome(self, session_id: str) -> None:
+        """仅在所属会话成功清空或删除后释放轮次记录，不重置运行累计和批次额度。"""
+        if self._last_turn_outcome is None or self._last_turn_outcome.session_id != session_id:
+            return
+        self._last_turn_outcome = None
+        self._last_turn_history_preserved = False
+        self._turn_state = TurnRuntimeState()
+        self._model.begin_turn()
+        self._set_run_status(RunStatus.IDLE)
 
     def rename_session(self, session_id: str, title: str) -> Session:
-        return self._sessions.rename_session(
-            session_id,
-            title,
-            self._current_plan,
-        )
+        with self._exclusive_conversation():
+            return self._sessions.rename_session(session_id, title, self._current_plan)
 
     def move_session(
         self,
         session_id: str,
         project_id: str | None,
     ) -> Session:
-        return self._sessions.move_session(
-            session_id,
-            project_id,
-            self._current_plan,
-        )
+        with self._exclusive_conversation():
+            return self._sessions.move_session(session_id, project_id, self._current_plan)
 
     def save_session(self) -> None:
-        self._save_session()
+        with self._exclusive_conversation():
+            self._save_session()
 
     def _save_session(self) -> None:
         self._sessions.save_current(self._current_plan)

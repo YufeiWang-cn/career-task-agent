@@ -45,7 +45,8 @@ class InspectorDialog(QDialog):
             "background: #E5F2ED; color: #172E2C; padding: 12px; border-radius: 10px"
         )
         layout.addWidget(self.summary)
-        layout.addWidget(QLabel(f"上一轮工具调用（{len(report.steps)}）"))
+        if report.steps:
+            layout.addWidget(QLabel(f"当前会话上一轮工具记录（{len(report.steps)}）"))
         self.trace = QTreeWidget()
         self.trace.setRootIsDecorated(False)
         self.trace.setHeaderLabels(["顺序", "工具", "状态"])

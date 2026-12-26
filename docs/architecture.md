@@ -33,6 +33,7 @@ CLI / 经典 Tk ─────────────────────�
 | `desktop/quick_actions.py` | 按可用宽度分配快捷按钮和“更多”菜单，复用同一操作与禁用状态 |
 | `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
 | `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
+| `presentation/inspector.py` | 为 Qt 与经典 Tk 创建只读快照，核对轮次所属会话，区分单轮调用和运行累计 |
 | `desktop/career.py`、`ui/` | Qt 与经典 Tk 分别实现简历、事实和报告窗口 |
 | `career/resume_selection.py`、`career/presentation.py` | 两种桌面界面共用的简历路径检查、确认复制、审阅状态和版本化证据展示 |
 | `web/static/` | 界面布局、按帧合并流式文本、渲染计划和审批窗口 |
@@ -113,6 +114,10 @@ Qt 在单轮任务期间保留输入原文，结束时释放该引用。收到�
 
 中断摘要仅由固定提示和状态计数组成，随助手消息保存。Qt 显示最近一轮的状态时先核对会话 ID，再按顺序核对工具名、调用 ID 和结果正文。分页从该轮中间开始时只比较可见尾部。结构化状态和会话 ID 不加入发给模型的工具消息。
 
+开发者检查器只读取当前 Agent 实例的最近一轮。轮次所属会话与当前会话一致时才展示单轮额度和工具状态。切换会话保留这一份结果，下一轮开始时释放它。成功清空或删除所属会话也会释放结果和临时工具记录，存储失败则保持原状。累计指标和共享批次额度仍属于原实例或批次。
+
+同一实例对 `chat()` 和会写入或替换会话的公开操作使用非阻塞互斥锁，包括会移动会话的项目删除。锁覆盖读取回滚检查点、执行工具和中断后保存记录的全过程。回调重入时立即返回错误，避免回调等待本轮自身结束。运行状态的读取使用独立的锁，执行工具初始化时不持有该锁。
+
 各入口通过 `AgentEvent` 展示文本、工具调用、结果和计划。每个运行时事件附带 `run_id`、`turn_id` 和轮次内递增的 `sequence`。
 
 `Agent.chat` 原有 `on_text`、`on_tool_call`、`on_tool_result` 回调仍保留供既有调用者使用；入口只订阅统一流，避免重复渲染。运行终态仍通过 `TurnOutcome` 或携带该结果的异常返回。
@@ -143,6 +148,7 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 | 资料 | 本项目采用的做法 |
 | --- | --- |
 | [腾讯 tRPC-Agent-Go 事件模型](https://trpc-group.github.io/trpc-agent-go/zh/event/) | 区分消息分片、工具结果与整轮完成。入口共享事件语义，各自决定展示形式。 |
+| [腾讯 tRPC-Agent-Go 会话管理](https://trpc-group.github.io/trpc-agent-go/zh/session/) | 区分会话上下文和跨会话数据。在本地工作区和档案内，检查器按会话 ID 筛选最近一轮的工具记录。 |
 | [字节 CloudWeGo Eino ToolSearch](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/eino_adk_chatmodelagentmiddleware/middleware_toolsearch/) 与 [Anthropic 工具检索](https://www.anthropic.com/engineering/advanced-tool-use) | 仅让模型看到常用工具和一份检索目录，按需增加定义。本项目采用本地关键词排序。 |
 | [Google ADK 循环控制](https://adk.dev/agents/workflow-agents/loop-agents/) 与 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) | 将执行、结果反馈和停止条件拆开。失败反馈复用下一次请求，步数和模型额度继续约束整个过程。 |
 | [字节 CloudWeGo Eino 人工介入](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/agent_hitl/) 与 [OpenAI Agents SDK 审批流程](https://openai.github.io/openai-agents-python/human_in_the_loop/) | 服务端保存待审操作，批准与拒绝绑定单次调用，停止绑定当前轮次。这里只保留进程内状态。 |

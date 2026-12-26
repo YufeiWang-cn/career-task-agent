@@ -1,7 +1,9 @@
 """验证 Agent 公共接口、轮次状态和事务式会话操作。"""
 
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -22,6 +24,7 @@ from deepseek_agent.config import Settings
 from deepseek_agent.conversation import Message
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest
+from deepseek_agent.reliability import ModelBudget
 from deepseek_agent.tools import ToolRegistry, WriteTextFileTool
 from deepseek_agent.workspace import WorkspaceGuard
 
@@ -81,15 +84,16 @@ class FailingAfterToolModel:
 class AgentApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
-        self.store = JsonSessionStore(Path(self.temporary_directory.name))
-        self.project_store = JsonProjectStore(
-            Path(self.temporary_directory.name) / "projects.json"
-        )
+        root = Path(self.temporary_directory.name)
+        self.store = JsonSessionStore(root / "data" / "sessions")
+        self.project_store = JsonProjectStore(root / "data" / "projects.json")
         self.settings = Settings(
             api_key="test",
             base_url="https://example.invalid",
             model="callback-model",
             system_prompt="system",
+            storage_root=root,
+            workspace_root=root,
         )
 
     def tearDown(self) -> None:
@@ -445,7 +449,7 @@ class AgentApiTests(unittest.TestCase):
     def test_failed_clear_keeps_memory_and_disk_unchanged(self) -> None:
         model = CallbackModel([[TextDelta("回答")]])
         agent = Agent(self.settings, model=model, session_store=self.store)
-        agent.chat("应保留的问题")
+        outcome = agent.chat("应保留的问题")
         history_before = agent.history()
 
         with patch.object(self.store, "save", side_effect=OSError("disk full")):
@@ -454,6 +458,126 @@ class AgentApiTests(unittest.TestCase):
 
         self.assertEqual(agent.history(), history_before)
         self.assertEqual(self.store.latest().messages[1:], history_before)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(agent.run_status, RunStatus.COMPLETED)
+
+    def test_clear_discards_interrupted_turn_without_refunding_shared_calls(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("新问题的答案")]])
+        batch = ModelBudget(3)
+        agent = Agent(self.settings, model=model, session_store=self.store, model_budget=batch)
+
+        def stop(*_):
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(AgentCancelledError):
+            agent.chat("旧问题", on_tool_result=stop)
+        self.assertTrue(agent.last_turn_history_preserved)
+        original = agent.session_id
+        agent.clear_conversation()
+        self.assertEqual(agent.session_id, original)
+        self.assertEqual(agent.history(), [])
+        self.assertIsNone(agent.last_turn_outcome)
+        self.assertFalse(agent.last_turn_history_preserved)
+        self.assertEqual(agent.run_status, RunStatus.IDLE)
+        self.assertEqual(agent.runtime_metrics.model_requests, 1)
+        self.assertEqual(batch.snapshot()["used"], 1)
+        self.assertEqual(agent.chat("重新开始").final_text, "新问题的答案")
+        self.assertNotIn("旧问题", repr(model.calls[-1]))
+        self.assertEqual(batch.snapshot()["used"], 2)
+
+    def test_delete_discards_only_the_owned_turn_after_storage_success(self) -> None:
+        agent = Agent(self.settings, model=CallbackModel([[TextDelta("回答")]]), session_store=self.store)
+        first = agent.session_id
+        outcome = agent.chat("原始问题")
+        other = agent.start_new_session().id
+        agent.clear_conversation()
+        agent.delete_session(other)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        with patch.object(self.store, "delete", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                agent.delete_session(first)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        agent.delete_session(first)
+        self.assertIsNone(agent.last_turn_outcome)
+        self.assertEqual(agent.run_status, RunStatus.IDLE)
+
+    def test_active_turn_cannot_switch_or_discard_its_own_session(self) -> None:
+        agent = Agent(
+            self.settings, model=CallbackModel([[TextDelta("回答")]]),
+            session_store=self.store, project_store=self.project_store,
+        )
+        previous = agent.session_id
+        current = agent.start_new_session().id
+        project = agent.create_project("保留项目")
+
+        def attempt_changes(_text):
+            for operation, args in (
+                (agent.clear_conversation, ()), (agent.load_session, (previous,)),
+                (agent.start_new_session, ()), (agent.delete_session, (current,)),
+                (agent.save_session, ()), (agent.rename_session, (current, "重命名")),
+                (agent.move_session, (current, project.id)), (agent.delete_project, (project.id,)),
+                (agent.chat, ("不能插入新问题",)),
+            ):
+                with self.subTest(operation=operation.__name__), self.assertRaisesRegex(
+                    RuntimeError, "正在处理对话"
+                ):
+                    operation(*args)
+            self.assertEqual(agent.run_status, RunStatus.RUNNING)
+
+        outcome = agent.chat("保留本轮", on_text=attempt_changes)
+        self.assertEqual(outcome.session_id, current)
+        self.assertEqual(agent.session_id, current)
+        self.assertEqual(len(agent.list_sessions()), 2)
+        self.assertEqual(agent.load_session(previous).id, previous)
+
+    def test_tool_initialization_does_not_block_status_observers(self) -> None:
+        tools = RecordingRegistry()
+        agent = Agent(
+            self.settings, model=CallbackModel([[TextDelta("回答")]]),
+            session_store=self.store, tools=tools,
+        )
+        states = []
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            def observe():
+                states.append(pool.submit(lambda: agent.run_status).result(timeout=5))
+
+            with patch.object(tools, "begin_turn", observe):
+                agent.chat("开始")
+        self.assertEqual(states, [RunStatus.IDLE])
+        self.assertEqual(agent.run_status, RunStatus.COMPLETED)
+
+    def test_session_remains_exclusive_until_interrupted_records_are_saved(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        agent = Agent(self.settings, model=CallbackModel([[calc]]), session_store=self.store)
+        saving, release = threading.Event(), threading.Event()
+        save = self.store.save
+
+        def delayed_save(session):
+            saving.set()
+            if not release.wait(5):
+                raise TimeoutError("等待中断记录写入超时")
+            save(session)
+
+        def stop(*_):
+            raise KeyboardInterrupt()
+
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(self.store, "save", delayed_save):
+            worker = pool.submit(agent.chat, "中断前计算", on_tool_result=stop)
+            try:
+                self.assertTrue(saving.wait(5))
+                self.assertEqual(agent.run_status, RunStatus.CANCELLED)
+                with self.assertRaisesRegex(RuntimeError, "正在处理对话"):
+                    agent.start_new_session()
+            finally:
+                release.set()
+            with self.assertRaises(AgentCancelledError):
+                worker.result(timeout=5)
+
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+        self.assertEqual(agent.last_turn_outcome.tool_records[0].model_result, "42")
+        agent.start_new_session()
+        self.assertEqual(agent.history(), [])
 
     def test_failed_new_session_does_not_switch_current_session(self) -> None:
         model = CallbackModel([[TextDelta("回答")]])

@@ -33,6 +33,7 @@ class InspectorTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.agent = SimpleNamespace(
+            session_id="PRIVATE-current",
             tool_names=("calculator", "lookup", "no_schema"),
             tool_schemas=tuple(
                 {"function": {
@@ -65,6 +66,7 @@ class InspectorTests(unittest.TestCase):
     def test_trace_has_only_order_registered_names_and_status(self) -> None:
         self.agent.runtime_metrics.record_token_usage(456, 78, exact=True)
         self.agent.last_turn_outcome = SimpleNamespace(
+            session_id=self.agent.session_id,
             status=RunStatus.BUDGET_EXHAUSTED,
             steps_completed=2,
             final_text="PRIVATE",

@@ -21,6 +21,14 @@ _TOOL_STATES = {
     "result_unknown": "结果待核对",
     "skipped": "已跳过",
 }
+_TURN_STATES = {
+    "completed": "已完成",
+    "waiting_user": "等待回复",
+    "cancelled": "已停止",
+    "failed": "未完成",
+    "step_limit_reached": "已达步数上限",
+    "budget_exhausted": "已达调用上限",
+}
 
 
 @dataclass(frozen=True)
@@ -70,9 +78,13 @@ def snapshot(agent: Agent) -> _Snapshot:
 
     outcome = agent.last_turn_outcome
     steps = []
-    summary = ["尚无已结束的对话轮次。"]
-    if outcome is not None:
-        summary = [f"上一轮  {outcome.status.value}    ·    {outcome.steps_completed} 步"]
+    summary = ["当前会话尚无可显示的轮次记录。"]
+    # 最近一轮属于 Agent 实例。先核对会话，再读取工具记录及与该轮对应的额度。
+    owner = getattr(outcome, "session_id", None)
+    if outcome is not None and owner and owner == agent.session_id:
+        code = outcome.status.value
+        state = _TURN_STATES.get(code, "未知状态")
+        summary = [f"当前会话上一轮    {state}（{code}）    ·    {outcome.steps_completed} 步"]
         budget = agent.model_budget_snapshot.get("turn")
         if isinstance(budget, dict):
             summary[0] += f"    ·    模型调用 {budget['used']} / {budget['limit']} 次"
@@ -84,11 +96,11 @@ def snapshot(agent: Agent) -> _Snapshot:
     metrics = getattr(agent, "runtime_metrics", None)
     if metrics is not None:
         summary.append(
-            f"运行累计    请求 {metrics.model_requests}    调用尝试 {metrics.api_attempts}"
+            f"本次运行累计（跨会话）    请求 {metrics.model_requests}    调用尝试 {metrics.api_attempts}"
             f"    重试 {metrics.retries}    请求失败 {metrics.failed_requests}"
         )
         source = _TOKEN_SOURCES.get(metrics.token_source, "暂无用量数据")
-        usage = f"Token    {source}"
+        usage = f"累计 Token（跨会话）    {source}"
         if metrics.token_source != "unavailable":
             usage += f"    输入 {metrics.input_tokens}    输出 {metrics.output_tokens}"
         if metrics.usage_unknown_attempts:

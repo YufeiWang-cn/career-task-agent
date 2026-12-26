@@ -21,17 +21,18 @@ class DeveloperInspector(tk.Toplevel):
         self.minsize(660, 480)
         self.configure(background=APP_BACKGROUND, padx=16, pady=14)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(2, weight=1)
         self.rowconfigure(4, weight=2)
         ttk.Label(self, text=snapshot.summary, style="Section.TLabel", justify="left").grid(
             row=0, column=0, sticky="w",
         )
-        heading = "上一轮工具调用" if snapshot.steps else "上一轮没有工具调用记录"
-        ttk.Label(self, text=heading, style="Body.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(14, 5),
-        )
+        if snapshot.steps:
+            self.rowconfigure(2, weight=1)
+            ttk.Label(
+                self, text=f"当前会话上一轮工具记录（{len(snapshot.steps)}）", style="Body.TLabel",
+            ).grid(row=1, column=0, sticky="w", pady=(14, 5))
         trace = ttk.Frame(self)
-        trace.grid(row=2, column=0, sticky="nsew")
+        if snapshot.steps:
+            trace.grid(row=2, column=0, sticky="nsew")
         table = ttk.Treeview(
             trace, columns=("index", "tool", "state"), show="headings", height=4,
         )
