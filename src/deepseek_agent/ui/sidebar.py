@@ -94,7 +94,7 @@ class ProjectSessionSidebar(ttk.Frame):
         brand.pack(fill="x")
         ttk.Label(
             brand,
-            text="学生求职助手" if getattr(self._agent, "career_enabled", False) else "DeepSeek Agent",
+            text="职行助手 · 求职" if getattr(self._agent, "career_enabled", False) else "职行助手 · 通用",
             style="SidebarTitle.TLabel",
         ).pack(anchor="w")
         ttk.Label(

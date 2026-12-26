@@ -1,4 +1,4 @@
-# Agent Studio 架构
+# 职行助手 · CareerTask Agent 架构
 
 三个入口共用一个运行时。入口负责接收用户操作、展示进度和征求许可。运行时负责模型、工具和会话的顺序。业务规则通过接口接入，求职模式将事实及其依赖保存在本机 SQLite v3。见[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
 

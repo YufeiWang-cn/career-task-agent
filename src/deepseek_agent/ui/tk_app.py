@@ -136,8 +136,8 @@ class AgentApp:
         )
 
     def _configure_window(self) -> None:
-        self._root.title("学生求职助手 · Agent／后端" if getattr(self._agent, "career_enabled", False)
-                         else "DeepSeek Agent")
+        mode = "求职" if getattr(self._agent, "career_enabled", False) else "通用"
+        self._root.title(f"职行助手 · CareerTask Agent  |  {mode}模式")
         self._root.geometry("1180x780")
         self._root.minsize(820, 600)
         self._root.configure(background=APP_BACKGROUND)

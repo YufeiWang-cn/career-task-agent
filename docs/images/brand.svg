@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="300" viewBox="0 0 1240 300"
+     role="img" aria-labelledby="title description">
+  <title id="title">职行助手 · CareerTask Agent</title>
+  <desc id="description">求职建议有据可查，日常任务分步完成。简历和工具通过两条路径汇入一份执行计划。</desc>
+  <defs>
+    <linearGradient id="pine" x1="0" x2="1" y1="0" y2=".35">
+      <stop stop-color="#092d29"/>
+      <stop offset=".66" stop-color="#0f443c"/>
+      <stop offset="1" stop-color="#102f2d"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#49d6aa" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#49d6aa" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#c5ffe1"/>
+      <stop offset="1" stop-color="#77dfb9"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#f8fff8"/>
+      <stop offset="1" stop-color="#cbefdf"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#adfce0" stroke-opacity=".08"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1240" height="300" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1240" height="300" fill="url(#pine)"/>
+    <ellipse cx="1040" cy="148" rx="420" ry="265" fill="url(#glow)"/>
+    <rect x="672" width="568" height="300" fill="url(#grid)"/>
+    <g fill="none" stroke="#a3eccc" stroke-width="1.4">
+      <ellipse cx="1020" cy="154" rx="286" ry="124" transform="rotate(-18 1020 154)" opacity=".15"/>
+      <ellipse cx="1020" cy="154" rx="324" ry="142" transform="rotate(-18 1020 154)" opacity=".08"/>
+      <path d="M-58 192Q67 326 377 301M-65 215Q57 343 361 322" opacity=".1"/>
+    </g>
+    <!-- 与工作台相同的六角星标识 -->
+    <path transform="translate(59 84) scale(1.75)" fill="url(#mint)" fill-rule="evenodd"
+          d="M22 1q2-1 4 0l17 10q2 1 2 3v20q0 2-2 3L26 47q-2 1-4 0L5 37q-2-1-2-3V14q0-2 2-3z M24 8l-4.5 11.5L8 24l11.5 4.5L24 40l4.5-11.5L40 24l-11.5-4.5Z"/>
+    <g font-family="'Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC',sans-serif">
+      <text x="164" y="146" font-size="61" font-weight="700" fill="#f3fff8">职行助手</text>
+      <text x="434" y="144" font-size="32" font-weight="500" letter-spacing="-.6"
+            font-family="'Segoe UI',Arial,sans-serif" fill="#a6e9ce">CareerTask Agent</text>
+      <text x="168" y="202" font-size="24" letter-spacing="1.2" fill="#cae7dd">求职建议有据可查，日常任务分步完成</text>
+    </g>
+    <!-- 两条独立输入路径 -->
+    <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M867 90h23c43 0 24 60 68 60" stroke="#92eccb"/>
+      <path d="M867 210h23c43 0 24-60 68-60" stroke="#f6c68b"/>
+      <path d="M958 150h49m-9-9 9 9-9 9" stroke="#d7f6e8"/>
+      <circle cx="958" cy="150" r="6" fill="#124b40" stroke="#d7f6e8"/>
+    </g>
+    <!-- 简历与已确认的事实 -->
+    <g transform="translate(788 50)">
+      <rect width="80" height="80" rx="21" fill="#164c40" stroke="#6cc9a9" stroke-width="1.6"/>
+      <path d="M25 14h21l13 13v34a5 5 0 0 1-5 5H25a5 5 0 0 1-5-5V19a5 5 0 0 1 5-5Z" fill="url(#paper)"/>
+      <path d="M46 14v10q0 4 4 4h9" fill="#8bcbb0"/>
+      <circle cx="33" cy="29" r="5" fill="#348474"/>
+      <path d="M28 42h21m-21 8h13m-13 8h9" stroke="#3b8f79" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="57" cy="58" r="13" fill="#278666" stroke="#bafbd3" stroke-width="2"/>
+      <path d="m51 58 4 4 8-9" fill="none" stroke="white" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+    <!-- 终端与工具 -->
+    <g transform="translate(788 170)" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="80" height="80" rx="21" fill="#183c37" stroke="#dab483" stroke-width="1.6"/>
+      <rect x="13" y="18" width="54" height="44" rx="7" fill="#102c2b" stroke="#f5d6a5" stroke-width="2"/>
+      <path d="M14 30h52" stroke="#9e8e70" stroke-width="1.5"/>
+      <g fill="#f5d6a5"><circle cx="21" cy="24" r="1.6"/><circle cx="27" cy="24" r="1.6"/><circle cx="33" cy="24" r="1.6"/></g>
+      <path d="m25 39 8 7-8 7m16 0h12" fill="none" stroke="#ffdaa3" stroke-width="3"/>
+    </g>
+    <!-- 可核对的计划 -->
+    <g transform="translate(1018 69)">
+      <rect x="9" y="11" width="149" height="162" rx="18" fill="#0b2725" opacity=".32"/>
+      <rect width="148" height="162" rx="18" fill="url(#paper)"/>
+      <path d="M22 24h48" stroke="#165847" stroke-width="7" stroke-linecap="round"/>
+      <path d="M20 42h108" stroke="#b4d7c8" stroke-width="1.5"/>
+      <g fill="#208064">
+        <circle cx="31" cy="66" r="11"/>
+        <circle cx="31" cy="99" r="11"/>
+      </g>
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m26 66 3 4 7-8m-10 37 3 4 7-8" stroke="white" stroke-width="2.6"/>
+        <path d="M56 66h65m-65 33h49" stroke="#488c79" stroke-width="6"/>
+        <path d="M56 132h59" stroke="#91b4a7" stroke-width="6"/>
+        <circle cx="31" cy="132" r="9" stroke="#bd7931" stroke-width="2.5" fill="#ffdfaa"/>
+      </g>
+    </g>
+    <path d="m1172 43 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z" fill="#ffdaa3"/>
+    <circle cx="1195" cy="41" r="3" fill="#94e9c2"/>
+  </g>
+</svg>

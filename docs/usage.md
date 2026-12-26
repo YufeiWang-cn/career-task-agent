@@ -48,8 +48,8 @@ conda env update -n agent -f environment.yml
 熟悉 Git 的用户可以执行：
 
 ```bat
-git clone https://github.com/YufeiWang-cn/agent.git
-cd agent
+git clone https://github.com/YufeiWang-cn/career-task-agent.git
+cd career-task-agent
 conda env create -f environment.yml
 conda activate agent
 ```
