@@ -320,6 +320,62 @@ class AgentApiTests(unittest.TestCase):
         self.assertFalse(agent.last_turn_outcome.history_preserved)
         self.assertEqual(agent.last_turn_outcome.tool_calls_completed, 0)
 
+    def test_stop_in_last_text_or_empty_reply_callback_rolls_back(self) -> None:
+        for reply in ([TextDelta("只有一段")], []):
+            with self.subTest(reply=reply):
+                stop = threading.Event()
+                model = CallbackModel([reply, [TextDelta("下一轮")]])
+                agent = Agent(self.settings, model=model, session_store=self.store)
+                previous = agent.history()
+                with self.assertRaises(AgentCancelledError) as caught:
+                    agent.chat("停止", on_text=lambda _: stop.set(), should_cancel=stop.is_set)
+                self.assertEqual(caught.exception.outcome.status, RunStatus.CANCELLED)
+                self.assertFalse(caught.exception.outcome.history_preserved)
+                self.assertEqual(agent.history(), previous)
+                self.assertEqual(agent.model_budget_snapshot["turn"]["used"], 1)
+                self.assertEqual(agent.chat("重新开始").final_text, "下一轮")
+                self.assertEqual(len(model.calls), 2)
+
+    def test_stop_during_final_answer_keeps_only_completed_tool_and_summary(self) -> None:
+        stop = threading.Event()
+        model = CallbackModel([
+            [ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')],
+            [TextDelta("不应保存的结论")],
+        ])
+        agent = Agent(
+            replace(self.settings, max_agent_steps=1, max_finalization_steps=1),
+            model=model,
+            session_store=self.store,
+        )
+        with self.assertRaises(AgentCancelledError) as caught:
+            agent.chat("计算", on_text=lambda _: stop.set(), should_cancel=stop.is_set)
+        outcome = caught.exception.outcome
+        self.assertEqual(outcome.status, RunStatus.CANCELLED)
+        self.assertEqual(outcome.steps_completed, 1)
+        self.assertTrue(outcome.history_preserved)
+        self.assertEqual(outcome.tool_calls_completed, 1)
+        self.assertEqual(outcome.tool_records[0].model_result, "42")
+        self.assertEqual(len(model.calls), 2)
+        history = self.store.load(agent.session_id).messages[1:]
+        self.assertEqual([m["role"] for m in history], ["user", "assistant", "tool", "assistant"])
+        self.assertEqual(history[-1]["content"], outcome.final_text)
+        self.assertNotIn("不应保存的结论", str(history))
+
+    def test_stop_on_last_tool_result_wins_over_step_limit(self) -> None:
+        stop = threading.Event()
+        model = CallbackModel([[ToolCallRequest("calc", "calculator", '{"expression":"5+2"}')]])
+        agent = Agent(
+            replace(self.settings, max_agent_steps=1, max_finalization_steps=0),
+            model=model,
+            session_store=self.store,
+        )
+        with self.assertRaises(AgentCancelledError) as caught:
+            agent.chat("计算", on_tool_result=lambda *_: stop.set(), should_cancel=stop.is_set)
+        self.assertTrue(caught.exception.tool_records_preserved)
+        self.assertEqual(caught.exception.outcome.status, RunStatus.CANCELLED)
+        self.assertEqual(caught.exception.outcome.tool_calls_completed, 1)
+        self.assertNotIn("最大执行步数", str(agent.history()))
+
     def test_cancelled_before_first_model_call_reports_zero_steps(self) -> None:
         model = CallbackModel([])
         agent = Agent(self.settings, model=model, session_store=self.store)

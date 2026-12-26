@@ -32,6 +32,11 @@ from .errors import (
 CANCEL_POLL_INTERVAL_SECONDS = 0.1
 
 
+def _check_stream_cancelled(should_cancel: Callable[[], bool] | None) -> None:
+    if should_cancel is not None and should_cancel():
+        raise ModelCancelledError("接收模型响应时收到停止请求。")
+
+
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
     """定义最大重试次数和指数退避的基础等待时间。"""
@@ -160,14 +165,20 @@ class RetryingChatModel:
                 for event in self._model.stream(messages, tools):
                     if isinstance(event, UsageUpdate):
                         exact_usage = event
-                        continue
-                    emitted_event = True
-                    estimated_output_parts.append(self._event_token_text(event))
-                    yield event
+                    else:
+                        estimated_output_parts.append(self._event_token_text(event))
+                        _check_stream_cancelled(should_cancel)
+                        emitted_event = True
+                        yield event
+                    # 已收到的用量仍计入本次尝试。回调触发停止时不再等待下一个分片。
+                    _check_stream_cancelled(should_cancel)
+                # 最后一次读取可能只返回流结束，期间也可能收到停止请求。
+                _check_stream_cancelled(should_cancel)
                 completed_attempt = True
-            except ModelBudgetExceeded:
+            except (ModelBudgetExceeded, ModelCancelledError):
                 raise
             except Exception as error:
+                _check_stream_cancelled(should_cancel)
                 category, retryable, message = classify_model_error(error)
                 retries_exhausted = attempt_index >= self._policy.max_retries
 

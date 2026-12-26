@@ -147,6 +147,18 @@ class WorkspaceCase(unittest.TestCase):
         self.assertEqual(self.agent.last_turn_outcome.status, status)
         self.assertTrue(self.bridge.events.empty())
 
+    def stop_after_last_text(self, prompt):
+        # 让最后一次读取只返回流结束，停止后不会再有一个文本分片触发检查。
+        self.model.responses.append((TextDelta("最后一段"), self.model.release))
+        self.send(prompt)
+        self.wait_for(lambda: "最后一段" in self.win.log.toPlainText())
+        self.win.prompt.setPlainText("下一条草稿")
+        self.win.submit.click()
+        self.model.release.set()
+        self.finish(RunStatus.CANCELLED)
+        self.assertNotIn("最后一段", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), "下一条草稿")
+
     def inspect_turn(self):
         with patch.object(self.win, "show_dialog") as show:
             self.win.inspect()
@@ -326,6 +338,15 @@ class CareerQuickActionTests(WorkspaceCase):
 class StandardCareerTests(WorkspaceCase):
     mode = "career"
 
+    def test_stop_after_last_text_preserves_both_career_drafts(self):
+        original = "  面试准备\n请按岗位提问  "
+        self.stop_after_last_text(original)
+        self.assertEqual(self.agent.history(), [])
+        self.assertTrue(self.win.other_drafts.isVisible())
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertEqual(len(self.model.requests), 1)
+
     def test_inspector_is_not_added_to_shortcuts_or_menu_without_developer_mode(self):
         self.assertNotIn("运行检查", [b.text() for b in self.win.quick.buttons])
         self.assertNotIn("运行检查", [a.text() for a in self.win.quick.menu.actions()])
@@ -424,6 +445,15 @@ class WorkspaceTests(WorkspaceCase):
         self.finish()
         self.assertFalse(self.bridge.cancel.is_set())
         self.assertIn("下一轮正常", self.win.log.toPlainText())
+
+    def test_stop_after_last_text_keeps_tool_result_without_a_replay_draft(self):
+        self.model.responses.append((ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'),))
+        self.stop_after_last_text("用工具计算")
+        self.assertTrue(self.agent.last_turn_outcome.history_preserved)
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertIn("核对工具", self.win.status.text())
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.assertEqual(len(self.model.requests), 2)
 
     def fail_stream(self, prompt, next_draft=""):
         self.model.responses.append((

@@ -12,7 +12,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.agent import Agent
+from deepseek_agent import Agent, AgentCancelledError
 from deepseek_agent.cli import CliApplication
 from deepseek_agent.config import Settings
 from deepseek_agent.memory import JsonSessionStore
@@ -409,6 +409,21 @@ class PlanningAgentTests(unittest.TestCase):
         self.assertEqual(outcome.status, RunStatus.WAITING_USER)
         self.assertTrue(agent.current_plan.waiting_for_user)
         self.assertEqual(len(model.message_batches), 2)
+
+    def test_stop_on_single_step_fallback_keeps_the_waiting_plan(self) -> None:
+        model = QueueModel([
+            [self._update_request("plan", _plan_items("waiting_user"), scope="single_step")],
+            [ToolCallRequest("extra", "calculator", '{"expression":"1+1"}')],
+        ])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        parts: list[str] = []
+        with self.assertRaises(AgentCancelledError) as caught:
+            agent.chat("等待确认", on_text=parts.append, should_cancel=lambda: bool(parts))
+        self.assertEqual(parts, ["当前步骤正在等待用户输入。"])
+        self.assertEqual(caught.exception.outcome.status, RunStatus.CANCELLED)
+        self.assertEqual([r.call_id for r in caught.exception.outcome.tool_records], ["plan"])
+        self.assertTrue(agent.current_plan.waiting_for_user)
+        self.assertNotIn(parts[0], str(agent.history()))
 
     def test_single_step_discards_tools_requested_after_target_ends(self) -> None:
         model = QueueModel(

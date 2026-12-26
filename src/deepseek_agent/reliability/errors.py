@@ -6,7 +6,7 @@ class RetryableModelError(RuntimeError):
 
 
 class ModelCancelledError(RuntimeError):
-    """在退避等待期间检测到取消信号时抛出，由上层转换为用户可见的取消。"""
+    """模型调用、流式读取或退避等待期间收到停止请求，由运行时处理本轮中断。"""
 
 
 def retry_after_seconds(error: Exception) -> float | None:

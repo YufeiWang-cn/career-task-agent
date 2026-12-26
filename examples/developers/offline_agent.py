@@ -36,6 +36,7 @@ def run_demo(
     *,
     on_event: Callable[[AgentEvent], None] | None = None,
     on_text: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> TurnOutcome:
     with TemporaryDirectory() as directory:
         root = Path(directory)
@@ -54,6 +55,7 @@ def run_demo(
             "3 个小组，每组需要 14 份材料，一共要准备多少份？",
             on_event=on_event,
             on_text=on_text,
+            should_cancel=should_cancel,
         )
 
 

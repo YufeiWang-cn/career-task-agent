@@ -4,6 +4,7 @@ import io
 import os
 import runpy
 import sys
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -13,7 +14,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent import Agent, AgentEventType
+from deepseek_agent import Agent, AgentCancelledError, AgentEventType, RunStatus
 from deepseek_agent.tools import CalculatorTool
 
 
@@ -45,6 +46,21 @@ class DeveloperExampleTests(unittest.TestCase):
         self.assertNotEqual(settings.workspace_root, settings.storage_root)
         self.assertFalse(settings.workspace_root.exists())
         self.assertFalse(settings.storage_root.exists())
+
+    def test_demo_can_stop_on_last_text_and_still_inspect_the_calculation(self):
+        demo = runpy.run_path(str(SCRIPT))["run_demo"]
+        stop = threading.Event()
+
+        def receive(chunk):
+            if chunk.endswith("。"):
+                stop.set()
+
+        with self.assertRaises(AgentCancelledError) as caught:
+            demo(on_text=receive, should_cancel=stop.is_set)
+        outcome = caught.exception.outcome
+        self.assertEqual(outcome.status, RunStatus.CANCELLED)
+        self.assertEqual(outcome.tool_calls_completed, 1)
+        self.assertEqual(outcome.tool_records[0].model_result, "42")
 
     def test_stream_and_final_answer_follow_actual_tool_result(self):
         demo = runpy.run_path(str(SCRIPT))["run_demo"]

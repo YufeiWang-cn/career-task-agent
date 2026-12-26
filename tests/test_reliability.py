@@ -1,6 +1,7 @@
 """验证模型错误分类、退避重试、指标和安全日志。"""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -165,6 +166,57 @@ class RetryingChatModelTests(unittest.TestCase):
         self.assertEqual(metrics.output_tokens, 25)
         self.assertEqual(metrics.total_tokens, 125)
         self.assertEqual(metrics.token_source, "api")
+
+    def test_stop_after_text_does_not_read_another_chunk_for_usage(self) -> None:
+        stop = threading.Event()
+        reads = []
+
+        def response():
+            yield TextDelta("收到")
+            reads.append("多读了一次")
+            yield UsageUpdate(100, 25, 125)
+
+        model, base_model, metrics, clock = self.build_model([response()])
+        stream = iter(model.stream([], [], should_cancel=stop.is_set))
+        self.assertEqual(next(stream), TextDelta("收到"))
+        stop.set()
+        with self.assertRaises(ModelCancelledError):
+            next(stream)
+        self.assertEqual(reads, [])
+        self.assertEqual(metrics.usage_unknown_attempts, 1)
+        self.assertGreater(metrics.output_tokens, 0)
+        self.assertEqual(metrics.successful_requests + metrics.failed_requests, 0)
+        self.assertEqual(model.budget_snapshot()["turn"]["used"], 1)
+        self.assertEqual(base_model.calls, 1)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_stop_during_last_read_preserves_received_usage_and_never_retries(self) -> None:
+        for tail in (None, UsageUpdate(40, 2, 42), TextDelta("未转发"), RetryableModelError("断开")):
+            with self.subTest(tail=tail):
+                stop = threading.Event()
+
+                def response():
+                    yield TextDelta("之前的文字")
+                    stop.set()
+                    if tail is not None:
+                        yield tail
+
+                model, base_model, metrics, clock = self.build_model([response()])
+                stream = iter(model.stream([], [], should_cancel=stop.is_set))
+                self.assertEqual(next(stream), TextDelta("之前的文字"))
+                with self.assertRaises(ModelCancelledError):
+                    next(stream)
+                self.assertEqual(base_model.calls, 1)
+                self.assertEqual(clock.sleeps, [])
+                self.assertEqual(metrics.successful_requests + metrics.failed_requests, 0)
+                self.assertEqual(metrics.api_attempts, 1)
+                self.assertEqual(metrics.retries, 0)
+                if isinstance(tail, UsageUpdate):
+                    self.assertEqual(metrics.total_tokens, 42)
+                    self.assertEqual(metrics.token_source, "api")
+                    self.assertEqual(metrics.usage_unknown_attempts, 0)
+                else:
+                    self.assertEqual(metrics.usage_unknown_attempts, 1)
 
     def test_missing_api_usage_falls_back_to_local_estimate(self) -> None:
         model, _base_model, metrics, _clock = self.build_model(

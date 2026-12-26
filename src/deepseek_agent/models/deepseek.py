@@ -1,11 +1,13 @@
 """通过 OpenAI 兼容接口将 DeepSeek 流式响应转换为内部事件。"""
 
 from collections.abc import Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from openai import OpenAI as Client
+    from openai.types.chat import ChatCompletionChunk
 
 from ..config import Settings
 from ..conversation import Message
@@ -135,6 +137,18 @@ class DeepSeekModel:
                 max_retries=0,
             )
         response = self._client.chat.completions.create(**request)
+        try:
+            yield from self._decode_stream(response)
+        finally:
+            # 提前停止时 SDK 可能仍持有迭代器。只释放本次响应，保留可复用的客户端。
+            close = getattr(response, "close", None)
+            if callable(close):
+                # 清理失败不能覆盖原始错误，也不能让已返回的内容触发重试。
+                with suppress(Exception):
+                    close()
+
+    @staticmethod
+    def _decode_stream(response: Iterable["ChatCompletionChunk"]) -> Iterable[StreamEvent]:
         # SDK 会把同一个工具调用拆成多个增量，因此需要按索引重新拼接。
         pending_tool_calls: dict[int, _PendingToolCall] = {}
         finish_reasons: set[str] = set()

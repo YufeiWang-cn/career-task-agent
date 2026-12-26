@@ -110,6 +110,10 @@ Qt 主窗口将当前草稿留在输入框，其余草稿按会话 ID 暂存在�
 
 Qt 在单轮任务期间保留输入原文，结束时释放该引用。收到失败或停止事件后，结合运行时的 `history_preserved` 和工具记录判断是否已撤回问题。若已撤回，空输入框恢复原文，新的非空草稿保持不动，原问题单独进入队列。已保留工具记录的轮次不恢复为待发送内容。恢复不会触发请求。若退出确认期间新增草稿，窗口会再次确认丢弃范围。
 
+`RetryingChatModel` 在转发分片前、回调返回后、收到用量信息和流结束时检查停止信号。已开始的同步读取需要等到返回或超时。停止后不再请求下一段内容或重试，已消耗的额度仍计入预算。已收到模型用量时按其记录，否则按收到的内容估算并标记用量不完整。`DeepSeekModel` 在结束迭代时显式关闭本次流式响应，客户端可用于下一轮。
+
+`AgentRuntime` 在普通回答和单步收尾的文本回调结束后、追加助手消息前再次检查停止信号。最后一次工具回调要求停止时，本轮显示已停止，不再提示步数上限。界面根据运行时返回的终态处理草稿和工具记录，避免把已经保存的回复改判成已停止。
+
 同一批工具按请求顺序串行处理。中断时如果本轮已有工具结果，运行时只检查最后一批请求和紧随其后的结果，依次为未处理的请求添加 `skipped` 记录及对应的 `tool` 消息。调用 ID 可跨批复用。补齐过程不会发起审批、调用工具或产生新的执行事件。若以后改为并发调度，须改用批次内的请求和结果配对，不能再按已返回的数量截取剩余请求。
 
 中断摘要仅由固定提示和状态计数组成，随助手消息保存。Qt 显示最近一轮的状态时先核对会话 ID，再按顺序核对工具名、调用 ID 和结果正文。分页从该轮中间开始时只比较可见尾部。结构化状态和会话 ID 不加入发给模型的工具消息。
@@ -153,6 +157,7 @@ Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分
 | [Google ADK 循环控制](https://adk.dev/agents/workflow-agents/loop-agents/) 与 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) | 将执行、结果反馈和停止条件拆开。失败反馈复用下一次请求，步数和模型额度继续约束整个过程。 |
 | [字节 CloudWeGo Eino 人工介入](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/agent_hitl/) 与 [OpenAI Agents SDK 审批流程](https://openai.github.io/openai-agents-python/human_in_the_loop/) | 服务端保存待审操作，批准与拒绝绑定单次调用，停止绑定当前轮次。这里只保留进程内状态。 |
 | [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) | 区分流式中间片段、工具结束和用量统计。截断的工具批次不会执行。 |
+| [OpenAI Agents SDK 流式结果](https://openai.github.io/openai-agents-python/results/#streaming-lifecycle-and-diagnostics) | 将最后一段可见文字与整轮完成分开处理。停止后等运行时完成清理，再根据终态更新界面。 |
 
 ## 如何添加能力
 

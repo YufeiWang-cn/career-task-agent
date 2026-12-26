@@ -71,6 +71,33 @@ for record in result.tool_records:
 - `result.succeeded` 表示本轮已完成。需要判断某次工具是否成功时，读取对应的 `record.status.succeeded`。遇到 `result_unknown` 时先核对外部结果，避免重复执行写操作。
 - `should_cancel` 接收无参数函数，例如 `threading.Event().is_set`。取消会抛出 `AgentCancelledError`，已执行的操作可能保留。模型或存储异常也可能直接抛给调用方。
 
+### 离线体验停止
+
+下面用示例模型最后一段文字的句号模拟点击停止。计算器已返回 `42`，本轮会标记为 `cancelled`，仍可核对工具结果。实际应用可以把 `stop.set` 绑定到停止按钮，每轮创建一个新的事件。
+
+```python
+from threading import Event
+
+from examples.developers.offline_agent import run_demo
+from deepseek_agent import AgentCancelledError
+
+stop = Event()
+
+def receive(chunk):
+    if chunk.endswith("。"):
+        stop.set()
+
+try:
+    run_demo(on_text=receive, should_cancel=stop.is_set)
+except AgentCancelledError as error:
+    if error.outcome:
+        print(error.outcome.status.value)
+        for record in error.outcome.tool_records:
+            print(record.tool_name, record.model_result)
+```
+
+流式文本是临时输出。请等 `chat()` 返回或抛出异常后，再确定本轮状态。已经阻塞的网络读取可能要等到返回或超时。若中途停止时还没收到模型用量，运行检查会标记用量不完整。已消耗的调用额度仍然计入预算。
+
 ### 读取中断结果
 
 取消时可读取 `AgentCancelledError.outcome`，其他异常后可检查 `agent.last_turn_outcome`。两者都可能为空。展示前请核对 `outcome.session_id` 与当前会话。已有工具记录时，`outcome.final_text` 包含中断摘要，`history_preserved` 表示消息仍在当前会话中，持久化失败仍会抛出异常。

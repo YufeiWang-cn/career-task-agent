@@ -352,14 +352,13 @@ class AgentRuntime:
                 for schema in tool_schemas
                 if schema.get("function", {}).get("name") == "update_plan"
             ]
-        # 把停止信号传给重试层，退避等待期间也能立即取消而不是卡满退避时间。
+        # 重试层在读取、转发分片及退避等待期间检查停止信号。
         try:
             for event in self._model.stream(
                 model_messages,
                 tool_schemas,
                 should_cancel=callbacks.should_cancel,
             ):
-                self._raise_if_cancelled(callbacks.should_cancel)
                 if isinstance(event, TextDelta):
                     self._emit_text(event.content, callbacks)
                     answer_parts.append(event.content)
@@ -368,10 +367,25 @@ class AgentRuntime:
                 elif isinstance(event, ToolCallRequest):
                     tool_requests.append(event)
         except ModelCancelledError as error:
-            # 退避等待中的取消走与其它取消相同的保留/回滚逻辑。
             raise AgentCancelledError("本轮对话已停止。") from error
         progress.reasoning_content = "".join(reasoning_parts)
         return answer_parts, tool_requests
+
+    def _record_answer(
+        self,
+        answer_parts: list[str],
+        progress: TurnProgress,
+        callbacks: TurnCallbacks,
+        fallback: str,
+    ) -> str:
+        """普通回答和单步收尾都在文本回调结束后、写入历史前检查停止。"""
+        answer = "".join(answer_parts)
+        if not answer:
+            answer = fallback
+            self._emit_text(answer, callbacks)
+        self._raise_if_cancelled(callbacks.should_cancel)
+        self._conversation.add_assistant(answer, reasoning_content=progress.reasoning_content)
+        return answer
 
     def _handle_text_response(
         self,
@@ -380,11 +394,7 @@ class AgentRuntime:
         callbacks: TurnCallbacks,
     ) -> TurnOutcome | None:
         """处理没有工具请求的模型响应，并判断计划是否需要继续。"""
-        answer = "".join(answer_parts)
-        if not answer:
-            answer = "（模型未返回内容）"
-            self._emit_text(answer, callbacks)
-        self._conversation.add_assistant(answer, reasoning_content=progress.reasoning_content)
+        answer = self._record_answer(answer_parts, progress, callbacks, "（模型未返回内容）")
 
         if self._has_active_execution_plan():
             current_plan = self._current_plan
@@ -416,12 +426,10 @@ class AgentRuntime:
         current_plan = self._current_plan
         assert current_plan is not None
         waiting_for_user = current_plan.waiting_for_user
-        answer = "".join(answer_parts) or (
+        fallback = (
             "当前步骤正在等待用户输入。" if waiting_for_user else "当前目标步骤已经结束。"
         )
-        if not answer_parts:
-            self._emit_text(answer, callbacks)
-        self._conversation.add_assistant(answer, reasoning_content=progress.reasoning_content)
+        answer = self._record_answer(answer_parts, progress, callbacks, fallback)
         status = RunStatus.WAITING_USER if waiting_for_user else RunStatus.COMPLETED
         return self._complete_turn(status, answer, progress)
 
@@ -431,6 +439,7 @@ class AgentRuntime:
         callbacks: TurnCallbacks,
     ) -> TurnOutcome:
         """记录最大执行步数，并以未完成状态结束当前轮次。"""
+        self._raise_if_cancelled(callbacks.should_cancel)
         message = (
             f"Agent 已达到最大执行步数：常规步骤 {self._max_agent_steps} 和收尾步骤 "
             f"{self._max_finalization_steps} 的上限，任务已停止。"

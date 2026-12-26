@@ -306,6 +306,20 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.model.calls, 0)
         self.assertEqual(self.model.model_name, "offline")
 
+    def test_stop_from_last_text_event_rolls_back_this_request(self):
+        self.start()
+        self.model.responses = [[TextDelta("最后一段")]]
+        workbench = self.server.workbench
+
+        def stop_on_text(event):
+            if event["type"] == "text":
+                workbench.request("cancel", {"request_id": "current"})
+
+        result = workbench.chat({"prompt": "发言", "request_id": "current"}, lambda: None, stop_on_text)
+        self.assertEqual(result, {"type": "done", "status": "cancelled", "history_preserved": False})
+        self.assertEqual(self.agent.history(), [])
+        self.assertEqual(self.model.calls, 1)
+
     def test_delayed_stop_cannot_cancel_next_chat(self):
         self.start()
         self.model.responses = [[ToolCallRequest(

@@ -2,6 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from _path_setup import add_src_to_path
 
@@ -96,6 +97,28 @@ class DeepSeekModelTests(unittest.TestCase):
                 }
             ],
         )
+
+    def test_stopping_early_closes_only_the_response_without_reading_the_tail(self) -> None:
+        class Response:
+            def __init__(self):
+                self.close = Mock()
+                self.chunks = iter([_chunk(content="收到"), _chunk(content="尾部")])
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return next(self.chunks)
+
+        response = Response()
+        model, _ = self.build_model(response)
+        model._client.close = Mock()
+        stream = model.stream([], [])
+        self.assertEqual(next(stream), TextDelta("收到"))
+        stream.close()
+        response.close.assert_called_once_with()
+        model._client.close.assert_not_called()
+        self.assertEqual(next(response).choices[0].delta.content, "尾部")
 
     def test_thinking_disabled_only_depends_on_last_assistant_message(self) -> None:
         """旧会话里缺少 reasoning 的历史消息不应永久关闭思考模式。"""
