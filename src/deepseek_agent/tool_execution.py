@@ -261,7 +261,10 @@ class ToolExecutor:
                 effect=effect,
                 arguments=arguments,
                 status=status,
-                model_result=f"工具执行失败：{error}",
+                model_result=(
+                    f"工具执行结果未知，请先核对实际状态。{error}"
+                    if error.side_effect_possible else f"工具执行失败：{error}"
+                ),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
                 confirmation_granted=confirmation_granted,
@@ -303,7 +306,10 @@ class ToolExecutor:
                 effect=effect,
                 arguments=arguments,
                 status=status,
-                model_result=f"工具发生未预期错误：{error}",
+                model_result=(
+                    "工具发生未预期错误，结果未知，请先核对实际状态。"
+                    if side_effect_possible else f"工具发生未预期错误：{error}"
+                ),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
                 confirmation_granted=confirmation_granted,
@@ -321,7 +327,7 @@ class ToolExecutor:
             callback(waiting)
 
     def skip(self, request: ToolCallRequest, reason: str) -> ToolExecutionRecord:
-        """不解析、不确认或执行已越过计划边界的请求，闭合其消息链。"""
+        """记录跳过原因并闭合消息链，不解析参数、申请确认或执行工具。"""
         return self._record(
             request, tool=None, effect=ToolEffect.READ_ONLY, arguments=None,
             status=ToolExecutionStatus.SKIPPED, model_result=reason,

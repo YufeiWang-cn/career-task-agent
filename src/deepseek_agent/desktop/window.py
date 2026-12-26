@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..presentation.chat_runner import AgentChatRunner
+from ..tool_execution import ToolExecutionStatus
 from .drafts import DraftQueue
 from .sidebar import Sidebar
 from .transcript import Transcript
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
 class WorkspaceWindow(QMainWindow):
     was_maximized = False
+    ready_hint = "Enter 发送    ·    Shift+Enter 换行"
 
     def __init__(
         self,
@@ -186,7 +188,7 @@ class WorkspaceWindow(QMainWindow):
         self.prompt.submitted.connect(self.send)
         inner.addWidget(self.prompt)
         row = QHBoxLayout()
-        self.status = label("Enter 发送    ·    Shift+Enter 换行")
+        self.status = label(self.ready_hint)
         self.status.setMinimumWidth(40)
         self.status.setWordWrap(True)
         row.addWidget(self.status, 1)
@@ -233,6 +235,7 @@ class WorkspaceWindow(QMainWindow):
     def reload(self, *, reset: bool = True) -> None:
         if self.current_id != self.agent.session_id:
             self._exchange_draft(self.agent.session_id, oldest=self._opening_draft)
+            self.status.setText(self.ready_hint)
         self._refresh_draft_button()
         self.title.setText(self.agent.session_title[:24])
         self.title.setToolTip(self.agent.session_title)
@@ -261,6 +264,7 @@ class WorkspaceWindow(QMainWindow):
         ):
             try:
                 self.agent.clear_conversation()
+                self.status.setText(self.ready_hint)
                 self.sidebar.refresh()
                 self.reload()
             except (OSError, RuntimeError, ValueError):
@@ -469,6 +473,11 @@ class WorkspaceWindow(QMainWindow):
         if outcome is None or outcome.succeeded:
             return "，请核对会话记录。"
         if preserved or outcome.history_preserved or outcome.tool_records:
+            records = outcome.tool_records
+            if any(record.status is ToolExecutionStatus.RESULT_UNKNOWN for record in records):
+                return "，有操作可能已生效，请先核对，勿重复执行。"
+            if records and all(not record.execution_started for record in records):
+                return "，本轮工具均未执行。"
             return "，请核对工具记录。"
         current = self.prompt.toPlainText()
         if not current.strip():

@@ -189,6 +189,9 @@ class ToolExecutorTests(unittest.TestCase):
 
         self.assertEqual(record.status, ToolExecutionStatus.RESULT_UNKNOWN)
         self.assertTrue(record.may_have_side_effect)
+        self.assertIn("结果未知", record.model_result)
+        self.assertNotIn("工具执行失败", record.model_result)
+        self.assertIn("写入完成后无法读取结果", record.model_result)
 
     def test_read_tool_error_has_known_failed_result(self) -> None:
         tool = ProtocolTool(error=ToolExecutionError("输入不符合要求"))
@@ -213,6 +216,8 @@ class ToolExecutorTests(unittest.TestCase):
         self.assertTrue(record.may_have_side_effect)
         self.assertFalse(record.can_retry_safely)
         self.assertEqual(record.error_message, "连接突然中断")
+        self.assertIn("结果未知", record.model_result)
+        self.assertNotIn("连接突然中断", record.model_result)
 
     def test_unexpected_read_error_has_no_side_effect(self) -> None:
         tool = ProtocolTool(error=RuntimeError("读取失败"))

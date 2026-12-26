@@ -348,24 +348,41 @@ class ToolCallCard:
         self._bind_mousewheel(self.frame)
         return self._tabs
 
+    @staticmethod
+    def _restored_status(result: str) -> ToolExecutionStatus:
+        """仅在经典界面重绘缺少结构化状态的历史时识别运行时固定文案。"""
+        if result.startswith((
+            "工具执行结果未知，", "工具执行被中断，结果未知", "工具发生未预期错误，结果未知",
+        )):
+            return ToolExecutionStatus.RESULT_UNKNOWN
+        if result == "用户拒绝执行该工具。":
+            return ToolExecutionStatus.REJECTED
+        if result in {
+            "用户停止了本轮任务，本工具未执行。",
+            "本轮因调用失败而中断，本工具未执行。",
+            "计划已到达暂停边界，本工具未执行。",
+        } or result.startswith("本次重复请求已跳过，未执行。"):
+            return ToolExecutionStatus.SKIPPED
+        if result.startswith(("工具执行失败", "工具发生", "用户拒绝", "工具执行已取消")):
+            return ToolExecutionStatus.FAILED
+        return ToolExecutionStatus.SUCCEEDED
+
     def set_result(self, result: str, *, status: str | None = None) -> None:
         self._result = result
-        if status is not None:
-            # 实时路径携带结构化状态，不依赖文案前缀。
-            is_failure = status in {
-                ToolExecutionStatus.FAILED.value,
-                ToolExecutionStatus.RESULT_UNKNOWN.value,
-                ToolExecutionStatus.REJECTED.value,
-            }
+        if status is None:
+            status = self._restored_status(result).value
+        if status == ToolExecutionStatus.FAILED.value:
+            label, color, background = "失败", DANGER, "#FEF2F2"
+        elif status == ToolExecutionStatus.RESULT_UNKNOWN.value:
+            label, color, background = "待核对", "#B45309", "#FFF7ED"
+        elif status in {ToolExecutionStatus.REJECTED.value, ToolExecutionStatus.SKIPPED.value}:
+            label = "已拒绝" if status == ToolExecutionStatus.REJECTED.value else "已跳过"
+            color, background = TEXT_SECONDARY, "#F1F5F9"
+        elif self._is_partial_search_result(result):
+            label, color, background = "部分完成", "#B45309", "#FFF7ED"
         else:
-            # 会话恢复路径没有结构化状态，保留文案前缀兜底。
-            is_failure = result.startswith(("工具执行失败", "工具发生", "用户拒绝"))
-        is_partial = self._is_partial_search_result(result)
-        self._status.configure(
-            text="失败" if is_failure else "部分完成" if is_partial else "已完成",
-            foreground=DANGER if is_failure else "#B45309" if is_partial else ASSISTANT_COLOR,
-            background="#FEF2F2" if is_failure else "#FFF7ED" if is_partial else "#ECFDF5",
-        )
+            label, color, background = "已完成", ASSISTANT_COLOR, "#ECFDF5"
+        self._status.configure(text=label, foreground=color, background=background)
         self._summary.configure(text=self._make_result_summary(self._name, result))
         if self._viewer is not None:
             self._viewer.set_result(result, self._result_language)

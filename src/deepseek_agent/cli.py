@@ -216,7 +216,9 @@ class CliApplication:
         except AgentCancelledError as error:
             if started_output:
                 print()
-            detail = "已执行工具的记录已保留。" if error.tool_records_preserved else "本轮已取消。"
+            detail = "请核对工具记录。" if error.tool_records_preserved else "本轮已取消。"
+            if error.outcome and error.outcome.final_text:
+                detail = error.outcome.final_text
             print(f"\n[已停止] {detail}")
         except KeyboardInterrupt:
             # Ctrl+C 是 BaseException，不会走上面的 Exception 分支；

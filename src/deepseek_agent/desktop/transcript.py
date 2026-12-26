@@ -14,6 +14,14 @@ from .viewer import DetailDialog
 if TYPE_CHECKING:
     from ..agent import Agent
 
+_TOOL_STATES = {
+    "succeeded": ("成功", "#106757", "#EAF4EF"),
+    "failed": ("失败", "#9E3628", "#FBECE9"),
+    "rejected": ("已拒绝", "#485D66", "#EDF1F3"),
+    "skipped": ("已跳过", "#485D66", "#EDF1F3"),
+    "result_unknown": ("待核对", "#854505", "#FFF0CB"),
+}
+
 
 def inline(text: str) -> str:
     pieces = []
@@ -157,13 +165,17 @@ class Transcript(QTextBrowser):
                     break
         last = agent.last_turn_outcome
         statuses: dict[int, str] = {}
-        if last and last.tool_records and not reset:
+        if last and last.tool_records and last.session_id == agent.session_id:
             # 只将已核对的上轮状态附在本轮对应的位置，不按跨轮可重复的 ID 猜测。
             positions = [i for i, m in enumerate(messages) if m["role"] == "user"]
             end = positions[-1] if positions else 0
             tools = [i for i in range(end, len(messages)) if messages[i]["role"] == "tool"]
-            if len(tools) == len(last.tool_records):
-                for i, record in zip(tools, last.tool_records):
+            # 最新一轮跨页时，可见工具是该轮记录的尾部。
+            records = last.tool_records
+            if not positions and tools:
+                records = records[-len(tools):]
+            if len(tools) == len(records):
+                for i, record in zip(tools, records):
                     if (messages[i].get("name") == record.tool_name
                             and messages[i].get("tool_call_id") == record.call_id
                             and messages[i].get("content") == record.model_result):
@@ -189,19 +201,18 @@ class Transcript(QTextBrowser):
             elif role == "tool":
                 args = calls.pop(message.get("tool_call_id"), "")
                 name = str(message.get("name") or "工具")
-                state = {
-                    "succeeded": "成功",
-                    "failed": "失败",
-                    "rejected": "已拒绝",
-                    "skipped": "已跳过",
-                    "result_unknown": "待核对",
-                }.get(statuses.get(i, ""), "")
+                badge = ""
+                if style := _TOOL_STATES.get(statuses.get(i, "")):
+                    state, color, background = style
+                    badge = (
+                        f' <span style="background-color:{background};color:{color};'
+                        f'font-weight:600">{state}</span>'
+                    )
                 links = self._action_links(f"{name} · 结果", pretty(text))
                 if args:
                     links += " &nbsp;&nbsp; | &nbsp;&nbsp; 参数 " + self._action_links(f"{name} · 参数", pretty(args), "json")
                 cursor.insertHtml(
-                    f'<p style="background:#EAF4EF"><b>工具　{escape(name)}</b> '
-                    f"{state}　结果 {links}</p>"
+                    f"<p><b>工具　{escape(name)}</b>{badge}<br>结果 {links}</p>"
                 )
             cursor.insertBlock()
         cursor.endEditBlock()

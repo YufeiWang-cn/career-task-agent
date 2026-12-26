@@ -35,6 +35,7 @@ from ..tools import ToolEffect
 from ..timekeeping import CHINA_TIMEZONE_NAME
 from .contracts import RunContext
 from .dependencies import RuntimeDependencies
+from .interruption import interruption_message, pending_requests
 
 
 class AgentCancelledError(RuntimeError):
@@ -42,7 +43,7 @@ class AgentCancelledError(RuntimeError):
 
     ``tool_records_preserved`` 用于通知界面本轮最终采用的回滚策略。
     ``False`` 表示本轮消息已经回滚。
-    ``True`` 表示本轮已有工具完成，因此相关工具记录已经保留。
+    ``True`` 表示本轮已有工具记录，包括拒绝执行或结果未知的情况。
     当工具记录已经保留时，界面应以 Agent 历史为准重新渲染。
     """
 
@@ -449,8 +450,6 @@ class AgentRuntime:
         outcome, records_preserved = self._resolve_interrupted_turn(
             status=RunStatus.CANCELLED,
             progress=progress,
-            pending_result="用户停止了本轮任务，本工具未执行。",
-            final_message="本轮已停止。停止前已完成的工具操作及其记录已保留。",
             error_message=str(error),
         )
         error.tool_records_preserved = records_preserved
@@ -466,8 +465,6 @@ class AgentRuntime:
         outcome, records_preserved = self._resolve_interrupted_turn(
             status=RunStatus.FAILED,
             progress=progress,
-            pending_result="本轮因调用失败而中断，本工具未执行。",
-            final_message="本轮因调用失败而中断。已保留工具记录，请核对结果后再继续。",
             error_message=str(error),
         )
         if records_preserved:
@@ -478,19 +475,15 @@ class AgentRuntime:
         *,
         status: RunStatus,
         progress: TurnProgress,
-        pending_result: str,
-        final_message: str,
         error_message: str,
     ) -> tuple[TurnOutcome, bool]:
-        """根据已完成工具决定保留记录还是回滚临时消息。"""
+        """按补齐前的记录计数，未进入调度的请求不计入已处理次数。"""
         completed_tool_calls = self._count_tool_results(progress.checkpoint)
-        records_preserved = self._preserve_completed_tool_records(
-            progress.checkpoint,
-            pending_result=pending_result,
-            final_message=final_message,
-        )
+        records_preserved = completed_tool_calls > 0
         self._last_turn_history_preserved = records_preserved
-        if not records_preserved:
+        if records_preserved:
+            self._close_interrupted_batch(progress.checkpoint, status)
+        else:
             # 没有工具完成时，本轮不存在已知外部副作用，可以安全截断历史。
             self._conversation.truncate(progress.checkpoint)
             self._current_plan = progress.plan_checkpoint
@@ -523,6 +516,7 @@ class AgentRuntime:
                 checkpoint=progress.checkpoint,
                 history_preserved=True,
                 error_message=str(save_error),
+                tool_calls_completed=outcome.tool_calls_completed,
             )
             raise
 
@@ -729,6 +723,7 @@ class AgentRuntime:
             history_preserved=history_preserved,
             error_message=error_message,
             tool_records=tuple(self._turn_state.tool_records),
+            session_id=self.session_id,
         )
         self._last_turn_outcome = outcome
         self._set_run_status(status)
@@ -905,52 +900,17 @@ class AgentRuntime:
         if should_cancel is not None and should_cancel():
             raise AgentCancelledError("本轮对话已停止。")
 
-    def _preserve_completed_tool_records(
-        self,
-        checkpoint: int,
-        *,
-        pending_result: str,
-        final_message: str,
-    ) -> bool:
-        """在已有工具完成时保留本轮记录，并补齐未执行工具的结果。
-
-        返回 ``True`` 表示本轮至少已有一条工具结果。
-        返回 ``True`` 后，调用方不能再执行 ``truncate(checkpoint)``。
-        返回 ``False`` 表示没有工具完成，可以安全回滚到检查点。
-        本方法保留的是记录，不负责撤销工具产生的外部副作用。
-        """
-        # 只检查当前轮次，避免旧轮次中的工具结果影响本轮回滚判断。
-        turn_messages = self._conversation.messages[checkpoint:]
-        # 如果调用已有对应的 ``tool`` 消息，就视为执行完成且结果已经记录。
-        # 工具结果可以表示成功、失败或用户拒绝，但调用链结构必须始终完整。
-        completed_call_ids = {
-            str(message.get("tool_call_id", ""))
-            for message in turn_messages
-            if message.get("role") == "tool" and message.get("tool_call_id")
-        }
-        if not completed_call_ids:
-            return False
-
-        # 一次模型响应可能同时请求多个工具。
-        # 用户中途停止时，需要为剩余工具补充“未执行”结果。
-        # 缺少结果会形成只有 ``tool_call`` 而没有 ``tool`` 的非法消息链。
-        # 后续模型请求可能拒绝包含非法工具消息链的上下文。
-        for message in turn_messages:
-            for call in message.get("tool_calls") or ():
-                call_id = str(call.get("id", ""))
-                if not call_id or call_id in completed_call_ids:
-                    continue
-                function = call.get("function") or {}
-                self._conversation.add_tool_result(
-                    tool_call_id=call_id,
-                    name=str(function.get("name", "未知工具")),
-                    content=pending_result,
-                )
-                completed_call_ids.add(call_id)
-
-        # 用一条终止消息闭合当前轮次，使重新加载会话时能解释中断原因。
-        self._conversation.add_assistant(final_message)
-        return True
+    def _close_interrupted_batch(self, checkpoint: int, status: RunStatus) -> None:
+        """补齐模型协议要求的结果，不再请求审批、发送执行事件或调用工具。"""
+        reason = (
+            "用户停止了本轮任务，本工具未执行。"
+            if status is RunStatus.CANCELLED else "本轮因调用失败而中断，本工具未执行。"
+        )
+        for request in pending_requests(self._conversation.messages[checkpoint:]):
+            record = self._tool_executor.skip(request, reason)
+            self._turn_state.add_tool_record(record)
+            self._conversation.add_tool_result(record.call_id, record.tool_name, record.model_result)
+        self._conversation.add_assistant(interruption_message(status, self._turn_state.tool_records))
 
     def _save_completed_turn(self, checkpoint: int) -> None:
         """根据当前轮次是否包含工具结果选择严格或尽力保存。"""

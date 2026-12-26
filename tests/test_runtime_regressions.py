@@ -237,6 +237,8 @@ class RuntimeRegressionTests(unittest.TestCase):
             agent.chat("write then interrupt")
         self.assertTrue(caught.exception.tool_records_preserved)
         self.assertEqual(agent.run_status, RunStatus.CANCELLED)
+        self.assertIn("成功 1 项", caught.exception.outcome.final_text)
+        self.assertIn("不会自动撤销", caught.exception.outcome.final_text)
         persisted = self.store.load(agent.session_id)
         self.assertEqual(persisted.messages[1:], agent.history())
         self.assertTrue(any(m.get("tool_call_id") == "write" for m in persisted.messages))
@@ -267,8 +269,74 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(record.status, ToolExecutionStatus.RESULT_UNKNOWN)
         self.assertTrue(record.may_have_side_effect)
         self.assertIn("结果未知", record.model_result)
+        outcome = caught.exception.outcome
+        self.assertEqual(outcome.tool_calls_completed, 1)
+        self.assertEqual([r.status for r in outcome.tool_records], [
+            ToolExecutionStatus.RESULT_UNKNOWN, ToolExecutionStatus.SKIPPED,
+        ])
+        self.assertFalse(outcome.tool_records[1].execution_started)
+        self.assertFalse(outcome.tool_records[1].confirmation_requested)
+        self.assertIn("待核对 1", outcome.final_text)
+        self.assertIn("已跳过 1", outcome.final_text)
+        self.assertIn("不要重复执行", outcome.final_text)
+        self.assertNotIn("成功", outcome.final_text)
+        self.assertNotIn("interrupted_write", outcome.final_text)
         self.assert_complete_tool_chain(self, agent.history())
         self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
+    def test_interruption_matches_reused_ids_within_each_batch_and_survives_restart(self):
+        first = ToolCallRequest("same", "calculator", '{"expression":"6*7"}')
+        second = ToolCallRequest("invalid", "calculator", '{"expression":"1/0"}')
+        pending = ToolCallRequest("same", "write_text_file", '{"path":"private.txt","content":"x"}')
+        agent = self.agent(ScriptedModel([[first], [second, pending]]))
+        events = []
+
+        def stop_after_error(request, result, status):
+            if request == second:
+                raise RuntimeError("local callback error")
+
+        with self.assertRaisesRegex(RuntimeError, "local callback error"):
+            agent.chat("two batches", on_tool_result=stop_after_error, on_event=events.append)
+        outcome = agent.last_turn_outcome
+        self.assertEqual(outcome.tool_calls_completed, 2)
+        self.assertEqual([record.status for record in outcome.tool_records], [
+            ToolExecutionStatus.SUCCEEDED, ToolExecutionStatus.FAILED, ToolExecutionStatus.SKIPPED,
+        ])
+        self.assertEqual(outcome.tool_records[-1].raw_arguments, pending.arguments)
+        self.assertEqual(sum(e.type is AgentEventType.TOOL_RESULT for e in events), 2)
+        self.assertFalse(self.confirmer.calls)
+        self.assertFalse((self.root / "private.txt").exists())
+        self.assertIn("成功 1", outcome.final_text)
+        self.assertIn("失败 1", outcome.final_text)
+        self.assertIn("已跳过 1", outcome.final_text)
+        self.assertNotIn("private.txt", outcome.final_text)
+        self.assertNotIn("local callback", outcome.final_text)
+        self.assert_complete_tool_chain(self, agent.history())
+        model = ScriptedModel([[TextDelta("ok")]])
+        restarted = self.agent(model)
+        self.assertEqual(restarted.history()[-1]["content"], outcome.final_text)
+        restarted.chat("next")
+        results = [m for m in model.requests[0] if m["role"] == "tool"]
+        self.assertEqual([m["tool_call_id"] for m in results], ["same", "invalid", "same"])
+        self.assertEqual(results[-1]["name"], "write_text_file")
+        self.assertIn("未执行", results[-1]["content"])
+        self.assertEqual(set(results[-1]), {"role", "name", "tool_call_id", "content"})
+
+    def test_interrupted_save_failure_does_not_count_pending_calls_as_completed(self):
+        first = ToolCallRequest("one", "calculator", '{"expression":"6*7"}')
+        later = ToolCallRequest("two", "calculator", '{"expression":"7*8"}')
+        agent = self.agent(ScriptedModel([[first, later]]))
+
+        def interrupt(*_):
+            raise KeyboardInterrupt()
+
+        with patch.object(self.store, "save", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                agent.chat("compute", on_tool_result=interrupt)
+        self.assertEqual(agent.last_turn_outcome.status, RunStatus.FAILED)
+        self.assertEqual(agent.last_turn_outcome.tool_calls_completed, 1)
+        self.assertEqual(agent.last_turn_outcome.tool_records[-1].status, ToolExecutionStatus.SKIPPED)
+        self.assert_complete_tool_chain(self, agent.history())
 
     def test_keyboard_interrupt_in_confirmation_does_not_execute_tool(self):
         write = ToolCallRequest("write", "write_text_file", '{"path":"denied.txt","content":"bad"}')

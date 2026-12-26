@@ -32,6 +32,7 @@ from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.reliability.errors import RetryableModelError
+from deepseek_agent.tools import WriteTextFileTool
 
 
 class ScriptedModel:
@@ -415,10 +416,10 @@ class WorkspaceTests(unittest.TestCase):
         self.win.timer.start()
         self.finish()
 
-    def _approve_write(self, action):
+    def _approve_write(self, action, *later, interrupted=False):
         raw = '{"path":"pending.txt","content":"临时文字"}'
         self.model.responses.extend([
-            (ToolCallRequest(id="write-1", name="write_text_file", arguments=raw),),
+            (ToolCallRequest(id="write-1", name="write_text_file", arguments=raw), *later),
             (TextDelta("收到决定"),),
         ])
         previews = []
@@ -431,7 +432,7 @@ class WorkspaceTests(unittest.TestCase):
 
         with patch.object(ApprovalDialog, "exec", choose):
             self.send("请在工作区写入 pending.txt")
-            self.finish(RunStatus.CANCELLED if action == "stop" else RunStatus.COMPLETED)
+            self.finish(RunStatus.CANCELLED if action == "stop" or interrupted else RunStatus.COMPLETED)
         self.assertEqual([json.loads(value) for value in previews], [json.loads(raw)])
         self.assertFalse((self.workspace / "pending.txt").exists())
 
@@ -452,6 +453,65 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.agent.last_turn_outcome.history_preserved)
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.assertFalse(self.win.other_drafts.isVisible())
+
+    def test_stop_at_approval_shows_rejected_and_skipped_separately(self):
+        pending = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        self._approve_write("stop", pending)
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+        text = self.win.log.toPlainText()
+        self.assertIn("write_text_file 已拒绝", text)
+        self.assertIn("calculator 已跳过", text)
+        self.assertIn("已拒绝 1", text)
+        self.assertIn("已跳过 1", text)
+        self.assertNotIn("已完成", text)
+        self.assertIn("均未执行", self.win.status.text())
+        self.assertIn(("calculator · 参数", '{\n  "expression": "6*7"\n}', "json"), self.win.log.details)
+        self.assertFalse(any(value == "42" for _, value, _ in self.win.log.details))
+        original = self.agent.session_id
+        self.win.new_session()
+        self.assertNotIn("已跳过", self.win.log.toPlainText())
+        self.assertNotIn("均未执行", self.win.status.text())
+        self.win.sidebar.open_session(original)
+        self.assertIn("已拒绝 1", self.win.log.toPlainText())
+        self.assertIn("已跳过 1", self.win.log.toPlainText())
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_same_tool_result_in_another_session_does_not_inherit_the_last_badge(self):
+        calc = ToolCallRequest("same", "calculator", '{"expression":"6*7"}')
+        self.model.responses.extend([(calc,), (TextDelta("42"),)] * 2)
+        first = self.agent.session_id
+        self.send("第一份计算")
+        self.finish()
+        self.win.new_session()
+        self.send("第二份计算")
+        self.finish()
+        self.assertIn("calculator 成功", self.win.log.toPlainText())
+        self.win.sidebar.open_session(first)
+        self.win.load_earlier()
+        self.assertIn("第一份计算", self.win.log.toPlainText())
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.assertNotIn("calculator 成功", self.win.log.toPlainText())
+
+    def test_interrupted_write_warning_and_partial_page_use_only_current_session(self):
+        self.win.log.limit = 2
+        pending = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        with patch.object(WriteTextFileTool, "execute", side_effect=KeyboardInterrupt) as write:
+            self._approve_write("allow", pending, interrupted=True)
+        write.assert_called_once()
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertIn("可能已生效", self.win.status.text())
+        self.assertIn("calculator 已跳过", self.win.log.toPlainText())
+        self.assertIn("不要重复执行", self.win.log.toPlainText())
+        self.assertNotIn("write_text_file", self.win.log.toPlainText())
+        self.win.earlier.click()
+        self.assertIn("write_text_file 待核对", self.win.log.toPlainText())
+        self.assertIn("calculator 已跳过", self.win.log.toPlainText())
+        self.assertIn("待核对 1", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.win.new_session()
+        self.assertNotIn("可能已生效", self.win.status.text())
 
     def test_tool_history_and_fenced_code_fullscreen_copy_restore_scroll(self):
         source = "def f():\n    return '" + "x" * 800 + "'"

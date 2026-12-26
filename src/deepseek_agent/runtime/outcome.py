@@ -53,6 +53,7 @@ class TurnOutcome:
     history_preserved: bool
     error_message: str | None = None
     tool_records: tuple[ToolExecutionRecord, ...] = ()
+    session_id: str | None = None
 
     @property
     def succeeded(self) -> bool:

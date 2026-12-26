@@ -393,9 +393,21 @@ class UiCardTests(unittest.TestCase):
             card.set_result("命令输出看起来正常", status="failed")
             self.assertEqual(card._status.cget("text"), "失败")
 
-            # 结果未知同样按失败样式提示。
+            # 结果尚未确认时不能引导用户按明确失败来重试。
             card.set_result("已启动但结果未知", status="result_unknown")
-            self.assertEqual(card._status.cget("text"), "失败")
+            self.assertEqual(card._status.cget("text"), "待核对")
+            card.set_result("工具执行结果未知，请先核对实际状态。", status="succeeded")
+            self.assertEqual(card._status.cget("text"), "已完成")
+            for value, label in (
+                ("工具执行结果未知，请先核对实际状态。超时", "待核对"),
+                ("工具执行被中断，结果未知，请检查实际状态。", "待核对"),
+                ("工具发生未预期错误，结果未知，请先核对实际状态。", "待核对"),
+                ("用户拒绝执行该工具。", "已拒绝"),
+                ("用户停止了本轮任务，本工具未执行。", "已跳过"),
+                ("本轮因调用失败而中断，本工具未执行。", "已跳过"),
+            ):
+                card.set_result(value)
+                self.assertEqual(card._status.cget("text"), label)
 
             # 会话恢复路径（无状态）回退到文案前缀判断。
             card.set_result("工具执行失败：命令超时")

@@ -58,6 +58,12 @@ for record in result.tool_records:
 - `result.succeeded` 表示本轮已完成。需要判断某次工具是否成功时，读取对应的 `record.status.succeeded`。遇到 `result_unknown` 时先核对外部结果，避免重复执行写操作。
 - `should_cancel` 接收无参数函数，例如 `threading.Event().is_set`。取消会抛出 `AgentCancelledError`，已执行的操作可能保留。模型或存储异常也可能直接抛给调用方。
 
+### 读取中断结果
+
+取消时可读取 `AgentCancelledError.outcome`，其他异常后可检查 `agent.last_turn_outcome`。两者都可能为空。展示前请核对 `outcome.session_id` 与当前会话。已有工具记录时，`outcome.final_text` 包含中断摘要，`history_preserved` 表示消息仍在当前会话中，持久化失败仍会抛出异常。
+
+例如，同批两个请求在第一个审批框被停止。第一个是 `rejected`，第二个由中断处理补记为 `skipped`。`tool_calls_completed` 是补记前已有的结果数，此例为 1。`tool_records` 含两条记录。统计成功次数可用 `sum(r.status.succeeded for r in outcome.tool_records)`，此例为 0。补记的请求不会触发 `on_tool_result`，也不会产生新的 `TOOL_RESULT` 事件。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。
