@@ -28,11 +28,12 @@ from PySide6.QtWidgets import (
 from ..presentation.chat_runner import AgentChatRunner
 from ..tool_execution import ToolExecutionStatus
 from .drafts import DraftQueue
+from .quick_actions import QuickActions
 from .sidebar import Sidebar
 from .transcript import Transcript
 from .updates import about, check_updates
 from .viewer import ApprovalDialog, ConfirmationRequest, DetailDialog
-from .widgets import Composer, ExitDialog, Welcome, button, label
+from .widgets import Composer, ExitDialog, SessionTitle, Welcome, button, label
 
 if TYPE_CHECKING:
     from ..agent import Agent
@@ -128,8 +129,7 @@ class WorkspaceWindow(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(button("侧栏", lambda: self.sidebar.setVisible(not self.sidebar.isVisible())))
         top.addWidget(label(self.mode, "mode"))
-        self.title = label("", "title")
-        self.title.setMinimumWidth(28)
+        self.title = SessionTitle()
         top.addWidget(self.title, 1)
         self.model = QComboBox()
         self.model.addItems(list(self.agent.available_models))
@@ -141,26 +141,20 @@ class WorkspaceWindow(QMainWindow):
         top.addWidget(self.open_settings)
         layout.addLayout(top)
         tools = QHBoxLayout()
-        self.quick = QWidget()
-        quick = QHBoxLayout(self.quick)
-        quick.setContentsMargins(0, 0, 0, 0)
+        buttons = []
         if self.agent.career_enabled:
-            quick.addWidget(button("导入简历", self.resume, "secondary"))
-            quick.addWidget(
-                button("简历诊断", lambda: self.fill("请结合我的简历，给出有依据的修改建议。"))
-            )
-            quick.addWidget(
-                button("岗位分析", lambda: self.fill("请询问我的目标岗位，再分析匹配依据与差距。"))
-            )
-            quick.addWidget(
-                button("项目面试", lambda: self.fill("请模拟一次项目面试，每次问一个问题。"))
-            )
-            quick.addWidget(button("求职记忆", self.memory))
-            quick.addWidget(button("求职报告", self.reports))
+            buttons = [
+                button("导入简历", self.resume, "secondary"),
+                button("简历诊断", lambda: self.fill("请结合我的简历，给出有依据的修改建议。")),
+                button("岗位分析", lambda: self.fill("请询问我的目标岗位，再分析匹配依据与差距。")),
+                button("项目面试", lambda: self.fill("请模拟一次项目面试，每次问一个问题。")),
+                button("求职记忆", self.memory),
+                button("求职报告", self.reports),
+            ]
         if self.profile.developer.enabled:
-            quick.addWidget(button("运行检查", self.inspect, "secondary"))
-        tools.addWidget(self.quick)
-        tools.addStretch()
+            buttons.append(button("运行检查", self.inspect, "secondary"))
+        self.quick = QuickActions(buttons)
+        tools.addWidget(self.quick, 1)
         self.plan = button("执行计划", self.show_plan)
         tools.addWidget(self.plan)
         self.earlier = button("更早消息", self.load_earlier)
@@ -237,8 +231,7 @@ class WorkspaceWindow(QMainWindow):
             self._exchange_draft(self.agent.session_id, oldest=self._opening_draft)
             self.status.setText(self.ready_hint)
         self._refresh_draft_button()
-        self.title.setText(self.agent.session_title[:24])
-        self.title.setToolTip(self.agent.session_title)
+        self.title.set_title(self.agent.session_title)
         self.log.show_history(self.agent, reset=reset)
         self.stack.setCurrentWidget(
             self.log if self.log.document().characterCount() > 1 else self.welcome

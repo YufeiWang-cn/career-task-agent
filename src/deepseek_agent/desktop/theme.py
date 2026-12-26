@@ -43,6 +43,8 @@ def apply_theme(app: QApplication) -> None:
         QComboBox::drop-down { border: none; width: 23px; }
         QPushButton:hover, QComboBox:hover { background: #E8F4EE; border-color: #9ABEB2; }
         QPushButton:pressed { background: #D4E9E1; }
+        QPushButton#moreActions { padding-right: 26px; }
+        QPushButton#moreActions::menu-indicator { subcontrol-position: center right; right: 8px; }
         QPushButton[primary="true"] { color: white; background: #106757; border-color: #106757; font-weight: 600; }
         QPushButton[primary="true"]:hover { background: #085746; }
         QPushButton[secondary="true"] { color: #106757; background: #E6F3ED; border-color: #E6F3ED; }

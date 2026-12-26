@@ -34,6 +34,8 @@
 
 **一套应用，两种工作模式。** Windows 版直接打开本机窗口。代码、工具参数、结果和补丁都能[全屏查看](docs/windows.md#阅读与操作)。需要调整模型预算或排查工具调用时，在同一窗口开启[开发者模式](docs/developers.md)。右图展示了开启后的“运行检查”。
 
+**小窗口也能用（桌面源码版）**　并排查看岗位描述和助手时，放不下的快捷操作会收进[“更多”菜单](docs/windows.md#小窗口中的快捷操作)。拉宽窗口后，按钮会回到工具栏。
+
 **使用 Mac 或 Linux？** 可从[源码启动](#给开发者)，也可按[桌面安装包指南](docs/desktop-packages.md)在对应系统制作 Apple 芯片或 Intel Mac 的 DMG、Ubuntu 24.04 的 x64 或 ARM64 安装包。GitHub Releases 当前只提供 Windows 安装程序。
 
 > [!IMPORTANT]

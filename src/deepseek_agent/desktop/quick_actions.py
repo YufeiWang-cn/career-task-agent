@@ -1,0 +1,76 @@
+"""工作台快捷操作按可用宽度排列，放不下的入口移入原生菜单。"""
+
+from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtGui import QAction, QResizeEvent
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
+
+
+class QuickActions(QWidget):
+    def __init__(self, buttons: list[QPushButton]) -> None:
+        super().__init__()
+        self.buttons = buttons
+        self._shown = len(buttons)
+        self.more = QPushButton("更多")
+        self.more.setObjectName("moreActions")
+        self.more.setAccessibleName("更多快捷操作")
+        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.menu = QMenu(self.more)
+        self.more.setMenu(self.menu)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(6)
+        for item in buttons:
+            self.row.addWidget(item)
+            action = QAction(item.text(), self.menu)
+            # 复用原按钮的回调和禁用状态，避免菜单绕过运行期间的锁定。
+            action.triggered.connect(item.click)
+            action.setVisible(False)
+            self.menu.addAction(action)
+        self.more.hide()
+        self.row.addWidget(self.more)
+        self.row.addStretch()
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        hint.setWidth(self.more.sizeHint().width() if self.buttons else 0)
+        return hint
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def event(self, event: QEvent) -> bool:
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            # 字体或系统缩放变化时，容器可能没有改变宽度。
+            self._fit()
+        return handled
+
+    def _fit(self) -> None:
+        gap = self.row.spacing()
+        widths = [item.sizeHint().width() for item in self.buttons]
+        count = len(widths)
+        if sum(widths) + gap * (count - 1) > self.width():
+            space = self.width() - self.more.sizeHint().width()
+            count = 0
+            for width in widths:
+                space -= width + gap
+                if space < 0:
+                    break
+                count += 1
+
+        if count == self._shown:
+            return
+        previous, self._shown = self._shown, count
+        overflow = count < len(widths)
+        returning = not overflow and self.more.hasFocus()
+        self.menu.close()
+        self.more.setVisible(overflow)
+        for index, (item, action) in enumerate(zip(self.buttons, self.menu.actions())):
+            if index >= count and item.hasFocus():
+                self.more.setFocus()
+            item.setVisible(index < count)
+            action.setVisible(index >= count)
+        if returning:
+            self.buttons[previous].setFocus()
+        self.row.activate()

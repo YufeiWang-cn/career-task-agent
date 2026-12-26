@@ -30,7 +30,9 @@ from deepseek_agent.desktop.viewer import ApprovalDialog, DetailDialog
 from deepseek_agent.desktop.widgets import ExitDialog
 from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
+from deepseek_agent.developer_config import DeveloperConfig
 from deepseek_agent.models import TextDelta, ToolCallRequest
+from deepseek_agent.planning import TaskPlan
 from deepseek_agent.reliability.errors import RetryableModelError
 from deepseek_agent.tools import WriteTextFileTool
 
@@ -55,7 +57,10 @@ class ScriptedModel:
                 yield event
 
 
-class WorkspaceTests(unittest.TestCase):
+class WorkspaceCase(unittest.TestCase):
+    mode = "general"
+    developer = False
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -92,7 +97,9 @@ class WorkspaceTests(unittest.TestCase):
         root = Path(temp.name)
         self.workspace = root / "workspace"
         self.workspace.mkdir()
-        profile = DesktopProfile(self.workspace, mode="general", key="offline")
+        profile = DesktopProfile(
+            self.workspace, mode=self.mode, key="offline", developer=DeveloperConfig(self.developer)
+        )
         directory = root / "profile"
         self.model = ScriptedModel()
         self.bridge = ApprovalBridge()
@@ -140,6 +147,173 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.agent.last_turn_outcome.status, status)
         self.assertTrue(self.bridge.events.empty())
 
+
+class CareerQuickActionTests(WorkspaceCase):
+    mode = "career"
+    developer = True
+    names = ["导入简历", "简历诊断", "岗位分析", "项目面试", "求职记忆", "求职报告", "运行检查"]
+
+    def narrow(self):
+        quick = self.win.quick
+        quick.setStyleSheet("QPushButton {min-width: 98px; padding: 7px;}")
+        quick.hide()
+        self.win.sidebar.show()
+        self.win.update_plan(TaskPlan.create([
+            dict(step="核对经历", status="completed"), dict(step="整理材料", status="in_progress"),
+        ]))
+        self.win.earlier.show()
+        self.app.processEvents()
+        # 系统字体会影响欢迎页等其他控件的最小宽度。显示快捷操作不能再撑宽窗口。
+        width = max(850, self.win.minimumWidth())
+        self.win.resize(width, 680)
+        quick.show()
+        self.app.processEvents()
+        self.app.processEvents()
+        self.assertEqual(self.win.width(), width)
+        self.assertTrue(self.win.sidebar.isVisible())
+        self.assertTrue(self.win.plan.isVisible())
+        self.assertTrue(self.win.earlier.isVisible())
+
+    def test_narrow_career_window_keeps_all_shortcuts_and_recovers_on_resize(self):
+        self.narrow()
+        quick = self.win.quick
+        self.assertTrue(quick.more.isVisible())
+        self.assertTrue(quick.buttons[0].isVisible())
+        self.assertEqual(self.visible_entries(), self.names)
+        self.win.resize(1680, 680)
+        self.wait_for(lambda: not quick.more.isVisible())
+        self.assertEqual(self.visible_entries(), self.names)
+        self.win.split.setSizes([1000, 680])
+        self.wait_for(quick.more.isVisible)
+        self.assertEqual(self.visible_entries(), self.names)
+
+    def visible_entries(self):
+        quick = self.win.quick
+        visible = [item for item in quick.buttons if item.isVisible()]
+        last = -1
+        for item in [*visible, quick.more]:
+            if item.isVisible():
+                self.assertGreater(item.geometry().left(), last)
+                self.assertTrue(quick.rect().contains(item.geometry()))
+                self.assertGreaterEqual(item.width(), item.sizeHint().width())
+                last = item.geometry().right()
+        return [item.text() for item in visible] + [
+            action.text() for action in quick.more.menu().actions() if action.isVisible()
+        ]
+
+    def compact_menu(self):
+        self.narrow()
+        quick = self.win.quick
+        # 菜单交互用例只为两个直接入口预留宽度，避免依赖不同平台的默认字体。
+        quick.setMaximumWidth(
+            sum(item.sizeHint().width() for item in quick.buttons[:2])
+            + quick.more.sizeHint().width() + 2 * quick.row.spacing()
+        )
+        self.wait_for(lambda: not quick.buttons[3].isVisible())
+        return {action.text(): action for action in quick.menu.actions() if action.isVisible()}
+
+    def test_selecting_interview_from_menu_appends_to_draft_once_without_sending(self):
+        item = self.compact_menu()["项目面试"]
+        self.win.fill("我的经历")
+        menu = self.win.quick.menu
+
+        def choose():
+            try:
+                menu.setActiveAction(item)
+                QTest.keyClick(menu, Qt.Key.Key_Return)
+            finally:
+                menu.close()
+
+        QTimer.singleShot(0, choose)
+        self.win.quick.more.showMenu()
+        self.wait_for(lambda: not menu.isVisible())
+        self.assertEqual(
+            self.win.prompt.toPlainText(), "我的经历\n请模拟一次项目面试，每次问一个问题。"
+        )
+        self.assertFalse(menu.isVisible())
+        self.assertEqual(self.model.requests, [])
+        self.assertIsNone(self.win.worker)
+
+    def test_overflow_opens_archive_and_inspector_and_honors_busy_lock(self):
+        actions = self.compact_menu()
+        titles = []
+
+        def record(dialog):
+            titles.append(dialog.windowTitle())
+            dialog.deleteLater()
+
+        with patch.object(self.win, "show_dialog", record):
+            for name in ("求职记忆", "求职报告", "运行检查"):
+                actions[name].trigger()
+            self.assertEqual(titles, ["求职记忆", "求职报告", "开发者检查器"])
+            self.model.responses.append((self.model.release, TextDelta("收到")))
+            self.send("等待")
+            self.assertFalse(self.win.quick.more.isEnabled())
+            self.assertFalse(self.win.earlier.isEnabled())
+            self.assertTrue(self.win.plan.isEnabled())
+            actions["求职记忆"].trigger()
+            actions["项目面试"].trigger()
+            self.assertEqual(self.win.prompt.toPlainText(), "")
+            self.assertEqual(len(titles), 3)
+            self.model.release.set()
+            self.finish()
+            self.assertTrue(self.win.quick.isEnabled())
+            self.assertEqual(len(self.model.requests), 1)
+
+    def test_sidebar_toggle_restores_direct_actions_and_keeps_focused_entry_reachable(self):
+        self.narrow()
+        quick = self.win.quick
+        self.win.sidebar.hide()
+        self.app.processEvents()
+        required = sum(item.sizeHint().width() for item in quick.buttons)
+        required += quick.row.spacing() * (len(quick.buttons) - 1)
+        self.win.resize(self.win.width() - quick.width() + required + 40, 680)
+        self.wait_for(lambda: not self.win.quick.more.isVisible())
+        self.win.quick.buttons[-1].setFocus()
+        self.wait_for(self.win.quick.buttons[-1].hasFocus)
+        self.win.sidebar.show()
+        self.wait_for(self.win.quick.more.isVisible)
+        self.assertEqual(self.visible_entries(), self.names)
+        self.assertTrue(self.win.quick.more.hasFocus())
+        self.win.sidebar.hide()
+        self.wait_for(lambda: not self.win.quick.more.isVisible())
+        self.assertIn(self.app.focusWidget(), self.win.quick.buttons)
+
+    def test_title_elides_to_available_width_and_keeps_full_accessible_text(self):
+        self.narrow()
+        title = self.win.title
+        text = "准备数据开发岗位的面试并检查每一段经历的匹配依据与待补充内容"
+        title.set_title(text)
+        self.assertTrue(title.text().endswith("…"))
+        self.assertEqual(title.toolTip(), text)
+        self.assertEqual(title.accessibleName(), text)
+        self.win.sidebar.hide()
+        self.win.resize(1680, 680)
+        self.wait_for(lambda: title.text() == text)
+
+
+class StandardCareerTests(WorkspaceCase):
+    mode = "career"
+
+    def test_inspector_is_not_added_to_shortcuts_or_menu_without_developer_mode(self):
+        self.assertNotIn("运行检查", [b.text() for b in self.win.quick.buttons])
+        self.assertNotIn("运行检查", [a.text() for a in self.win.quick.menu.actions()])
+        with patch("deepseek_agent.desktop.career.choose_resume", return_value="岗位简历.pdf"):
+            self.win.quick.buttons[0].click()
+        self.assertIn("岗位简历.pdf", self.win.prompt.toPlainText())
+        self.assertEqual(self.model.requests, [])
+
+
+class GeneralDeveloperTests(WorkspaceCase):
+    developer = True
+
+    def test_only_inspector_is_available_in_general_developer_mode(self):
+        self.assertEqual([item.text() for item in self.win.quick.buttons], ["运行检查"])
+        self.assertTrue(self.win.quick.buttons[0].isVisible())
+        self.assertFalse(self.win.quick.more.isVisible())
+
+
+class WorkspaceTests(WorkspaceCase):
     def test_stream_displays_partial_text_and_protects_next_draft(self):
         self.model.responses.append((TextDelta("前一段"), self.model.release, TextDelta("后一段")))
         self.assertIs(self.win.stack.currentWidget(), self.win.welcome)

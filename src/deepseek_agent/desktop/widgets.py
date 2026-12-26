@@ -2,8 +2,8 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -24,6 +24,35 @@ def button(text: str, action: Callable[[], None], role: str | None = None) -> QP
     if role:
         item.setProperty(role, True)
     return item
+
+
+class SessionTitle(QLabel):
+    """根据工具栏的剩余宽度省略长标题，保留完整的悬停提示和无障碍名称。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setObjectName("title")
+        self.setMinimumWidth(28)
+
+    def set_title(self, text: str) -> None:
+        self.setToolTip(text)
+        self.setAccessibleName(text)
+        self._refresh()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._refresh()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._refresh()
+
+    def _refresh(self) -> None:
+        self.setText(self.fontMetrics().elidedText(
+            self.toolTip(), Qt.TextElideMode.ElideRight, self.contentsRect().width()
+        ))
 
 
 class ExitDialog(QMessageBox):

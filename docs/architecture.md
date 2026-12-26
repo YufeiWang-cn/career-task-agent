@@ -30,6 +30,7 @@ CLI / 经典 Tk ─────────────────────�
 | --- | --- |
 | `desktop/app.py`、`desktop_profile.py`、`desktop_secrets.py` | Qt 应用启动、工作区隔离、设置切换及 Windows 密钥保护 |
 | `desktop/window.py`、`desktop/sidebar.py`、`desktop/transcript.py` | 主窗口、会话与项目导航、历史分页和流式消息展示 |
+| `desktop/quick_actions.py` | 按可用宽度分配快捷按钮和“更多”菜单，复用同一操作与禁用状态 |
 | `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
 | `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
 | `desktop/career.py`、`ui/` | Qt 与经典 Tk 分别实现简历、事实和报告窗口 |
@@ -99,6 +100,8 @@ Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分�
 ## 事件与入口兼容
 
 Qt 与经典 Tk 共用 `presentation/chat_runner.py` 中的 `AgentChatRunner`。Qt 工作线程通过队列传回事件，主线程由 `QTimer` 驱动界面更新与审批。关闭审批或取消任务不会授权工具。Qt 启动无需初始化 Tk 或浏览器服务。
+
+Qt 主窗口根据工作模式和开发者设置创建快捷按钮。“更早消息”和计划进度保留独立位置。快捷区按按钮实际宽度和间距决定可直接显示的数量，余下操作按原顺序放入菜单。选择菜单项会触发原按钮，仍由主窗口控制任务期间的锁定。调整分栏或字体后会重新计算布局。
 
 Qt 主窗口将当前草稿留在输入框，其余草稿按会话 ID 暂存在内存中。退出与切换设置时都只统计含非空白内容的草稿。退出提示不展示原文，选择返回不会停止任务。确认退出后，若任务仍在运行，窗口会暂时锁定输入框，等待任务结束再保存会话。保存失败会恢复编辑，未发送的内容不会写入会话记录。
 
