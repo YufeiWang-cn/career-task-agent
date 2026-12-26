@@ -83,7 +83,7 @@ try {
         Where-Object { $_.Name -match '^\.env($|\.)|\.(sqlite3?|db|log)$' }
     if ($privateFiles) { throw 'Unexpected local configuration or data in bundle.' }
 
-    & $Python -I (Join-Path $PSScriptRoot 'notices.py') $bundle --check-qt
+    & $Python -I (Join-Path $root 'packaging\notices.py') $bundle --check-qt
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$bundle\THIRD-PARTY-NOTICES.txt")) {
         throw 'Missing third-party license notices.'
     }

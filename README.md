@@ -18,7 +18,7 @@
 
 ## 快速启动
 
-**Windows 10 / 11 x64** 用户无需安装 Python、编辑配置文件或打开终端。
+**Windows 10（1809 起）/ 11 x64** 用户无需安装 Python、编辑配置文件或打开终端。
 
 1. 在 [GitHub Releases](https://github.com/YufeiWang-cn/career-task-agent/releases/latest) 下载名称为 `CareerTask-Setup-版本号.exe` 的安装包，双击并按向导安装。当前版本未签名，请先阅读[下载与安全提示](docs/windows.md)。
 2. 打开“职行助手”，粘贴自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。首次默认选择求职模式，工作文件夹已预设。
@@ -28,7 +28,9 @@
 
 已安装的用户可点“检查更新”，保存未发送的内容，退出应用后运行新版安装包即可升级。v0.2.1 起，还可从“关于 → 管理安装”进入 Windows 应用列表。详见[更新与卸载](docs/windows.md#更新与卸载)。
 
-**一套应用，两种工作模式。** Windows 版直接打开本机窗口。代码、工具参数、结果和补丁都能[全屏查看](docs/windows.md#阅读与操作)。需要调整模型预算或排查工具调用时，在同一窗口开启[开发者模式](docs/developers.md)。右图展示了开启后的“运行检查”。macOS 和 Linux 目前提供[源码启动方式](#给开发者)。
+**一套应用，两种工作模式。** Windows 版直接打开本机窗口。代码、工具参数、结果和补丁都能[全屏查看](docs/windows.md#阅读与操作)。需要调整模型预算或排查工具调用时，在同一窗口开启[开发者模式](docs/developers.md)。右图展示了开启后的“运行检查”。
+
+**使用 Mac 或 Linux？** 可从[源码启动](#给开发者)，也可按[桌面安装包指南](docs/desktop-packages.md)在对应系统制作 Apple 芯片或 Intel Mac 的 DMG、Ubuntu 24.04 的 x64 或 ARM64 安装包。GitHub Releases 当前只提供 Windows 安装程序。
 
 > [!IMPORTANT]
 > 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。

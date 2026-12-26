@@ -2,7 +2,7 @@
 
 [下载职行助手](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
 
-Windows 10 / 11 x64 用户下载一次安装包，后续从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，不需要 Python、命令行、浏览器工作台或本地网页服务。模型对话需要联网。macOS 和 Linux 暂无正式安装包，开发者可从[源码](../README.md#给开发者)运行。
+Windows 10（1809 起）/ 11 x64 用户下载一次安装包，后续从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，不需要 Python、命令行、浏览器工作台或本地网页服务。模型对话需要联网。macOS 和 Linux 用户请查看[桌面安装包指南](desktop-packages.md)。
 
 ## 下载与安装
 

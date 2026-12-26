@@ -110,6 +110,35 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaisesRegex(UpdateError, "当前系统的安装包"):
                 check_update("0.1.0", platform=platform)
 
+    def test_architecture_specific_installer_requires_matching_name_and_download_url(self):
+        for system, machine, suffix in (
+            ("darwin", "x86_64", "macos-x86_64.dmg"),
+            ("darwin", "arm64", "macos-arm64.dmg"),
+            ("linux", "AMD64", "linux-amd64.deb"),
+            ("linux", "aarch64", "linux-arm64.deb"),
+        ):
+            with self.subTest(machine=machine), patch("deepseek_agent.updates.machine", return_value=machine):
+                name = f"CareerTask-1.10.0-{suffix}"
+                data = release()
+                asset = dict(data["assets"][0], name=name,
+                             browser_download_url=f"{RELEASES}/download/v1.10.0/{name}")
+                self.serve(dict(data, assets=[asset]))
+                self.assertEqual(check_update("0.2.2", platform=system).version, "1.10.0")
+                self.serve(dict(data, assets=[dict(asset, browser_download_url="https://invalid")]+data["assets"]))
+                with self.assertRaisesRegex(UpdateError, "无法核实"):
+                    check_update("0.2.2", platform=system)
+                other = "arm64" if machine in ("x86_64", "AMD64") else "x86_64"
+                with patch("deepseek_agent.updates.machine", return_value=other):
+                    self.serve(dict(data, assets=[asset]))
+                    with self.assertRaisesRegex(UpdateError, "当前系统的安装包"):
+                        check_update("0.2.2", platform=system)
+
+    def test_unknown_linux_architecture_does_not_query_releases(self):
+        with patch("deepseek_agent.updates.machine", return_value="unknown"):
+            with self.assertRaisesRegex(UpdateError, "架构"):
+                check_update("0.2.2", platform="linux")
+        self.connect.assert_not_called()
+
     def test_unsupported_system_or_bad_current_version_fails_before_network(self):
         for platform, version in (("other", "0.1.0"), ("", "0.1.0"), ("win32", "1.0.dev")):
             with self.subTest(platform=platform), self.assertRaises(UpdateError):

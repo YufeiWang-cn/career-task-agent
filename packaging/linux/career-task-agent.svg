@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="pine" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#167866"/>
+      <stop offset="1" stop-color="#083832"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#deffef"/>
+      <stop offset="1" stop-color="#78e6bd"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="118" height="118" rx="29" fill="url(#pine)"/>
+  <path transform="translate(22 22) scale(1.75)" fill="url(#mint)" fill-rule="evenodd"
+        d="M22 1q2-1 4 0l17 10q2 1 2 3v20q0 2-2 3L26 47q-2 1-4 0L5 37q-2-1-2-3V14q0-2 2-3z M24 8l-4.5 11.5L8 24l11.5 4.5L24 40l4.5-11.5L40 24l-11.5-4.5Z"/>
+</svg>

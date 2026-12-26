@@ -6,16 +6,16 @@ import sys
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
+from platform import machine
 
 
 _REPOSITORY = "YufeiWang-cn/career-task-agent"
 _RELEASES = f"https://github.com/{_REPOSITORY}/releases"
 LATEST_RELEASE_PAGE = f"{_RELEASES}/latest"
 _MAX_RESPONSE_BYTES = 512 * 1024
-_INSTALLERS = {
-    "win32": "CareerTask-Setup-{}.exe",
-    "darwin": "CareerTask-{}.dmg",
-    "linux": "CareerTask-{}.AppImage",
+_ARCHITECTURES = {
+    "amd64": "x86_64", "x86_64": "x86_64",
+    "aarch64": "arm64", "arm64": "arm64",
 }
 _VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
@@ -76,11 +76,23 @@ def _latest_release() -> dict[str, object]:
     return release
 
 
+def _installer_names(platform: str) -> tuple[str, ...]:
+    if platform == "win32":
+        return ("CareerTask-Setup-{}.exe",)
+    if platform not in ("darwin", "linux"):
+        raise UpdateError("当前系统暂无对应安装包。")
+    arch = _ARCHITECTURES.get(machine().lower())
+    if arch is None:
+        raise UpdateError("当前处理器架构暂无对应安装包。")
+    if platform == "darwin":
+        return ("CareerTask-{}-macos-" + arch + ".dmg", "CareerTask-{}.dmg")
+    deb_arch = "amd64" if arch == "x86_64" else "arm64"
+    return ("CareerTask-{}-linux-" + deb_arch + ".deb", "CareerTask-{}.AppImage")
+
+
 def check_update(current_version: str, *, platform: str | None = None) -> UpdateInfo | None:
     """同步检查当前系统的稳定版。已是最新时返回 None，无法确认时抛出 UpdateError。"""
-    installer = _INSTALLERS.get(sys.platform if platform is None else platform)
-    if installer is None:
-        raise UpdateError("当前系统暂无对应安装包。")
+    installers = _installer_names(sys.platform if platform is None else platform)
     current = _version_numbers(current_version.removeprefix("v"))
     release = _latest_release()
     tag = release.get("tag_name")
@@ -95,12 +107,15 @@ def check_update(current_version: str, *, platform: str | None = None) -> Update
     page = f"{_RELEASES}/tag/{tag}"
     if release.get("html_url") != page:
         raise UpdateError("发布页地址与官方仓库不一致，已停止检查。")
-    name = installer.format(version)
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise UpdateError("无法确认新版本的安装包信息。")
-    matches = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
-    if not matches:
+    for installer in installers:
+        name = installer.format(version)
+        matches = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
+        if matches:
+            break
+    else:
         raise UpdateError("新版本暂未提供当前系统的安装包。")
     asset = matches[0]
     size = asset.get("size")

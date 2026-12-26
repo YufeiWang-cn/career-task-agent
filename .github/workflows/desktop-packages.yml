@@ -1,0 +1,69 @@
+name: 构建桌面安装包
+
+on:
+  workflow_dispatch:
+    inputs:
+      save_packages:
+        description: 通过检查后将安装包和 SHA-256 保存到 Actions 一天
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master_wyf'
+    name: ${{ matrix.platform }} · ${{ matrix.arch }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, platform: macos, arch: arm64, python_arch: arm64, ext: dmg}
+          - {runner: macos-15-intel, platform: macos, arch: x86_64, python_arch: x64, ext: dmg}
+          - {runner: ubuntu-24.04, platform: linux, arch: amd64, python_arch: x64, ext: deb}
+          - {runner: ubuntu-24.04-arm, platform: linux, arch: arm64, python_arch: arm64, ext: deb}
+    runs-on: ${{ matrix.runner }}
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.python_arch }}
+      - name: 准备 Linux 桌面运行库
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          packages=$(python -I packaging/linux/build.py --apt-packages)
+          read -ra deps <<< "$packages"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${deps[@]}"
+      - name: 安装构建依赖
+        run: python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging pillow
+      - name: 自检源码入口
+        run: python packaging/desktop.py --self-check
+      - name: 制作并挂载检查 macOS 磁盘映像
+        if: runner.os == 'macOS'
+        run: python -I packaging/macos/build.py --arch ${{ matrix.arch }}
+      - name: 制作 Linux 安装包并检查安装与卸载
+        if: runner.os == 'Linux'
+        run: python -I packaging/linux/build.py --arch ${{ matrix.arch }} --test-install
+      - name: 核对安装包与摘要文件
+        working-directory: dist
+        run: shasum -a 256 -c CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}.sha256
+      - uses: actions/upload-artifact@v7
+        if: inputs.save_packages
+        with:
+          name: CareerTask-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
+            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

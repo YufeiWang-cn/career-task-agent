@@ -69,6 +69,8 @@ CLI / 经典 Tk ─────────────────────�
 
 Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分别加载会话和档案，密钥与开发者选项仍共用。个人数据目录在 macOS 为 `~/Library/Application Support/CareerTask`，Linux 使用 `$XDG_DATA_HOME/career-task-agent`，默认 `~/.local/share/career-task-agent`。只有 Windows 使用当前用户的 DPAPI 保存 API Key，其他平台需在启动时填写。工作区不能与个人数据目录重叠，安装版还会检查程序目录。
 
+三种桌面构建共用 `packaging/desktop.py` 和 `packaging/notices.py`。各自的打包脚本在目标系统上运行，按实际动态库检查 Qt 模块与源码清单。更新检查按系统和处理器选择对应的 DMG 或 DEB，保留原有通用 DMG、AppImage 和 Windows EXE 的命名兼容性。GitHub Actions 的[手动构建](desktop-packages.md)不会修改 Releases。
+
 通用模式在数据根目录保存 `sessions/`、`projects.json` 和 `runs/`。求职模式在 `career/<档案 ID>/` 下保存同名内容和 `profile.sqlite3`。简历副本及导出报告保存在用户工作区。
 
 开发者模式可调整工具加载、模型调用和输出上限、执行步数及自定义指令，沿用当前模式的工具白名单与审批规则。求职模式无命令工具。安装版通用模式可执行允许的 Git 命令，本地 Python 命令会被拒绝，避免把指向应用自身的 `sys.executable` 当成解释器。源码 Qt 使用本地解释器。读取项目配置的入口还可选 Docker 隔离执行 Python。
