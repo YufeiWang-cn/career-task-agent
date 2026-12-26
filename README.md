@@ -18,7 +18,7 @@
 
 ## 快速启动
 
-在项目目录中使用 Python 3.10 或更高版本。以下命令使用 PowerShell，其他环境见[安装与配置](docs/usage.md)。
+推荐使用 Python 3.10，最低要求也为 Python 3.10。以下命令使用 PowerShell，其他环境见[安装与配置](docs/usage.md)。
 
 ```powershell
 python -m pip install -e .
