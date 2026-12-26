@@ -3,9 +3,10 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
-from threading import Thread
+from threading import Thread, current_thread
 from unittest.mock import patch
 
 from _path_setup import add_src_to_path
@@ -16,6 +17,7 @@ from deepseek_agent.agent import Agent
 from deepseek_agent.config import Settings
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import ReasoningDelta, TextDelta, ToolCallRequest
+from deepseek_agent.tools import ReadWebPageTool, TavilyExtractClient, ToolRegistry
 from deepseek_agent.web.controller import ApprovalGate, PAGE_SIZE, Workbench
 from deepseek_agent.web.server import LocalServer
 
@@ -39,7 +41,7 @@ class OfflineModel:
 
 
 class WorkbenchTests(unittest.TestCase):
-    def start(self, *, career=False):
+    def start(self, *, career=False, tools=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -56,6 +58,7 @@ class WorkbenchTests(unittest.TestCase):
         self.agent = Agent(
             settings,
             model=self.model,
+            tools=tools,
             confirmer=self.gate,
             session_store=JsonSessionStore(self.root / "sessions"),
             project_store=JsonProjectStore(self.root / "projects.json"),
@@ -280,7 +283,198 @@ class WorkbenchTests(unittest.TestCase):
             self.assertFalse((self.root / (name + ".txt")).exists())
         self.assertEqual(self.model.calls, 1)
         history = self.api("history")["messages"]
-        self.assertEqual(sum(m["role"] == "tool" for m in history), 3)
+        self.assertEqual(
+            [m["status"] for m in history if m["role"] == "tool"],
+            ["succeeded", "rejected", "skipped"],
+        )
+        self.assertNotIn("third", [event.get("id") for event in rest])
+
+    def test_stop_after_page_dispatch_distinguishes_unknown_result_from_skipped_page(self):
+        workers = []
+
+        def stop_in_transport(body, headers, timeout_seconds):
+            workers.append(current_thread())
+            self.gate.cancel()
+            return b'{"results":[]}'
+
+        client = TavilyExtractClient("offline", transport=stop_in_transport)
+        self.start(tools=ToolRegistry([ReadWebPageTool("offline", client=client)]))
+        self.model.responses = [[
+            ToolCallRequest(name, "read_web_page", json.dumps({
+                "urls": [f"https://{name}.example.org/"], "question": "PRIVATE_REQUEST"
+            })) for name in ("one", "two")
+        ]]
+        events = [json.loads(line) for line in self.chat()]
+        for worker in workers:
+            worker.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(events[-1]["status"], "cancelled")
+        history = self.api("history")["messages"]
+        self.assertEqual([m["status"] for m in history if m["role"] == "tool"],
+                         ["result_unknown", "skipped"])
+        self.assertNotIn("PRIVATE_REQUEST", str((events, history)))
+
+    def test_interrupted_history_survives_paging_and_session_switch_with_reused_ids(self):
+        self.start()
+        workbench = self.server.workbench
+        session_id = self.agent.session_id
+        calc = ToolCallRequest("shared", "calculator", '{"expression":"6*7"}')
+        self.model.responses = [
+            [calc],
+            [
+                ReasoningDelta("PRIVATE_REASONING"),
+                ToolCallRequest("second", "calculator", '{"expression":"4+5"}'),
+                ToolCallRequest("shared", "calculator", '{"expression":"PRIVATE_ARGS"}'),
+                *[ToolCallRequest(str(i), "calculator", "{}") for i in range(PAGE_SIZE)],
+            ],
+        ]
+        events = []
+
+        def stop_in_second_batch(event):
+            events.append(event)
+            if event["type"] == "result" and event["id"] == "second":
+                workbench.request("cancel", {"request_id": "batch"})
+
+        with patch.object(self.agent, "history", side_effect=AssertionError("不应复制完整历史")):
+            result = workbench.chat(
+                {"prompt": "分两批", "request_id": "batch"}, lambda: None, stop_in_second_batch
+            )
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual([e["id"] for e in events if e["type"] == "result"], ["shared", "second"])
+        self.api("state", {"action": "new"})
+        self.model.responses = [
+            [ToolCallRequest("shared", "calculator", "{}")], [TextDelta("已结束")]
+        ]
+        list(self.chat())
+        other = self.api("history")["messages"]
+        self.assertEqual([m["status"] for m in other if m["role"] == "tool"], ["failed"])
+
+        latest = self.api("state", {"action": "load", "value": session_id})
+        self.assertGreater(latest["before"], 0)
+        older = self.api("history", {"before": latest["before"]})
+        rows = older["messages"] + latest["messages"]
+        self.assertEqual(
+            [m["status"] for m in rows if m["role"] == "tool"],
+            ["succeeded", "succeeded"] + ["skipped"] * (PAGE_SIZE + 1),
+        )
+        self.assertNotIn("PRIVATE_", str((events, rows)))
+        self.assertNotIn("tool_call_id", str(rows))
+
+    def test_failure_after_recording_before_event_retains_result_and_skipped_status(self):
+        self.start()
+        self.model.responses = [[
+            ToolCallRequest("a", "calculator", '{"expression":"1+1"}'),
+            ToolCallRequest("b", "calculator", '{"expression":"PRIVATE_ARGS"}'),
+        ]]
+        with patch.object(self.agent, "_record_tool_finished", side_effect=OSError("PRIVATE_LOG")):
+            events = [json.loads(line) for line in self.chat()]
+        self.assertEqual([event["type"] for event in events], ["tool", "error"])
+        self.assertTrue(events[-1]["history_preserved"])
+        messages = self.api("history")["messages"]
+        self.assertEqual([m["status"] for m in messages if m["role"] == "tool"],
+                         ["succeeded", "skipped"])
+        self.assertNotIn("PRIVATE_", str((events, messages)))
+
+    def test_failure_while_closing_interrupted_batch_does_not_invite_a_duplicate_run(self):
+        self.start()
+        self.model.responses = [[ToolCallRequest("calc", "calculator", '{"expression":"1+1"}')]]
+        with (
+            patch.object(self.agent, "_record_tool_finished", side_effect=OSError("PRIVATE_LOG")),
+            patch.object(self.agent, "_close_interrupted_batch", side_effect=ValueError("PRIVATE_END")),
+        ):
+            events = [json.loads(line) for line in self.chat()]
+        self.assertIsNone(self.agent.last_turn_outcome)
+        self.assertTrue(events[-1]["history_preserved"])
+        self.assertNotIn("PRIVATE_", str(events))
+        self.assertFalse(self.server.workbench._statuses)
+
+    def test_chat_start_failure_cannot_reuse_previous_retained_outcome(self):
+        self.start()
+        self.model.responses = [
+            [ToolCallRequest("a", "calculator", '{"expression":"3+4"}')], [TextDelta("7")]
+        ]
+        with patch.object(self.agent, "_save_completed_turn", side_effect=OSError("PRIVATE_LOG")):
+            first = [json.loads(line) for line in self.chat()]
+        self.assertTrue(first[-1]["history_preserved"])
+        workbench = self.server.workbench
+        previous = self.api("history")
+        with patch.object(self.agent, "chat", side_effect=RuntimeError("PRIVATE_PROVIDER")):
+            events = [json.loads(line) for line in self.chat()]
+        self.assertFalse(events[-1]["history_preserved"])
+        self.assertEqual(self.api("history"), previous)
+        self.assertIsNone(self.gate.emit)
+        self.assertEqual(len(workbench._statuses), 1)
+
+    def test_interrupted_batch_keeps_only_the_latest_statuses_at_the_cache_limit(self):
+        self.start()
+        workbench = self.server.workbench
+        self.model.responses = [[
+            ToolCallRequest(str(i), "calculator", '{"expression":"1+1"}') for i in range(5)
+        ]]
+
+        def stop_after_first(event):
+            if event["type"] == "result":
+                workbench.request("cancel", {})
+
+        with patch("deepseek_agent.web.controller.STATUS_LIMIT", 3):
+            workbench.chat({"prompt": "停止后续步骤"}, lambda: None, stop_after_first)
+        self.assertEqual(len(workbench._statuses), 3)
+        messages = self.api("history")["messages"]
+        self.assertEqual(
+            [m["status"] for m in messages if m["role"] == "tool"],
+            [None, None, "skipped", "skipped", "skipped"],
+        )
+
+    def test_empty_file_and_reused_id_keep_distinct_statuses_until_eviction(self):
+        self.start()
+        (self.root / "empty.txt").touch()
+        self.model.responses = [
+            [ToolCallRequest("id", "read_text_file", '{"path":"empty.txt"}')], [TextDelta("空")],
+            [ToolCallRequest("id", "calculator", "{}")], [TextDelta("失败")],
+            [ToolCallRequest("id", "calculator", '{"expression":"1+1"}')], [TextDelta("2")],
+        ]
+        with patch("deepseek_agent.web.controller.STATUS_LIMIT", 2):
+            for expected in (["succeeded"], ["succeeded", "failed"], [None, "failed", "succeeded"]):
+                list(self.chat())
+                rows = [m for m in self.api("history")["messages"] if m["role"] == "tool"]
+                self.assertEqual([m["status"] for m in rows], expected)
+                self.assertEqual(rows[0]["content"], "")
+
+    def test_statuses_require_a_complete_match_with_the_latest_retained_turn(self):
+        self.start()
+        workbench = self.server.workbench
+        self.model.responses = [
+            [ToolCallRequest("a", "calculator", '{"expression":"2+2"}'),
+             ToolCallRequest("b", "calculator", '{"expression":"2+3"}')],
+            [TextDelta("完成")],
+        ]
+        list(self.chat())
+        outcome = self.agent.last_turn_outcome
+        first, last = outcome.tool_records
+        workbench._statuses.clear()
+        for invalid in (
+            replace(outcome, session_id="other"),
+            replace(outcome, history_preserved=False),
+            replace(outcome, tool_records=(replace(first, call_id="wrong"), last)),
+            replace(outcome, tool_records=(replace(first, tool_name="wrong"), last)),
+            replace(outcome, tool_records=(replace(first, model_result="wrong"), last)),
+        ):
+            workbench._remember_statuses(invalid)
+            self.assertFalse(workbench._statuses)
+        self.agent._conversation.add_user("下一轮")
+        workbench._remember_statuses(outcome)
+        self.assertFalse(workbench._statuses)
+
+    def test_page_change_during_status_lookup_does_not_replace_terminal_event(self):
+        self.start()
+        self.model.responses = [
+            [ToolCallRequest("id", "calculator", '{"expression":"1+1"}')], [TextDelta("2")]
+        ]
+        with patch.object(self.agent, "history_page", side_effect=ValueError("PRIVATE_PAGE")):
+            result = self.server.workbench.chat({"prompt": "计算"}, lambda: None, lambda _: None)
+        self.assertEqual(result, {"type": "done", "status": "completed"})
+        self.assertFalse(self.server.workbench._statuses)
 
     def test_denial_leaves_file_untouched_and_returns_result_to_model(self):
         self.start()

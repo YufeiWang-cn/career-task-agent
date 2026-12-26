@@ -52,8 +52,27 @@ Object.defineProperty(globalThis, "navigator", {
 get("reader").append(new Element("pre"));
 get("approval").append(get("confirm-preview"));
 const source = await readFile(new URL("../src/deepseek_agent/web/static/render.js", import.meta.url));
-const { format, message, approvalPreview, shrinkApproval } =
+const { format, message, updateTrace, approvalPreview, shrinkApproval } =
   await import("data:text/javascript;base64," + source.toString("base64"));
+
+test("实时工具结果和重新载入的历史使用相同的状态标签", () => {
+  for (const [status, text, tone] of [
+    ["succeeded", "成功", "ok"], ["rejected", "已拒绝", "warn"],
+    ["skipped", "已跳过", "warn"], ["result_unknown", "结果待核对", "warn"],
+  ]) {
+    const item = { role: "tool", name: "read_text_file", status, content: "" };
+    const live = message({ ...item, status: "running" });
+    live.open = true;
+    updateTrace(live, item);
+    assert.equal(live.open, true);
+    for (const card of [live, message(item)]) {
+      const label = card.querySelector("summary").querySelector("span");
+      assert.equal(label.textContent, text);
+      assert.equal(label.dataset.tone, tone);
+      assert.equal(card.querySelector("pre").textContent, "暂无返回内容");
+    }
+  }
+});
 
 test("代码和工具详情保持纯文本，复制不丢换行，Esc 恢复原阅读位置", async () => {
   const content = "\t<img src=x onerror=alert(1)>\n" + "长".repeat(1500) + "\n";

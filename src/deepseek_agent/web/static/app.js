@@ -12,6 +12,7 @@ const library = $("library");
 let state;
 let busy = false;
 let activeRequest = null;
+let stoppingRequest = null;
 let needsSelection = false;
 let confirmation;
 let token = location.hash.slice(1);
@@ -68,15 +69,16 @@ mobile.onchange = () => sidebar(!mobile.matches);
 function actions() {
   const locked = !state || busy;
   const sending = Boolean(activeRequest);
+  const stopping = sending && stoppingRequest === activeRequest;
   $("reader-stop").hidden = !sending;
-  $("reader-stop").disabled = !sending;
+  $("reader-stop").disabled = !sending || stopping;
   $("new").disabled = locked;
   for (const id of ["models", "reports", "earlier"]) $(id).disabled = locked || needsSelection;
   $("sessions").inert = locked;
   $("suggestions").inert = locked || needsSelection;
   field.disabled = !state || (busy && !sending);
   field.readOnly = sending;
-  $("send").disabled = !sending && (locked || needsSelection || !field.value.trim());
+  $("send").disabled = stopping || (!sending && (locked || needsSelection || !field.value.trim()));
   $("send").setAttribute("aria-label", sending ? "停止生成" : "发送消息");
   $("send").replaceChildren(icon(sending ? "stop" : "up"));
 }
@@ -296,7 +298,7 @@ function ask(event) {
   approvalPreview(event);
   approval.querySelector("p").hidden = true;
   // 停止请求可能已发出，迟到的确认事件不能重新启用授权按钮。
-  lockApproval($("send").disabled);
+  lockApproval(stoppingRequest === activeRequest);
   approval.showModal();
 }
 async function decide(allow) {
@@ -307,7 +309,7 @@ async function decide(allow) {
     await api("confirm", { id, allow });
     if (id === confirmation) closeApproval();
   } catch (error) {
-    if (id !== confirmation) return;
+    if (id !== confirmation || stoppingRequest) return;
     approvalError(error.message);
   }
 }
@@ -376,14 +378,14 @@ async function stream(prompt, requestId) {
         const trace = message({ role: "tool", name: event.name, status: "running" });
         traces.set(event.id, trace);
         messages.append(trace);
-        $("activity").textContent = "正在调用 " + event.name;
+        if (stoppingRequest !== requestId) $("activity").textContent = "正在调用 " + event.name;
       } else if (event.type === "result") {
         // 工具串行执行。后端超时拒绝也会产生 result，不能让旧审批继续可点。
         closeApproval();
         const trace = traces.get(event.id);
         if (trace) updateTrace(trace, event);
         else messages.append(message({ ...event, role: "tool" }));
-        $("activity").textContent = "正在整理结果…";
+        if (stoppingRequest !== requestId) $("activity").textContent = "正在整理结果…";
       } else if (event.type === "plan") showPlan(event.plan);
       else if (event.type === "confirm") ask(event);
       else if (event.type === "error" || event.type === "done") return event;
@@ -397,8 +399,9 @@ async function stream(prompt, requestId) {
 
 async function cancel() {
   const requestId = activeRequest;
-  if (!requestId || $("send").disabled) return;
-  $("reader-stop").disabled = $("send").disabled = true;
+  if (!requestId || stoppingRequest === requestId) return;
+  stoppingRequest = requestId;
+  actions();
   if (approval.open) lockApproval(true);
   $("activity").textContent = "正在停止…";
   try {
@@ -406,10 +409,11 @@ async function cancel() {
     if (activeRequest === requestId) closeApproval();
   } catch (error) {
     if (activeRequest === requestId) {
+      stoppingRequest = null;
       if (approval.open) approvalError("停止请求未送达。" + error.message);
       else notice(error.message);
       $("activity").textContent = "停止请求未送达";
-      $("reader-stop").disabled = $("send").disabled = false;
+      actions();
     }
   }
 }
@@ -453,6 +457,7 @@ $("composer").onsubmit = async event => {
   } finally {
     closeApproval();
     activeRequest = null;
+    stoppingRequest = null;
     actions();
     try {
       if (admitted) await syncHistory();
