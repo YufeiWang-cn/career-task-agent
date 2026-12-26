@@ -107,6 +107,8 @@ def freeze(stage: Path, bundle: Path, release: str) -> None:
         "CareerTask",
         "--paths",
         str(ROOT / "src"),
+        "--additional-hooks-dir",
+        str(HERE / "hooks"),
         "--add-data",
         "icon.ico:deepseek_agent",
         "--add-data",
@@ -167,17 +169,25 @@ def inspect_bundle(bundle: Path, release: str, arch: str) -> None:
     if (resources / "desktop-version.txt").read_text(encoding="ascii").strip() != release:
         raise RuntimeError("Desktop version and package version differ")
 
-    # Offscreen alone does not detect missing XCB dependencies on a graphical desktop.
-    plugins = internal / "PySide6/Qt/plugins/platforms"
-    for plugin in (
-        plugins / "libqoffscreen.so",
-        plugins / "libqxcb.so",
-        *plugins.glob("libqwayland*.so"),
-    ):
+    check_qt_plugins(internal, arch)
+
+
+def check_qt_plugins(internal: Path, arch: str) -> None:
+    """Offscreen startup alone misses desktop backends and lazy image decoders."""
+    plugins = internal / "PySide6/Qt/plugins"
+    platforms = plugins / "platforms"
+    images = plugins / "imageformats"
+    required = {
+        platforms / "libqoffscreen.so",
+        platforms / "libqxcb.so",
+        images / "libqico.so",
+    }
+    for plugin in sorted(required.union(platforms.glob("libqwayland*.so"), images.glob("*.so"))):
         check_elf(plugin, arch)
         report = subprocess.check_output(
             ["/usr/bin/ldd", plugin],
             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "LD_LIBRARY_PATH": str(internal)},
+            stderr=subprocess.STDOUT,
             text=True,
         )
         if "not found" in report:

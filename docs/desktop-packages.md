@@ -46,3 +46,20 @@ python -I packaging/linux/build.py --arch amd64
 产物位于仓库的 `dist` 目录。运行器和平台要求参见 [GitHub 托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)、[Qt 6.10 平台支持表](https://doc.qt.io/qt-6.10/supported-platforms.html)和 [Qt Linux 运行库](https://doc.qt.io/qt-6.10/linux-requirements.html)。
 
 构建前可运行 `python packaging/desktop.py --self-check`，构建后脚本会对包内程序再次执行同一检查。检查包括 SDK 的聊天补全接口、分片工具调用和用量统计，能发现只在首次对话时才加载的依赖缺失。模型响应来自内存，无法据此判断真实密钥、网络或模型服务是否可用。
+
+### Ubuntu 图像插件
+
+Ubuntu 24.04 为 amd64 和 ARM64 提供 [libtiff6](https://packages.ubuntu.com/en/noble/libs/libtiff6)。在 0.2.2 的两份 DEB 中，[Qt 的可选 TIFF 插件](https://doc.qt.io/qt-6/qtimageformats-index.html)依赖不同。下表说明从当前源码重新构建时的处理方式。
+
+| 处理器 | 原插件需要的库 | 新构建的处理 |
+| --- | --- | --- |
+| Intel / AMD 64 位 | `libtiff.so.5` | 跳过依赖旧版库的 TIFF 插件，无需另外安装旧版库。 |
+| ARM 64 位 | `libtiff.so.6` | 保留兼容的 TIFF 插件，检查它依赖的库能否加载。 |
+
+应用图标使用 ICO。构建脚本要求 ICO 插件存在，并逐个检查随包图像插件的架构和动态库。若日志显示 `not found`，先根据报错中的插件路径和库名核对目标系统的依赖。不要把不同主版本的动态库互相改名或创建替代链接。
+
+在装好项目开发依赖的 Windows、macOS 或 Linux 环境中，可用以下命令离线检查打包规则。它使用模拟的依赖报告，不安装 DEB。真实的动态库解析和安装检查需要在对应架构的 Ubuntu 上完成。
+
+```bash
+python -I packaging/linux/test_build.py
+```

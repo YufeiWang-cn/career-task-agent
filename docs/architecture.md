@@ -61,6 +61,12 @@ CLI / 经典 Tk ─────────────────────�
 
 `CareerService.current_user` 保留为兼容属性，含义是“本轮用户原话”，并非身份。运行时现在显式绑定包含 profile/session/run/turn 标识与用户输入的 `RunContext`。每个 Agent 拥有自己的服务实例，不能作为多用户共享实例使用。
 
+## Ubuntu 桌面包的依赖检查
+
+[Linux 构建脚本](../packaging/linux/build.py)在打包时通过 [PyInstaller 钩子](https://pyinstaller.org/en/stable/hooks.html)收集 QtGui 依赖。[项目钩子](../packaging/linux/hooks/hook-PySide6.QtGui.py)沿用默认收集结果，仅对图像目录的 `libqtiff.so` 读取 ELF 动态段。只有 `DT_NEEDED` 明确列出 `libtiff.so.5` 时才跳过这个可选插件。筛选依据是插件的实际依赖，换用兼容版本后同一处理器也能保留 TIFF 支持。
+
+`check_qt_plugins` 要求离屏、XCB 和 ICO 插件存在。它同时检查随包的 Wayland 平台插件和所有图像格式插件，先比对 ELF 目标架构，再以包内运行库目录为优先搜索路径调用 `ldd`。打包前、解包后以及托管运行器安装后共用这一步。运行器预装的系统库也能参与解析，因此仍需在目标系统上确认安装依赖是否齐全。详见[维护者构建指南](desktop-packages.md#ubuntu-图像插件)。
+
 ## 配置与存储
 
 `workspace_root` 限定文件工具的工作区，`storage_root` 决定应用数据的位置。默认存储按下表选择。

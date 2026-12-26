@@ -33,6 +33,9 @@ jobs:
       - name: 检查原生桌面启动
         run: python packaging/desktop.py --self-check
 
+      - name: 离线检查 Ubuntu 打包规则
+        run: python -I packaging/linux/test_build.py
+
       - name: 检查可选工作台阅读功能
         run: node --test tests/web_reader.test.mjs
 

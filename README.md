@@ -66,7 +66,7 @@
 
 ## 给开发者
 
-[Python API 与离线示例](docs/developers.md) · [源码配置](docs/usage.md) · [评测方法](evals/career/README.md) · [Windows 构建](docs/windows.md#从源码构建)
+[Python API 与离线示例](docs/developers.md) · [源码配置](docs/usage.md) · [评测方法](evals/career/README.md) · [Windows 构建](docs/windows.md#从源码构建) · [macOS 与 Ubuntu 构建](docs/desktop-packages.md#维护者构建)
 
 推荐使用 Python 3.10，最低要求也为 Python 3.10。在仓库根目录执行以下 PowerShell 命令。离线示例使用临时目录，无需模型密钥。
 
@@ -103,6 +103,7 @@ python main.py
 ```powershell
 python -m pip install -e ".[dev,desktop]"
 python packaging/desktop.py --self-check
+python -I packaging/linux/test_build.py
 python -m ruff check src tests
 python -m mypy
 python -m coverage run tests/run_suite.py
