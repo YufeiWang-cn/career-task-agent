@@ -38,7 +38,7 @@ class LocalServer(ThreadingHTTPServer):
         return f"{self.origin}/#{self.token}"
 
     def server_close(self) -> None:
-        self.workbench.request("cancel", {})
+        self.workbench.close()
         super().server_close()
 
 

@@ -32,6 +32,8 @@ CLI / Tk ───────────────────────�
 | `bootstrap.py` | 应用级依赖装配；选择具体模型、存储和业务扩展 |
 | `runtime/engine.py` | 模型/工具循环、计划边界、中断记录和会话保存；不直接导入求职或界面模块 |
 | `runtime/contracts.py` | 不可变 `RunContext` 与业务上下文扩展协议 |
+| `runtime/tool_feedback.py` | 根据本轮工具状态给出纠错提示，识别重复失败、拒绝及结果未知的请求 |
+| `tools/discovery.py` | 在当前模式允许的目录中检索工具，控制每次请求需要携带的定义 |
 | `career/commands.py` | UI 和工具共用的类型化命令与确认策略 |
 | `career/application.py` | 业务命令分发、确认前置条件、用户输入来源检查、导出协调 |
 | `career/use_cases.py` | 事实修订、报告校验、审阅和召回；通过事务协议操作数据 |
@@ -73,11 +75,32 @@ Tk 的 `AgentChatRunner` 和 CLI 使用统一 `AgentEvent` 流展示文本、工
 
 Web 将进程内事件转成 NDJSON。文本、计划、工具开始和结果分别推送，客户端按工具 ID 关联记录。运行结束由单独的 `done` 或 `error` 表示。历史分页排除系统提示、模型推理字段和调用参数，工具返回的正文仍可能含有私密信息。断线后需核对已保存的历史，当前没有断点续传。
 
+## 工具发现与失败反馈
+
+`AGENT_TOOL_MODE=all` 保持原有行为。选择 `search` 后，装配层先建立通用或求职工具白名单，再生成可检索目录。初始请求保留计划、时间、计算器和模式常用的读取工具。未配置的联网工具及求职白名单外的写文件、命令工具都不会进入目录。外部注入的注册表由调用方管理，可在注册完成后显式调用 `enable_search(always)`。
+
+例如模型可以用 `{"query":"写入文件"}` 检索。客户端按完整名称、工具名中的单词、中文相邻字和描述匹配，按得分降序、同分按名称排序。精确命中只开一项，关键词最多开三项。命中的定义在后续模型请求中可见，新轮次重置。加载定义不会执行工具，也不会绕开审批、工作区限制、调用额度或收尾范围。
+
+通用模式关闭联网时，初始定义从 10 项减到 6 项。以 UTF-8 紧凑 JSON 计，工具列表从 6,291 字节降至 3,450 字节。这只衡量工具定义的传输体积。每个检索步骤都可能增加一次模型往返，尚未用真实模型比较整体成本或任务成功率。
+
+运行时按工具名称及规范化 JSON 参数识别重复调用，忽略对象键顺序、缩进和调用 ID。原始错误与参数不会被复制到系统提示。
+
+| 工具结果 | 下一步 |
+| --- | --- |
+| 第一次失败 | 提示检查参数和前置条件，允许换参数或方法 |
+| 同一请求连续失败两次 | 跳过后续原样请求，返回配对结果，引导模型调整策略或说明阻碍 |
+| 用户拒绝或结果未知 | 本轮拦截相同请求。结果未知时提示先只读核对 |
+| 成功 | 清除普通失败计数。已拒绝或结果未知的请求仍受本轮保护 |
+
+该策略在本轮结束时清空，不替代跨轮业务幂等。模型是否实际给出有效替代方案仍需评测。用 `python tests/run_suite.py --pattern test_tool_discovery.py` 和 `python tests/run_suite.py --pattern test_tool_feedback.py` 可离线复核。
+
 ## 设计参考
 
 | 资料 | 本项目采用的做法 |
 | --- | --- |
 | [腾讯 tRPC-Agent-Go 事件模型](https://trpc-group.github.io/trpc-agent-go/zh/event/) | 区分消息分片、工具结果与整轮完成。入口共享事件语义，各自决定展示形式。 |
+| [字节 CloudWeGo Eino ToolSearch](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/eino_adk_chatmodelagentmiddleware/middleware_toolsearch/) 与 [Anthropic 工具检索](https://www.anthropic.com/engineering/advanced-tool-use) | 仅让模型看到常用工具和一份检索目录，按需增加定义。本项目采用本地关键词排序。 |
+| [Google ADK 循环控制](https://adk.dev/agents/workflow-agents/loop-agents/) 与 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) | 将执行、结果反馈和停止条件拆开。失败反馈复用下一次请求，步数和模型额度继续约束整个过程。 |
 | [字节 CloudWeGo Eino 人工介入](https://www.cloudwego.io/zh/docs/eino/core_modules/eino_adk/agent_hitl/) 与 [OpenAI Agents SDK 审批流程](https://openai.github.io/openai-agents-python/human_in_the_loop/) | 服务端保存待审操作，界面只能批准或拒绝对应请求。这里只保留进程内状态。 |
 | [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) | 区分流式中间片段、工具结束和用量统计。截断的工具批次不会执行。 |
 

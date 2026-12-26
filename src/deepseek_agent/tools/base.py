@@ -71,6 +71,7 @@ class Tool(ABC):
 
     name: str
     description: str
+    search_terms: tuple[str, ...] = ()
     confirmation_description: str | None = None
     parameters: JsonObject
     requires_confirmation: bool = False

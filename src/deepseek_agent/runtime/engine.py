@@ -462,7 +462,7 @@ class AgentRuntime:
             status=RunStatus.FAILED,
             progress=progress,
             pending_result="本轮因调用失败而中断，本工具未执行。",
-            final_message=f"本轮因调用失败而中断：{error}",
+            final_message="本轮因调用失败而中断。已保留工具记录，请核对结果后再继续。",
             error_message=str(error),
         )
         if records_preserved:
@@ -558,6 +558,8 @@ class AgentRuntime:
             interrupted: ToolExecutionInterrupted | None = None
             if pause_reached:
                 record = self._tool_executor.skip(request, "计划已到达暂停边界，本工具未执行。")
+            elif reason := self._turn_state.tool_feedback.skip_reason(request):
+                record = self._tool_executor.skip(request, reason)
             else:
                 try:
                     record = self._tool_executor.execute(
@@ -835,6 +837,7 @@ class AgentRuntime:
                 str(first.get("content", ""))
                 + self._runtime_date_context(self._clock())
                 + (self._business.runtime_context() if self._business is not None else "")
+                + ("" if finalization else self._turn_state.tool_feedback.runtime_context())
             )
             messages[0] = first
         history_length = len(self._conversation.messages)

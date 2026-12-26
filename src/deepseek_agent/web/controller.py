@@ -1,5 +1,6 @@
 """浏览器的操作与事件契约。HTTP 层不直接操作会话或执行业务命令。"""
 
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Event, Lock
@@ -38,10 +39,23 @@ class ApprovalGate:
         self._pending: str | None = None
         self._allowed = False
         self._timeout = timeout
+        self._active: str | None = None
         self.emit: Emit | None = None
 
-    def cancel(self) -> None:
+    def begin(self, request_id: str) -> None:
         with self._lock:
+            self._active = request_id
+            self.cancelled.clear()
+
+    def finish(self) -> None:
+        with self._lock:
+            self._active = None
+            self.emit = None
+
+    def cancel(self, request_id: str | None = None) -> None:
+        with self._lock:
+            if request_id is not None and request_id != self._active:
+                raise BusyError("停止请求与当前任务不匹配。")
             self.cancelled.set()
             self._answered.set()
 
@@ -92,6 +106,16 @@ class Workbench:
         self._agent = agent
         self._gate = gate
         self._lock = Lock()
+        # 只保存状态，使用消息位置区分模型在多轮中重复使用的工具 ID。
+        self._statuses: OrderedDict[tuple[str, int, str], str] = OrderedDict()
+
+    def close(self) -> None:
+        self._gate.cancel()
+
+    def _check_session(self, data: Payload) -> None:
+        if ("expected_session_id" in data
+                and data["expected_session_id"] != self._agent.session_id):
+            raise BusyError("活动会话已切换，本次操作未执行。")
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -104,12 +128,13 @@ class Workbench:
 
     def request(self, route: str, data: Payload) -> Payload:
         if route == "cancel":
-            self._gate.cancel()
+            self._gate.cancel(_required(data, "request_id") if "request_id" in data else "")
             return {"ok": True}
         if route == "confirm":
             self._gate.answer(data)
             return {"ok": True}
         with self._exclusive():
+            self._check_session(data)
             if route == "state":
                 return self._state(data)
             if route == "history":
@@ -123,11 +148,15 @@ class Workbench:
             raise ValueError("历史位置无效。")
         start, history = self._agent.history_page(PAGE_SIZE, before)
         # 只投影可见字段，尤其不能发送 reasoning_content 和历史工具参数。
-        messages = [
-            dict(role=m["role"], content=m["content"], name=m.get("name"))
-            for m in history
-            if m.get("role") in ("user", "assistant", "tool") and m.get("content")
-        ]
+        messages = []
+        for position, m in enumerate(history, start=start):
+            if m.get("role") not in ("user", "assistant", "tool") or not m.get("content"):
+                continue
+            row = dict(position=position, role=m["role"], content=m["content"], name=m.get("name"))
+            if m["role"] == "tool":
+                key = (self._agent.session_id, position, m.get("tool_call_id", ""))
+                row["status"] = self._statuses.get(key)
+            messages.append(row)
         return dict(before=start, messages=messages)
 
     def _state(self, data: Payload) -> Payload:
@@ -165,9 +194,12 @@ class Workbench:
 
     def chat(self, data: Payload, start: Callable[[], None], emit: Emit) -> Payload:
         prompt = _required(data, "prompt")
+        request_id = _required(data, "request_id") if "request_id" in data else ""
+        if len(request_id) > 128:
+            raise ValueError("请求标识过长。")
         with self._exclusive():
-            self._gate.cancelled.clear()
-            start()
+            self._check_session(data)
+            self._gate.begin(request_id)
 
             def send(payload: Payload) -> None:
                 try:
@@ -177,20 +209,29 @@ class Workbench:
                     raise
 
             def forward(event: AgentEvent) -> None:
+                if event.tool_record is not None:
+                    position, _ = self._agent.history_page(1)
+                    key = (self._agent.session_id, position, event.tool_record.call_id)
+                    self._statuses[key] = event.tool_record.status.value
+                    if len(self._statuses) > 1024:
+                        self._statuses.popitem(last=False)
                 payload = _present_event(event)
                 if payload is not None:
                     send(payload)
 
             self._gate.emit = send
             try:
+                start()
                 outcome = self._agent.chat(
                     prompt, on_event=forward, should_cancel=self._gate.cancelled.is_set
                 )
                 return dict(type="done", status=outcome.status.value)
-            except AgentCancelledError:
-                return dict(type="done", status="cancelled")
+            except AgentCancelledError as exc:
+                return dict(type="done", status="cancelled",
+                            history_preserved=exc.tool_records_preserved)
             except Exception:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
-                return dict(type="error", message="本轮未完成，请核对历史记录和本地运行日志。")
+                return dict(type="error", history_preserved=self._agent.last_turn_history_preserved,
+                            message="本轮未完成，请核对历史记录和本地运行日志。")
             finally:
-                self._gate.emit = None
+                self._gate.finish()

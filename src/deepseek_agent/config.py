@@ -224,6 +224,7 @@ class Settings:
 
     max_model_calls_per_turn: int = 20
     max_output_tokens: int = 4096
+    tool_mode: str = "all"
 
     # frozen dataclass 自动生成的 repr 会把密钥原样打进日志和异常上下文，
     # 这里改为只显示密钥是否已配置及其长度。
@@ -245,6 +246,8 @@ class Settings:
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} 必须是正整数。")
+        if self.tool_mode not in {"all", "search"}:
+            raise ValueError("AGENT_TOOL_MODE 只能是 all 或 search。")
         if self.agent_mode not in {"general", "career"}:
             raise ValueError("AGENT_MODE 只能是 general 或 career。")
         if not PROFILE_ID_PATTERN.fullmatch(self.career_profile_id):
@@ -474,6 +477,7 @@ class Settings:
 
         return cls(
             agent_mode=os.getenv("AGENT_MODE", "general").strip().lower(),
+            tool_mode=os.getenv("AGENT_TOOL_MODE", "all").strip().lower(),
             career_profile_id=os.getenv("AGENT_CAREER_PROFILE_ID", "default").strip(),
             api_key=api_key,
             base_url=os.getenv(

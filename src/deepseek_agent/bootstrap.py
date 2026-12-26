@@ -110,7 +110,15 @@ def assemble_runtime(
                 web_page_max_content_chars=(settings.web_page_max_content_chars),
             )
         )
-        return business.registry(registry) if business is not None else registry
+        if business is not None:
+            registry = business.registry(registry)
+        # 外部注入的注册表由调用方管理，不能修改共享实例的工具集合。
+        if settings.tool_mode == "search" and tools is None:
+            registry.enable_search({
+                "update_plan", "calculator", "get_current_time",
+                "list_directory", "read_text_file", "career_memory",
+            })
+        return registry
 
     return RuntimeDependencies(
         model=wrapped_model,

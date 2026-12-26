@@ -8,7 +8,8 @@ const approval = $("approval");
 const library = $("library");
 let state;
 let busy = false;
-let sending = false;
+let activeRequest = null;
+let needsSelection = false;
 let confirmation;
 let token = location.hash.slice(1);
 if (token) history.replaceState(null, "", location.pathname);
@@ -28,7 +29,9 @@ async function request(path, data = {}) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.message || "请求失败，HTTP " + response.status);
+    throw Object.assign(new Error(error.message || "请求失败，HTTP " + response.status), {
+      status: response.status,
+    });
   }
   return response;
 }
@@ -42,6 +45,14 @@ function notice(text = "") {
 }
 $("notice").querySelector("button").onclick = () => notice();
 
+function requireSelection(text) {
+  needsSelection = true;
+  $("filter").value = "";
+  renderSessions();
+  if (!mobile.matches) sidebar(true);
+  notice(text + " 请重新选择会话，草稿会保留在原会话中。");
+}
+
 function sidebar(visible) {
   document.body.classList.toggle("open", visible);
   document.body.classList.toggle("collapsed", !visible);
@@ -53,22 +64,24 @@ mobile.onchange = () => sidebar(!mobile.matches);
 
 function actions() {
   const locked = !state || busy;
-  for (const id of ["new", "models", "reports", "earlier"]) $(id).disabled = locked;
+  const sending = Boolean(activeRequest);
+  $("new").disabled = locked;
+  for (const id of ["models", "reports", "earlier"]) $(id).disabled = locked || needsSelection;
   $("sessions").inert = locked;
-  $("suggestions").inert = locked;
+  $("suggestions").inert = locked || needsSelection;
   field.disabled = !state || (busy && !sending);
   field.readOnly = sending;
-  $("send").disabled = !sending && (locked || !field.value.trim());
+  $("send").disabled = !sending && (locked || needsSelection || !field.value.trim());
   $("send").setAttribute("aria-label", sending ? "停止生成" : "发送消息");
   $("send").replaceChildren(icon(sending ? "stop" : "up"));
 }
 field.oninput = () => {
-  if (!sending) $("send").disabled = busy || !field.value.trim();
+  if (!activeRequest) $("send").disabled = busy || needsSelection || !field.value.trim();
 };
 field.onkeydown = event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault();
-    if (!sending) $("composer").requestSubmit();
+    if (!activeRequest) $("composer").requestSubmit();
   }
 };
 document.onkeydown = event => {
@@ -113,7 +126,33 @@ function bottom() {
 $("latest").onclick = bottom;
 viewport.onscroll = () => { $("latest").hidden = atBottom() || !messages.childElementCount; };
 
-function render(next) {
+function render(next, keepHistory = false) {
+  const follow = !keepHistory || atBottom();
+  const scrollTop = viewport.scrollTop;
+  let common = 0;
+  if (keepHistory) {
+    // position 是原始历史中的坐标。仅用可见行数会漏算工具调用等隐藏消息。
+    const older = state.messages.filter(item => item.position < next.before);
+    next.messages = older.concat(next.messages);
+    next.before = Math.min(state.before, next.before);
+    common = older.length;
+    while (common < state.messages.length && common < next.messages.length) {
+      const old = state.messages[common];
+      const row = next.messages[common];
+      if (old.position !== row.position || old.role !== row.role ||
+          old.name !== row.name || old.content !== row.content) break;
+      if (old.status && !row.status) row.status = old.status;
+      if (old.status !== row.status) break;
+      common++;
+    }
+  }
+  // 保留相同前缀的 DOM、展开状态和选择，仅替换本轮临时预览及变化的消息。
+  const opened = [];
+  while (messages.childElementCount > common) {
+    const last = messages.lastElementChild;
+    if (last.matches(".trace")) opened.push(last.open);
+    last.remove();
+  }
   state = next;
   $("title").textContent = state.title || "新建会话";
   $("models").replaceChildren(...state.models.map(name => new Option(name, name)));
@@ -125,10 +164,37 @@ function render(next) {
   renderSessions();
   showPlan(state.plan);
   $("earlier").hidden = !state.before;
-  messages.replaceChildren(...state.messages.map(message));
-  $("welcome").hidden = Boolean(state.messages.length);
-  if (!$("welcome").hidden) welcome(state.career);
-  bottom();
+  for (const item of state.messages.slice(common)) {
+    const node = message(item);
+    if (keepHistory && item.role === "tool" && opened.pop()) node.open = true;
+    messages.append(node);
+  }
+  $("welcome").hidden = Boolean(state.messages.length || state.before);
+  if (!$("welcome").hidden) {
+    welcome(state.career);
+    viewport.scrollTop = 0;
+  } else if (follow) bottom();
+  else viewport.scrollTop = scrollTop;
+  viewport.onscroll();
+}
+
+const olderPage = before => api("history", { before, expected_session_id: state.session_id });
+
+async function syncHistory() {
+  const next = await api("state");
+  if (next.session_id !== state.session_id) {
+    requireSelection("工作台已切换会话。");
+    return;
+  }
+  // 大量工具调用可能使单轮跨越数个分页。补足缺口后再合并，避免截断或重复。
+  const end = (state.messages.at(-1)?.position ?? -1) + 1;
+  while (next.before > end) {
+    const page = await olderPage(next.before);
+    if (page.before >= next.before) throw new Error("历史分页位置无效。");
+    next.messages = page.messages.concat(next.messages);
+    next.before = page.before;
+  }
+  render(next, true);
 }
 
 const drafts = new Map();
@@ -139,7 +205,21 @@ async function change(action, value) {
   actions();
   try {
     if (state) drafts.set(state.session_id, field.value);
-    const next = await api("state", { action, value });
+    const next = await api("state", {
+      action, value, expected_session_id: action === "model" ? state.session_id : undefined,
+    });
+    if (action === "model") {
+      if (next.session_id !== state.session_id) {
+        requireSelection("工作台已切换会话。");
+        return;
+      }
+      state.model = next.model;
+      state.models = next.models;
+      $("models").replaceChildren(...state.models.map(name => new Option(name, name)));
+      $("models").value = state.model;
+      return;
+    }
+    needsSelection = false;
     if (action === "load" || action === "new") {
       $("filter").value = "";
       $("plan").open = false;
@@ -148,7 +228,8 @@ async function change(action, value) {
     render(next);
     field.value = drafts.get(state.session_id) || "";
   } catch (error) {
-    notice(error.message);
+    if (state && error.status === 409) requireSelection(error.message);
+    else notice(error.message);
     if (state) $("models").value = state.model;
     else {
       const retry = el("button", "重新连接", "secondary");
@@ -157,10 +238,10 @@ async function change(action, value) {
     }
   } finally {
     busy = false;
-    $("activity").textContent = state ? "" : "连接失败，请刷新页面重试";
+    $("activity").textContent = !state ? "连接失败，请刷新页面重试" : needsSelection ? "请重新选择会话" : "";
     actions();
     if (!state) $("sessions").inert = false;
-    if (action && !mobile.matches) field.focus();
+    if (action && !mobile.matches && !needsSelection) field.focus({ preventScroll: true });
   }
 }
 $("new").onclick = () => change("new");
@@ -170,21 +251,28 @@ $("earlier").onclick = async () => {
   busy = true;
   actions();
   try {
-    const page = await api("history", { before: state.before });
+    const page = await olderPage(state.before);
     const height = viewport.scrollHeight;
     messages.prepend(...page.messages.map(message));
+    state.messages = page.messages.concat(state.messages);
     state.before = page.before;
     $("earlier").hidden = !page.before;
     viewport.scrollTop += viewport.scrollHeight - height;
   } catch (error) {
-    notice(error.message);
+    if (error.status === 409) requireSelection(error.message);
+    else notice(error.message);
   } finally {
     busy = false;
     actions();
   }
 };
 
+function closeApproval() {
+  confirmation = undefined;
+  if (approval.open) approval.close();
+}
 function ask(event) {
+  closeApproval();
   confirmation = event.id;
   approval.querySelector("strong").textContent = event.name;
   approval.querySelector("pre").textContent = event.detail;
@@ -198,7 +286,7 @@ async function decide(allow) {
   $("approve").disabled = $("reject").disabled = true;
   try {
     await api("confirm", { id, allow });
-    if (id === confirmation) approval.close();
+    if (id === confirmation) closeApproval();
   } catch (error) {
     if (id !== confirmation) return;
     const alert = approval.querySelector("p");
@@ -228,7 +316,7 @@ async function* lines(response) {
   }
 }
 
-async function stream(prompt) {
+async function stream(prompt, requestId) {
   const traces = new Map();
   let textNode;
   let frame;
@@ -249,7 +337,9 @@ async function stream(prompt) {
     if (follow) bottom();
   }
   try {
-    const response = await request("chat", { prompt });
+    const response = await request("chat", {
+      prompt, request_id: requestId, expected_session_id: state.session_id,
+    });
     for await (const event of lines(response)) {
       if (event.type === "text") {
         pending += event.content;
@@ -265,14 +355,15 @@ async function stream(prompt) {
         messages.append(trace);
         $("activity").textContent = "正在调用 " + event.name;
       } else if (event.type === "result") {
+        // 工具串行执行。后端超时拒绝也会产生 result，不能让旧审批继续可点。
+        closeApproval();
         const trace = traces.get(event.id);
         if (trace) updateTrace(trace, event);
         else messages.append(message({ ...event, role: "tool" }));
         $("activity").textContent = "正在整理结果…";
       } else if (event.type === "plan") showPlan(event.plan);
       else if (event.type === "confirm") ask(event);
-      else if (event.type === "error") throw new Error(event.message);
-      else if (event.type === "done") return event.status;
+      else if (event.type === "error" || event.type === "done") return event;
       if (follow) bottom();
     }
     throw new Error("响应流已中断，请核对会话及工具结果。");
@@ -282,13 +373,16 @@ async function stream(prompt) {
 }
 
 async function cancel() {
+  const requestId = activeRequest;
+  if (!requestId || $("send").disabled) return;
   $("send").disabled = true;
   $("activity").textContent = "正在停止…";
   try {
-    await api("cancel");
+    await api("cancel", { request_id: requestId });
   } catch (error) {
-    if (sending) {
+    if (activeRequest === requestId) {
       notice(error.message);
+      $("activity").textContent = "停止请求未送达";
       $("send").disabled = false;
     }
   }
@@ -296,12 +390,15 @@ async function cancel() {
 
 $("composer").onsubmit = async event => {
   event.preventDefault();
-  if (sending) return cancel();
+  if (activeRequest) return cancel();
   const prompt = field.value;
-  if (busy || !state || !prompt.trim()) return;
-  busy = sending = true;
+  if (busy || needsSelection || !state || !prompt.trim()) return;
+  activeRequest = crypto.randomUUID();
+  busy = true;
+  let admitted = true;
   $("welcome").hidden = true;
-  messages.append(message({ role: "user", content: prompt }));
+  const preview = message({ role: "user", content: prompt });
+  messages.append(preview);
   field.value = "";
   drafts.delete(state.session_id);
   notice();
@@ -309,26 +406,37 @@ $("composer").onsubmit = async event => {
   actions();
   bottom();
   try {
-    const status = await stream(prompt);
-    if (status === "cancelled") field.value = prompt;
-    if (["budget_exhausted", "step_limit_reached", "cancelled"].includes(status)) notice(statusLabel(status));
+    const outcome = await stream(prompt, activeRequest);
+    if (outcome.type === "error" || outcome.status === "cancelled") {
+      if (outcome.history_preserved === false) field.value = prompt;
+      const saved = outcome.history_preserved ? " 已保留本轮记录，请先核对工具结果。" : "";
+      notice((outcome.message || statusLabel(outcome.status)) + saved);
+    } else if (["budget_exhausted", "step_limit_reached"].includes(outcome.status)) {
+      notice(statusLabel(outcome.status));
+    }
   } catch (error) {
-    field.value = prompt;
-    notice(error.message);
+    // 收到 HTTP 4xx 表示服务端未开始这一轮。连接中断时则不能假设任务未执行。
+    if (error.status >= 400 && error.status < 500) {
+      admitted = false;
+      preview.remove();
+      $("welcome").hidden = Boolean(state.messages.length || state.before);
+      field.value = prompt;
+    }
+    if (error.status === 409) requireSelection(error.message);
+    else notice(error.message + (admitted ? " 请核对历史及工具结果，避免重复执行。" : ""));
   } finally {
-    approval.close();
-    confirmation = undefined;
-    sending = false;
+    closeApproval();
+    activeRequest = null;
     actions();
     try {
-      render(await api("state"));
+      if (admitted) await syncHistory();
     } catch (error) {
-      notice("会话同步失败，请刷新页面核对结果。" + error.message);
+      requireSelection("会话同步失败，请核对本轮结果。" + error.message);
     }
     busy = false;
-    $("activity").textContent = "";
+    $("activity").textContent = needsSelection ? "请重新选择会话" : "";
     actions();
-    if (!mobile.matches) field.focus();
+    if (!mobile.matches && !needsSelection) field.focus({ preventScroll: true });
   }
 };
 

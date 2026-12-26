@@ -81,7 +81,7 @@ h1 { margin-right: auto; font-size: 16px; font-weight: 600 }
 /* 消息流、执行记录、输入 */
 #thread, #dock, #plan, #warnings { width: var(--column); margin: 0 auto }
 #thread { padding: 22px 0 4px }
-#thread:has(#messages:empty) { display: none }
+#thread:has(#messages:empty):has(#earlier[hidden]) { display: none }
 #earlier { font-size: 12px; margin: 0 auto 15px; padding: 5px 12px }
 #messages > * { margin-bottom: 20px; overflow-wrap: anywhere }
 .user { width: fit-content; margin-left: auto; max-width: 85%; border-radius: 18px 18px 4px 18px; padding: 12px 18px; white-space: pre-wrap; background: #deeee5; font-size: 15px }
@@ -114,6 +114,7 @@ details[open] summary::after { transform: rotate(180deg) }
 textarea { display: block; width: 100%; resize: none; field-sizing: content; min-height: 48px; max-height: min(24vh, 214px); font-size: 15px }
 .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px }
 #activity, footer { font-size: 12px; color: var(--muted) }
+#activity { min-width: 0; overflow-wrap: anywhere }
 #activity:not(:empty)::before { content: ""; display: inline-block; border-radius: 50%; width: 6px; height: 6px; margin-right: 8px; background: var(--teal) }
 #send { width: 38px; height: 38px; flex: none; justify-content: center; background: var(--teal); color: white; border-radius: 50% }
 #send svg { stroke-width: 2.2; width: 21px; height: 21px }
@@ -177,6 +178,20 @@ dialog pre { max-height: 42dvh; overflow: auto }
   #welcome { padding-block: 16px }
   #suggestions { margin-top: 12px }
   header { height: 48px }
+}
+@media (max-height: 430px) {
+  main, aside { overflow-y: auto }
+  #viewport { flex: 1 0 110px }
+  #plan, #warnings, #dock { flex-shrink: 0 }
+  #plan ol { max-height: 14dvh }
+  #dock { padding-block: 4px }
+  #composer { padding: 6px 10px 6px 14px; border-radius: 14px }
+  #prompt { min-height: 28px; max-height: 18dvh }
+  .tools { margin-top: 2px }
+  #send { width: 34px; height: 34px }
+  .brand { height: 48px }
+  .workspace, .section-title { display: none }
+  nav { flex: 1 0 70px }
 }
 @media (prefers-reduced-motion: reduce) {
   button, #suggestions button { transition: none }

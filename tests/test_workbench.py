@@ -170,6 +170,7 @@ class WorkbenchTests(unittest.TestCase):
         )
         self.assertNotIn("PRIVATE_", str((newest, earlier)))
         self.assertNotIn("tool_calls", str(combined))
+        self.assertEqual([m["position"] for m in combined], list(range(PAGE_SIZE + 3)))
         self.assertEqual(self.api("history", {"before": 0})["messages"], [])
 
     def test_stream_session_switch_and_model_selection_preserve_actual_conversation(self):
@@ -242,7 +243,9 @@ class WorkbenchTests(unittest.TestCase):
         stream, ticket = self.pending_write()
         self.assertTrue(self.api("cancel")["ok"])
         events = [json.loads(line) for line in stream]
-        self.assertEqual(events[-1], {"type": "done", "status": "cancelled"})
+        self.assertEqual(events[-1], {
+            "type": "done", "status": "cancelled", "history_preserved": True,
+        })
         self.api("confirm", {"id": ticket, "allow": True}, status=400)
         self.assertFalse((self.root / "out.txt").exists())
         self.assertEqual(self.model.calls, 1)
@@ -256,6 +259,48 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(events[0]["status"], "rejected")
         self.assertEqual(events[-1]["status"], "completed")
         self.assertFalse((self.root / "out.txt").exists())
+        messages = self.api("state")["messages"]
+        self.assertEqual(next(m for m in messages if m["role"] == "tool")["status"], "rejected")
+
+    def test_stale_tab_cannot_act_in_a_different_session(self):
+        self.start()
+        previous = self.api("state")["session_id"]
+        current = self.api("state", {"action": "new"})["session_id"]
+        for route, data in [
+            ("history", {"before": 0}), ("chat", {"prompt": "not for this tab"}),
+            ("state", {"action": "model", "value": "other"}),
+        ]:
+            self.api(route, dict(data, expected_session_id=previous), status=409)
+        self.assertEqual(self.api("state")["session_id"], current)
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.model.model_name, "offline")
+
+    def test_delayed_stop_cannot_cancel_next_chat(self):
+        self.start()
+        self.model.responses = [[ToolCallRequest(
+            "write", "write_text_file", '{"path":"x.txt","content":"x"}'
+        )]]
+        response = self.post("chat", {"prompt": "写入", "request_id": "current"})
+        self.assertEqual(json.loads(response.readline())["type"], "tool")
+        self.assertEqual(json.loads(response.readline())["type"], "confirm")
+        self.api("cancel", {"request_id": "old"}, status=409)
+        self.api("cancel", {}, status=409)
+        self.assertFalse(self.gate.cancelled.is_set())
+        self.api("cancel", {"request_id": "current"})
+        terminal = [json.loads(line) for line in response][-1]
+        self.assertEqual(terminal["status"], "cancelled")
+        self.assertTrue(terminal["history_preserved"])
+        self.assertFalse((self.root / "x.txt").exists())
+
+    def test_failure_after_tool_execution_never_copies_exception_into_history(self):
+        self.start()
+        self.model.responses = [[ToolCallRequest("calc", "calculator", '{"expression":"1+1"}')]]
+        with patch.object(self.agent, "_save_completed_turn", side_effect=OSError("PRIVATE_PATH")):
+            self.model.responses.append([TextDelta("2")])
+            events = [json.loads(line) for line in self.chat()]
+        self.assertTrue(events[-1]["history_preserved"])
+        self.assertNotIn("PRIVATE_PATH", str(self.api("state")))
+        self.assertNotIn("PRIVATE_PATH", str(events))
 
     def test_unexpected_error_does_not_expose_provider_details(self):
         self.start()
@@ -263,6 +308,7 @@ class WorkbenchTests(unittest.TestCase):
             events = [json.loads(line) for line in self.chat()]
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["type"], "error")
+        self.assertFalse(events[0]["history_preserved"])
         self.assertNotIn("PRIVATE_PROVIDER", str(events))
         self.assertIsNone(self.gate.emit)
         self.assertEqual(self.api("state")["messages"], [])
