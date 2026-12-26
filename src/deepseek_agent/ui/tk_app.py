@@ -15,6 +15,7 @@ from ..config import Settings
 from ..career.commands import ForgetFact, RecallMemory
 from ..models import ToolCallRequest
 from ..runtime import TurnOutcome
+from .career_reports import CareerReportWindow
 from .chat_runner import AgentChatRunner
 from .confirmation import (
     ConfirmationRequest,
@@ -262,10 +263,11 @@ class AgentApp:
                     "请围绕我的项目与目标岗位进行模拟面试，一次问一个问题。")),
                 ("求职记忆", self._show_career_memory),
                 ("删除事实", self._forget_career_fact),
+                ("求职报告", self._show_career_reports),
             ]
             for index, (label, callback) in enumerate(buttons):
                 ttk.Button(actions, text=label, command=callback,
-                           style="Header.TButton").grid(row=index // 3, column=index % 3,
+                           style="Header.TButton").grid(row=index // 4, column=index % 4,
                                                         sticky="w", padx=(0, 6), pady=(0, 3))
 
     def _import_career_resume(self) -> None:
@@ -285,6 +287,15 @@ class AgentApp:
         self._use_prompt_suggestion(
             f"请导入我的简历，工作区相对路径：{relative}\n"
             "使用 import_career_document 保存来源，再诊断最值得修改的三项问题。")
+
+    def _show_career_reports(self) -> None:
+        if self._is_busy():
+            return
+        window = CareerReportWindow(
+            self._root, self._agent.career_application, self._workspace_root,
+            is_busy=self._is_busy, set_status=self._status.set,
+        )
+        window.grab_set()
 
     def _show_career_memory(self) -> None:
         if self._is_busy():

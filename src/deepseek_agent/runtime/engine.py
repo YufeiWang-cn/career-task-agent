@@ -1026,6 +1026,9 @@ class AgentRuntime:
     def history(self) -> list[Message]:
         return self._conversation.visible_history()
 
+    def history_page(self, limit: int, before: int | None = None) -> tuple[int, list[Message]]:
+        return self._conversation.history_page(limit, before)
+
     def list_sessions(self) -> list[Session]:
         return self._sessions.list_sessions()
 

@@ -90,3 +90,12 @@ class Conversation:
 
     def visible_history(self) -> list[Message]:
         return self.messages[1:]
+
+    def history_page(self, limit: int, before: int | None = None) -> tuple[int, list[Message]]:
+        """以可见历史为坐标，只复制请求的窗口，跳过系统消息。"""
+        size = len(self.messages) - 1
+        end = size if before is None else before
+        if type(limit) is not int or limit < 1 or type(end) is not int or not 0 <= end <= size:
+            raise ValueError("历史分页参数无效。")
+        start = max(0, end - limit)
+        return start, self.messages[start + 1:end + 1]

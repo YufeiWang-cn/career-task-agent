@@ -1,0 +1,299 @@
+"""工作台协议集成测试。仅使用回环 HTTP、临时档案和脚本模型。"""
+
+import json
+import tempfile
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+from threading import Thread
+from unittest.mock import patch
+
+from _path_setup import add_src_to_path
+
+add_src_to_path()
+
+from deepseek_agent.agent import Agent
+from deepseek_agent.config import Settings
+from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
+from deepseek_agent.models import ReasoningDelta, TextDelta, ToolCallRequest
+from deepseek_agent.web.controller import ApprovalGate, PAGE_SIZE, Workbench
+from deepseek_agent.web.server import LocalServer
+
+
+class OfflineModel:
+    model_name = "offline"
+    available_models = ("offline", "other")
+
+    def __init__(self):
+        self.responses = []
+        self.calls = 0
+
+    def select_model(self, name):
+        if name not in self.available_models:
+            raise ValueError("未知模型")
+        self.model_name = name
+
+    def stream(self, messages, tools):
+        self.calls += 1
+        yield from self.responses.pop(0)
+
+
+class WorkbenchTests(unittest.TestCase):
+    def start(self, *, career=False):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.model = OfflineModel()
+        self.gate = ApprovalGate(timeout=15)
+        settings = Settings(
+            "offline",
+            "https://example.invalid",
+            "offline",
+            "PRIVATE_SYSTEM",
+            workspace_root=self.root,
+            **({"agent_mode": "career"} if career else {}),
+        )
+        self.agent = Agent(
+            settings,
+            model=self.model,
+            confirmer=self.gate,
+            session_store=JsonSessionStore(self.root / "sessions"),
+            project_store=JsonProjectStore(self.root / "projects.json"),
+        )
+        self.server = LocalServer(Workbench(self.agent, self.gate))
+        thread = Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, path, body=None, **headers):
+        conn = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request("GET" if body is None else "POST", path, body, headers)
+        response = conn.getresponse()
+        self.addCleanup(response.close)
+        return response
+
+    def post(self, route, data=None, **headers):
+        flags = {
+            "Authorization": "Bearer " + self.server.token,
+            "Origin": self.server.origin,
+            "Content-Type": "application/json",
+            **headers,
+        }
+        body = json.dumps({} if data is None else data, ensure_ascii=False).encode()
+        return self.request("/api/" + route, body, **flags)
+
+    def api(self, route, data=None, *, status=200):
+        response = self.post(route, data)
+        self.assertEqual(response.status, status)
+        self.assertEqual(response.headers.get_content_type(), "application/json")
+        return json.loads(response.read())
+
+    def chat(self):
+        response = self.post("chat", {"prompt": "运行测试"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers.get_content_type(), "application/x-ndjson")
+        return response
+
+    def test_api_checks_loopback_host_origin_and_token_before_any_action(self):
+        self.start()
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        self.assertEqual(self.server.launch_url, self.server.origin + "/#" + self.server.token)
+        current = self.agent.session_id
+        for headers in [
+            {"Authorization": ""},
+            {"Authorization": "Bearer incorrect"},
+            {"Origin": "https://example.invalid"},
+            {"Host": "example.invalid"},
+        ]:
+            with self.subTest(header=next(iter(headers))):
+                result = self.post("state", {"action": "new"}, **headers)
+                self.assertEqual(result.status, 403)
+                self.assertNotIn(self.server.token.encode(), result.read())
+        self.assertEqual(self.api("state")["session_id"], current)
+        self.assertEqual(self.model.calls, 0)
+
+    def test_only_public_assets_are_served_without_api_credentials(self):
+        self.start()
+        for path, mime in [
+            ("/", "text/html"),
+            ("/app.css", "text/css"),
+            ("/app.js", "text/javascript"),
+            ("/render.js", "text/javascript"),
+        ]:
+            with self.subTest(path=path):
+                response = self.request(path)
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers.get_content_type(), mime)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+                body = response.read()
+                self.assertTrue(body)
+                self.assertNotIn(self.server.token.encode(), body)
+        for path in ("/server.py", "/static/app.js", "/api/state", "/missing"):
+            self.assertEqual(self.request(path).status, 404)
+        self.assertEqual(self.request("/", Host="example.invalid").status, 404)
+
+    def test_invalid_inputs_are_rejected_before_streaming_or_state_changes(self):
+        self.start()
+        self.assertEqual(self.post("state", **{"Content-Type": "text/plain"}).status, 400)
+        self.api("state", [], status=400)
+        self.api("chat", {"prompt": "  "}, status=400)
+        self.api("reports", status=400)
+        for before in (True, -1, 1, "0"):
+            self.api("history", {"before": before}, status=400)
+        self.assertEqual(self.model.calls, 0)
+
+    def test_history_pages_do_not_return_reasoning_system_prompt_or_tool_arguments(self):
+        self.start()
+        conversation = self.agent._conversation
+        for index in range(PAGE_SIZE):
+            conversation.add_user(str(index))
+        request = ToolCallRequest("calc", "calculator", '{"expression":"PRIVATE_ARGS"}')
+        conversation.add_assistant_tool_calls(
+            [request.as_message_dict()], content="计算中", reasoning_content="PRIVATE_REASONING"
+        )
+        conversation.add_tool_result("calc", "calculator", "42")
+        conversation.add_assistant("完成", reasoning_content="PRIVATE_REASONING")
+        with patch.object(self.agent, "history", side_effect=AssertionError("不应复制完整历史")):
+            newest = self.api("state")
+        self.assertEqual(newest["before"], 3)
+        self.assertEqual(len(newest["messages"]), PAGE_SIZE)
+        earlier = self.api("history", {"before": newest["before"]})
+        self.assertEqual(earlier["before"], 0)
+        combined = earlier["messages"] + newest["messages"]
+        self.assertEqual(
+            [m["content"] for m in combined],
+            [str(i) for i in range(PAGE_SIZE)] + ["计算中", "42", "完成"],
+        )
+        self.assertNotIn("PRIVATE_", str((newest, earlier)))
+        self.assertNotIn("tool_calls", str(combined))
+        self.assertEqual(self.api("history", {"before": 0})["messages"], [])
+
+    def test_stream_session_switch_and_model_selection_preserve_actual_conversation(self):
+        self.start()
+        self.model.responses = [
+            [ReasoningDelta("PRIVATE_REASONING"), TextDelta("第"), TextDelta("一\n行")]
+        ]
+        first = self.api("state")
+        events = [json.loads(line) for line in self.chat()]
+        self.assertEqual(
+            events,
+            [
+                {"type": "text", "content": "第"},
+                {"type": "text", "content": "一\n行"},
+                {"type": "done", "status": "completed"},
+            ],
+        )
+        other = self.api("state", {"action": "new"})
+        self.assertNotEqual(first["session_id"], other["session_id"])
+        self.assertEqual(other["messages"], [])
+        restored = self.api("state", {"action": "load", "value": first["session_id"]})
+        self.assertEqual([m["content"] for m in restored["messages"]], ["运行测试", "第一\n行"])
+        self.assertNotIn("PRIVATE_", str(restored))
+        selected = self.api("state", {"action": "model", "value": "other"})
+        self.assertEqual(selected["model"], "other")
+        self.api("state", {"action": "model", "value": "missing"}, status=400)
+        self.assertEqual(self.api("state")["model"], "other")
+        self.assertEqual(self.model.calls, 1)
+
+    def pending_write(self):
+        self.model.responses = [
+            [
+                ToolCallRequest(
+                    "write", "write_text_file", '{"path":"out.txt","content":"PRIVATE_TEXT"}'
+                )
+            ],
+            [TextDelta("结束")],
+        ]
+        stream = self.chat()
+        started = json.loads(stream.readline())
+        self.assertEqual(started, {"type": "tool", "id": "write", "name": "write_text_file"})
+        pending = json.loads(stream.readline())
+        self.assertEqual(pending["type"], "confirm")
+        self.assertIn("PRIVATE_TEXT", pending["detail"])
+        self.assertFalse((self.root / "out.txt").exists())
+        return stream, pending["id"]
+
+    def test_approval_is_single_use_and_session_changes_are_rejected_while_busy(self):
+        self.start()
+        stream, ticket = self.pending_write()
+        self.api("chat", {"prompt": "并发"}, status=409)
+        self.api("state", {"action": "new"}, status=409)
+        self.api("confirm", {"id": "expired", "allow": True}, status=400)
+        self.api("confirm", {"id": ticket, "allow": "yes"}, status=400)
+        decision = {"id": ticket, "allow": True}
+        self.assertTrue(self.api("confirm", decision)["ok"])
+        self.api("confirm", decision, status=400)
+        result, text, done = [json.loads(line) for line in stream]
+        self.assertEqual(
+            (result["type"], result["id"], result["status"]), ("result", "write", "succeeded")
+        )
+        self.assertEqual(text["content"], "结束")
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual((self.root / "out.txt").read_text(encoding="utf-8"), "PRIVATE_TEXT")
+        self.assertNotIn("PRIVATE_TEXT", str(self.api("history")))
+        self.assertEqual(self.model.calls, 2)
+
+    def test_cancel_unblocks_pending_approval_and_invalidates_ticket(self):
+        self.start()
+        stream, ticket = self.pending_write()
+        self.assertTrue(self.api("cancel")["ok"])
+        events = [json.loads(line) for line in stream]
+        self.assertEqual(events[-1], {"type": "done", "status": "cancelled"})
+        self.api("confirm", {"id": ticket, "allow": True}, status=400)
+        self.assertFalse((self.root / "out.txt").exists())
+        self.assertEqual(self.model.calls, 1)
+        self.assertEqual([json.loads(line)["type"] for line in self.chat()], ["text", "done"])
+
+    def test_denial_leaves_file_untouched_and_returns_result_to_model(self):
+        self.start()
+        stream, ticket = self.pending_write()
+        self.api("confirm", {"id": ticket, "allow": False})
+        events = [json.loads(line) for line in stream]
+        self.assertEqual(events[0]["status"], "rejected")
+        self.assertEqual(events[-1]["status"], "completed")
+        self.assertFalse((self.root / "out.txt").exists())
+
+    def test_unexpected_error_does_not_expose_provider_details(self):
+        self.start()
+        with patch.object(self.agent, "chat", side_effect=RuntimeError("PRIVATE_PROVIDER")):
+            events = [json.loads(line) for line in self.chat()]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["type"], "error")
+        self.assertNotIn("PRIVATE_PROVIDER", str(events))
+        self.assertIsNone(self.gate.emit)
+        self.assertEqual(self.api("state")["messages"], [])
+
+    def test_career_reports_expose_status_and_rendered_preview_without_source_quotes(self):
+        self.start(career=True)
+        store = self.agent._career.store
+        resume = store.import_document("resume", "合成简历", "PRIVATE_RESUME")
+        fact = store.save_fact(
+            key="技能",
+            category="skill",
+            statement="单元测试",
+            source_id=resume["id"],
+            source_quote="PRIVATE_RESUME",
+        )
+        review = store.save_review(
+            resume_id=resume["id"],
+            job_id=None,
+            title="报告",
+            changes=[],
+            findings=[{"text": "补充测试过程", "evidence_fact_ids": [fact["id"]]}],
+        )
+        self.assertTrue(self.api("state")["career"])
+        entry = self.api("reports")["reports"][0]
+        self.assertEqual(
+            entry, {"id": review["id"], "title": "报告", "status": "draft", "stale": False}
+        )
+        preview = self.api("reports", {"id": entry["id"]})
+        self.assertIn("补充测试过程", preview["content"])
+        self.assertNotIn("PRIVATE_RESUME", str(preview))
+        store.forget_fact(fact["id"])
+        self.assertTrue(self.api("reports", {"id": entry["id"]})["stale"])
+        self.api("reports", {"id": "missing"}, status=400)
+        self.assertEqual(self.model.calls, 0)

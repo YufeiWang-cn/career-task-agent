@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "deepseek-agent"
 version = "0.1.0"
-description = "A minimal, extensible command-line Agent powered by DeepSeek."
+description = "A local DeepSeek agent with a web workbench, desktop UI and CLI."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -24,6 +24,7 @@ dev = [
 [project.scripts]
 deepseek-agent = "deepseek_agent.cli:main"
 deepseek-agent-gui = "deepseek_agent.gui_app:main"
+deepseek-agent-web = "deepseek_agent.web_app:main"
 career-agent = "deepseek_agent.cli:career_main"
 career-agent-gui = "deepseek_agent.gui_app:career_main"
 deepseek-agent-eval = "deepseek_agent.evaluation.cli:main"
@@ -38,7 +39,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-deepseek_agent = ["prompts/*.md"]
+deepseek_agent = ["prompts/*.md", "web/static/*.html", "web/static/*.css", "web/static/*.js"]
 
 [tool.ruff]
 target-version = "py310"

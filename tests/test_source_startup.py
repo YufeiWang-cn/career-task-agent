@@ -29,7 +29,7 @@ class SourceStartupTests(unittest.TestCase):
 
     def test_all_entry_scripts_find_this_checkout_from_another_working_directory(self):
         with tempfile.TemporaryDirectory() as directory:
-            for filename in ("main.py", "gui.py", "eval.py", "career.py", "career_gui.py"):
+            for filename in ("main.py", "web.py", "gui.py", "eval.py", "career.py", "career_gui.py"):
                 with self.subTest(filename=filename):
                     result = subprocess.run([sys.executable, "-B", str(ROOT / filename), "--check"],
                                             cwd=directory, capture_output=True, text=True, timeout=30)
