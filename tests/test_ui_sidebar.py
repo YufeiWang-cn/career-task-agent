@@ -30,8 +30,8 @@ class FakeNavigationAgent:
     def list_projects(self) -> list[Project]:
         return list(self.projects)
 
-    def list_sessions(self) -> list[Session]:
-        return list(self.sessions)
+    def list_sessions(self, *, include_messages: bool = True) -> list[Session]:
+        return [s.snapshot(include_messages=include_messages) for s in self.sessions]
 
     def start_new_session(self, project_id: str | None = None) -> Session:
         if self.start_error is not None:

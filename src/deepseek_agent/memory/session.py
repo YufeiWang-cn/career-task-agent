@@ -1,7 +1,7 @@
 """定义可序列化的会话实体及其消息快照操作。"""
 
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import uuid4
 
@@ -43,6 +43,10 @@ class Session:
             messages=deepcopy(messages),
         )
 
+    def snapshot(self, *, include_messages: bool = True) -> "Session":
+        """复制可变的消息树。字符串和不可变的任务计划可直接复用。"""
+        return replace(self, messages=deepcopy(self.messages) if include_messages else [])
+
     def update_messages(self, messages: list[Message]) -> None:
         self.messages = deepcopy(messages)
         self.updated_at = _now()
@@ -83,7 +87,8 @@ class Session:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Session":
+    def from_dict(cls, data: dict[str, Any], *, copy_messages: bool = True) -> "Session":
+        """默认隔离调用方的数据。仅当接管刚解码的独占 JSON 时才可省略复制。"""
         required = ("id", "title", "created_at", "updated_at", "messages")
         if any(key not in data for key in required):
             raise ValueError("会话文件缺少必要字段")
@@ -108,6 +113,6 @@ class Session:
             created_at=data["created_at"],
             updated_at=data["updated_at"],
             project_id=project_id,
-            messages=deepcopy(messages),
+            messages=deepcopy(messages) if copy_messages else messages,
             plan=plan,
         )

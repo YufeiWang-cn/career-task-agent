@@ -844,6 +844,75 @@ class AgentApiTests(unittest.TestCase):
         agent.clear_conversation()
         self.assertEqual(agent.history(), [])
 
+    def test_loaded_session_edits_do_not_reach_history_storage_or_next_model_call(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")], [TextDelta("已核对")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("计算")
+        original_id = agent.session_id
+        other = agent.start_new_session()
+        saved = self.store.load(original_id)
+        expected = (0, saved.messages[1:], {2: "succeeded"})
+        loaded = agent.load_session(saved.id)
+        self.assertEqual(loaded, saved)
+
+        loaded.id = other.id
+        loaded.title = "展示标题"
+        loaded.messages[2]["tool_calls"][0]["function"]["arguments"] = "{}"
+        loaded.messages[3]["content"] = "已隐藏"
+        self.assertEqual((agent.session_id, agent.session_title), (saved.id, saved.title))
+        self.assertEqual(agent.history_page_with_statuses(4), expected)
+
+        agent.save_session()
+        agent.load_session(other.id)
+        self.assertEqual(agent.history(), [])
+        restored = agent.load_session(saved.id)
+        self.assertEqual((restored.title, restored.messages), (saved.title, saved.messages))
+        self.assertEqual(agent.history_page_with_statuses(4), expected)
+        agent.chat("再核对一次")
+        self.assertEqual(model.calls[-1][-5:-1], saved.messages[1:])
+
+    def test_session_management_results_cannot_change_active_title_or_project(self) -> None:
+        agent = Agent(
+            self.settings, model=CallbackModel([]),
+            session_store=self.store, project_store=self.project_store,
+        )
+        project = agent.create_project("示例项目")
+        for action in ("start", "rename", "move"):
+            with self.subTest(action=action):
+                result = agent.start_new_session(None if action == "move" else project.id)
+                if action == "rename":
+                    result = agent.rename_session(result.id, "正式标题")
+                elif action == "move":
+                    result = agent.move_session(result.id, project.id)
+                title = result.title
+                result.rename("展示标题")
+                result.move_to_project(None)
+                self.assertEqual(agent.session_title, title)
+                agent.save_session()
+                saved = self.store.load(agent.session_id)
+                self.assertEqual((saved.title, saved.project_id), (title, project.id))
+
+    def test_session_list_edits_stay_out_of_cache_and_navigation_skips_message_copies(self) -> None:
+        agent = Agent(
+            self.settings, model=CallbackModel([[TextDelta("回答")]]), session_store=self.store,
+        )
+        agent.chat("问题")
+        saved = self.store.load(agent.session_id)
+        listed, = agent.list_sessions()
+        self.assertEqual(listed, saved)
+        listed.title = "展示标题"
+        listed.messages[1]["content"] = "已隐藏"
+        self.assertEqual(agent.list_sessions(), [saved])
+
+        with patch("deepseek_agent.memory.session.deepcopy", side_effect=AssertionError):
+            item, = agent.list_sessions(include_messages=False)
+            self.assertEqual(item, replace(saved, messages=[]))
+            self.assertEqual((agent.session_id, agent.session_title), (saved.id, saved.title))
+        item.title = "其他标题"
+        item.messages.append({"role": "user", "content": "临时备注"})
+        self.assertEqual(agent.list_sessions(), [saved])
+
     def test_project_and_session_management_methods(self) -> None:
         model = CallbackModel([])
         agent = Agent(

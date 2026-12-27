@@ -77,7 +77,7 @@ class JsonSessionStore:
         path = self._path_for(resolved_id)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            session = Session.from_dict(data)
+            session = Session.from_dict(data, copy_messages=False)
         except (OSError, json.JSONDecodeError, ValueError) as error:
             raise SessionStoreError(f"无法读取会话 {resolved_id}：{error}") from error
         if session.id != resolved_id:
@@ -99,7 +99,7 @@ class JsonSessionStore:
                 continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                session = Session.from_dict(data)
+                session = Session.from_dict(data, copy_messages=False)
             except (OSError, json.JSONDecodeError, ValueError) as error:
                 # 单个损坏文件不应拖垮整个列表，但需要留下诊断线索，
                 # 否则会话"无声消失"很难排查。

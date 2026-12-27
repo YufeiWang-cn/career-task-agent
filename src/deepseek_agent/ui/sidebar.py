@@ -21,7 +21,7 @@ class NavigationAgent(Protocol):
 
     def list_projects(self) -> list[Project]: ...
 
-    def list_sessions(self) -> list[Session]: ...
+    def list_sessions(self, *, include_messages: bool = True) -> list[Session]: ...
 
     def create_project(self, name: str) -> Project: ...
 
@@ -253,7 +253,7 @@ class ProjectSessionSidebar(ttk.Frame):
     ) -> None:
         previous_project = select_project_id or self._selected_project_id()
         self._projects = self._agent.list_projects()
-        all_sessions = self._agent.list_sessions()
+        all_sessions = self._agent.list_sessions(include_messages=False)
 
         counts: dict[str | None, int] = {None: 0}
         for session in all_sessions:
@@ -298,7 +298,7 @@ class ProjectSessionSidebar(ttk.Frame):
         select_session_id: str | None = None,
     ) -> None:
         if all_sessions is None:
-            all_sessions = self._agent.list_sessions()
+            all_sessions = self._agent.list_sessions(include_messages=False)
         project_id = self._selected_project_id()
         if project_id == ALL_PROJECTS:
             sessions = all_sessions
@@ -488,7 +488,7 @@ class ProjectSessionSidebar(ttk.Frame):
             return
         session_count = sum(
             1
-            for session in self._agent.list_sessions()
+            for session in self._agent.list_sessions(include_messages=False)
             if session.project_id == project.id
         )
         if not messagebox.askyesno(

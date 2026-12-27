@@ -120,7 +120,7 @@ class AgentRuntime:
         self._business = dependencies.business
         self._tools = dependencies.build_tools(self._commit_plan)
         self._tool_executor = ToolExecutor(self._tools, self._confirmer)
-        self._plan_runtime.restore(self._sessions.current.plan)
+        self._plan_runtime.restore(self._sessions.current_plan)
         self._last_turn_history_preserved = False
         self._last_turn_outcome: TurnOutcome | None = None
         self._tool_history = ToolHistory()
@@ -766,7 +766,7 @@ class AgentRuntime:
     def _record_turn_started_safely(self, turn_id: str) -> None:
         """尽力记录轮次开始事件，且不因审计失败阻止纯文本对话。"""
         try:
-            self._run_journal.record_turn_started(turn_id, self._sessions.current.id)
+            self._run_journal.record_turn_started(turn_id, self.session_id)
         except RunJournalError as error:
             self._logger.warning("无法记录轮次开始事件：%s", error)
 
@@ -1022,11 +1022,11 @@ class AgentRuntime:
 
     @property
     def session_id(self) -> str:
-        return self._sessions.current.id
+        return self._sessions.current_id
 
     @property
     def session_title(self) -> str:
-        return self._sessions.current.title
+        return self._sessions.current_title
 
     def history(self) -> list[Message]:
         """返回不含系统消息的独立副本，调用方可修改其中的嵌套工具参数。"""
@@ -1045,8 +1045,9 @@ class AgentRuntime:
             start, messages = self.history_page(limit, before)
             return start, messages, self._tool_history.page(self.session_id, start, messages)
 
-    def list_sessions(self) -> list[Session]:
-        return self._sessions.list_sessions()
+    def list_sessions(self, *, include_messages: bool = True) -> list[Session]:
+        """返回独立的会话副本。只展示列表时可省略消息，此时每项的 messages 为空。"""
+        return self._sessions.list_sessions(include_messages=include_messages)
 
     def list_projects(self) -> list[Project]:
         return self._sessions.list_projects()
@@ -1090,7 +1091,7 @@ class AgentRuntime:
             current_session_id = self.session_id
             deleted_id = self._sessions.delete_session(session_id, replacement_project_id)
             if deleted_id == current_session_id:
-                self._plan_runtime.restore(self._sessions.current.plan)
+                self._plan_runtime.restore(self._sessions.current_plan)
             self._discard_session_outcome(deleted_id)
             return deleted_id
 

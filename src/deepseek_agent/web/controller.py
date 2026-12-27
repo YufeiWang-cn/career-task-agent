@@ -173,7 +173,7 @@ class Workbench:
         projects = {p.id: p.name for p in agent.list_projects()}
         sessions = [
             dict(id=s.id, title=s.title, project=projects.get(s.project_id or "", ""))
-            for s in agent.list_sessions()
+            for s in agent.list_sessions(include_messages=False)
         ]
         return dict(
             session_id=agent.session_id, title=agent.session_title, sessions=sessions,

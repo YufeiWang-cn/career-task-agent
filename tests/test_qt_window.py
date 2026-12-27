@@ -998,7 +998,7 @@ class WorkspaceTests(WorkspaceCase):
         self.win.fill("甲的草稿")
         with patch.object(self.agent, "list_sessions", wraps=self.agent.list_sessions) as scan:
             self.win.new_session()
-            scan.assert_called_once_with()
+            scan.assert_called_once_with(include_messages=False)
         second = self.agent.session_id
         self.win.fill("乙的草稿")
         self.win.sidebar.search.setText("不匹配的会话标题")

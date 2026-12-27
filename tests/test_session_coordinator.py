@@ -69,8 +69,25 @@ class SessionCoordinatorTests(unittest.TestCase):
             self.coordinator.current.messages[1],
             self.conversation.messages[1],
         )
+        self.assertIsNot(
+            self.coordinator._current.messages[1],
+            self.conversation.messages[1],
+        )
         persisted = self.session_store.load(self.coordinator.current.id)
         self.assertEqual(len(persisted.messages), 3)
+
+    def test_restored_session_is_independent_of_cached_and_returned_messages(self) -> None:
+        self.conversation.add_user("原文")
+        self.coordinator.save_current(None)
+        cached = self.session_store.latest()
+        restored = SessionCoordinator(Conversation("system"), self.session_store, self.project_store)
+        returned = restored.current
+        cached.title = "缓存标题"
+        cached.messages[1]["content"] = "缓存内容"
+        returned.title = "展示标题"
+        returned.messages[1]["content"] = "展示内容"
+        self.assertEqual(restored.current_title, "原文")
+        self.assertEqual(restored.current.messages[1]["content"], "原文")
 
     def test_start_load_and_clear_commit_matching_memory_state(self) -> None:
         first_id = self.coordinator.current.id

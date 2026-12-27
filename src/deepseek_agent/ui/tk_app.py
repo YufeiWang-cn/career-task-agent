@@ -843,7 +843,7 @@ class AgentApp:
         self._status.set("当前对话已清空")
 
     def _update_header(self) -> None:
-        sessions = self._agent.list_sessions()
+        sessions = self._agent.list_sessions(include_messages=False)
         current = next(
             (session for session in sessions if session.id == self._agent.session_id),
             None,

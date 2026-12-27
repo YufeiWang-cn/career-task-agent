@@ -38,6 +38,8 @@
 
 中途停止后，即使又聊了几轮，也能回到原对话[核对哪些操作已执行、哪些被跳过](docs/windows.md#核对中断的任务)。开发者可用 Python [按页读取工具状态](docs/developers.md#按页读取工具状态)，在[历史副本上隐藏敏感字段](docs/developers.md#在历史副本上隐藏敏感字段)，原对话保持不变。
 
+会话多时，桌面侧栏刷新列表会跳过消息正文的复制。开发者也可以[只读取会话列表信息](docs/developers.md#读取会话列表和修改标题)，选中后再载入完整对话。
+
 **小窗口也能用（桌面源码版）**　并排查看岗位描述和助手时，放不下的快捷操作会收进[“更多”菜单](docs/windows.md#小窗口中的快捷操作)。拉宽窗口后，按钮会回到工具栏。
 
 **使用 Mac 或 Linux？** 可从[源码启动](#给开发者)，也可按[桌面安装包指南](docs/desktop-packages.md)在对应系统制作 Apple 芯片或 Intel Mac 的 DMG、Ubuntu 24.04 的 x64 或 ARM64 安装包。GitHub Releases 当前只提供 Windows 安装程序。

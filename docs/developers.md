@@ -187,6 +187,27 @@ with offline_agent() as agent:
 
 输出为 `已隐藏 42 succeeded`。这个示例只处理指定字段，助手回复也可能引用输入或工具结果。对外展示时请只选取允许公开的字段。
 
+### 读取会话列表和修改标题
+
+源码版的 `agent.list_sessions()` 默认返回含消息的独立会话副本。只展示列表时，传入 `include_messages=False` 可省去正文复制，每项仍保留 ID、标题、项目归属、时间和计划，`messages` 为空列表。计划和标题也可能含有个人信息。
+
+`start_new_session()`、`load_session()`、`rename_session()` 和 `move_session()` 返回的 `Session` 可以在本地直接修改。这些修改只影响返回值。要保存新标题或项目归属，请显式调用改名或移动接口。
+
+```python
+from examples.developers.offline_agent import offline_agent
+
+with offline_agent() as agent:
+    agent.chat("核对材料数量")
+    item = agent.list_sessions(include_messages=False)[0]
+    loaded = agent.load_session(item.id)
+    loaded.title = "临时展示标题"
+    print(agent.session_title)  # 核对材料数量
+    agent.rename_session(item.id, "材料清单")
+    print(agent.session_title)  # 材料清单
+```
+
+载入会话前会保存当前对话。只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。

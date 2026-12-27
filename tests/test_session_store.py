@@ -57,6 +57,18 @@ class JsonSessionStoreTests(unittest.TestCase):
         self.assertEqual(loaded.project_id, "project-1")
         self.assertTrue(loaded.created_at.endswith("+08:00"))
 
+    def test_session_from_dictionary_isolated_unless_the_decoder_transfers_ownership(self) -> None:
+        original = Session.create([{"role": "system", "content": "system"}])
+        payload = original.to_dict()
+        copied = Session.from_dict(payload)
+        copied.messages[0]["content"] = "外部修改"
+        self.assertEqual(original.messages[0]["content"], "system")
+
+        decoded = json.loads(json.dumps(payload))
+        owned = Session.from_dict(decoded, copy_messages=False)
+        self.assertIs(owned.messages, decoded["messages"])
+        self.assertEqual(owned, original)
+
     def test_old_session_without_project_id_remains_compatible(self) -> None:
         session = Session.create([{"role": "system", "content": "system"}])
         data = session.to_dict()

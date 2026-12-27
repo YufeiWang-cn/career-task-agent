@@ -122,7 +122,7 @@ class Sidebar(QWidget):
     def refresh(self) -> None:
         try:
             projects = {p.id: p.name for p in self._agent.list_projects()}
-            sessions = self._agent.list_sessions()
+            sessions = self._agent.list_sessions(include_messages=False)
         except Exception as error:
             self._failure(error)
             return

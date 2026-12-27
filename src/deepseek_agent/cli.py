@@ -280,7 +280,7 @@ class CliApplication:
             print(f"会话已删除：{deleted_id[:8]}")
 
     def _print_sessions(self) -> None:
-        sessions = self._agent.list_sessions()
+        sessions = self._agent.list_sessions(include_messages=False)
         if not sessions:
             print("还没有已保存的会话。")
             return

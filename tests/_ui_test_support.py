@@ -27,8 +27,8 @@ class FakeUiAgent:
     def history(self):
         return []
 
-    def list_sessions(self):
-        return [self._session]
+    def list_sessions(self, *, include_messages=True):
+        return [self._session.snapshot(include_messages=include_messages)]
 
     def list_projects(self):
         return []
