@@ -384,11 +384,14 @@ class RetryingChatModelTests(unittest.TestCase):
         self.assertEqual(base.calls, 2)
 
     def test_retry_after_accepts_only_rate_limit_responses(self) -> None:
-        from httpx import Request, Response
         from openai import APIStatusError, RateLimitError
 
-        request = Request("POST", "https://example.invalid")
-        response = Response(429, headers={"Retry-After": "12"}, request=request)
+        from deepseek_agent.desktop.sdk_check import _http_module
+
+        # 复用离线自检的类型匹配，按 SDK 实际使用的传输构造请求和响应。
+        http = _http_module()
+        request = http.Request("POST", "https://example.invalid")
+        response = http.Response(429, headers={"Retry-After": "12"}, request=request)
         limited = RateLimitError("offline", response=response, body=None)
         self.assertEqual(retry_after_seconds(limited), 12.0)
         other = APIStatusError("offline", response=response, body=None)
