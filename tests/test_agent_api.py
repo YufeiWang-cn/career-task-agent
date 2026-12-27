@@ -844,6 +844,51 @@ class AgentApiTests(unittest.TestCase):
         agent.clear_conversation()
         self.assertEqual(agent.history(), [])
 
+    def test_new_session_preserves_title_renamed_by_another_window(self) -> None:
+        model = CallbackModel([[TextDelta("回答")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("原始问题")
+        peer = JsonSessionStore(self.store.directory)
+        renamed = peer.rename(agent.session_id, "另一窗口的新标题")
+        self.assertEqual(agent.list_sessions(), [renamed])
+
+        agent.start_new_session()
+        self.assertEqual(self.store.load(renamed.id), renamed)
+
+    def test_switch_does_not_restore_session_deleted_by_another_window(self) -> None:
+        model = CallbackModel([[TextDelta("回答")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        other = agent.session_id
+        agent.start_new_session()
+        agent.chat("稍后删除")
+        peer = JsonSessionStore(self.store.directory)
+        peer.delete(agent.session_id)
+
+        agent.load_session(other)
+        self.assertEqual(agent.session_id, other)
+        self.assertEqual([session.id for session in peer.list_sessions()], [other])
+
+    def test_idle_save_preserves_peer_tool_turn_and_keeps_badges_local(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("第一轮计算")
+        peer = Agent(
+            self.settings, model=CallbackModel([[calc], [TextDelta("仍是 42")]]),
+            session_store=JsonSessionStore(self.store.directory),
+        )
+        peer.chat("再次计算")
+        self.assertEqual(peer.history_page_with_statuses(8)[2], {6: "succeeded"})
+
+        agent.save_session()
+        fresh = Agent(
+            self.settings, model=CallbackModel([]),
+            session_store=JsonSessionStore(self.store.directory),
+        )
+        self.assertEqual(fresh.history_page_with_statuses(8), (0, peer.history(), {}))
+        agent.load_session(agent.session_id)
+        self.assertEqual(agent.history_page_with_statuses(8), (0, peer.history(), {2: "succeeded"}))
+
     def test_failed_switch_to_corrupt_session_keeps_tool_results_and_runtime_state(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
         model = CallbackModel([[calc], [TextDelta("42")], [TextDelta("已核对")]])

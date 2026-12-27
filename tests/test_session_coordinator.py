@@ -77,6 +77,66 @@ class SessionCoordinatorTests(unittest.TestCase):
         persisted = self.session_store.load(self.coordinator.current.id)
         self.assertEqual(len(persisted.messages), 3)
 
+    def test_rolled_back_turn_skips_copy_and_write_but_same_length_edit_saves(self) -> None:
+        self.conversation.add_user("问题")
+        self.conversation.add_assistant("初稿")
+        self.coordinator.save_current(None)
+        checkpoint = len(self.conversation)
+        self.conversation.add_user("取消的轮次")
+        self.conversation.truncate(checkpoint)
+        with (
+            patch("deepseek_agent.memory.coordinator.deepcopy", side_effect=AssertionError),
+            patch.object(self.session_store, "save", side_effect=AssertionError),
+        ):
+            self.assertFalse(self.coordinator.save_current(None))
+
+        self.conversation.truncate(checkpoint - 1)
+        self.conversation.add_assistant("修订稿")
+        self.assertTrue(self.coordinator.save_current(None))
+        saved = self.session_store.load(self.coordinator.current_id)
+        self.assertEqual(saved.messages[-1]["content"], "修订稿")
+
+    def test_plan_only_change_retries_failed_save_before_switching(self) -> None:
+        plan = TaskPlan.create([
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ])
+        original = self.coordinator.current
+        with patch.object(self.session_store, "save", side_effect=SessionStoreError("保存失败")):
+            with self.assertRaises(SessionStoreError):
+                self.coordinator.start_new_session(plan)
+        self.assertEqual(self.coordinator.current, original)
+        self.assertEqual(self.session_store.load(original.id), original)
+
+        self.coordinator.start_new_session(plan)
+        saved = self.session_store.load(original.id)
+        self.assertEqual(saved.plan, plan)
+        self.assertEqual(saved.messages, original.messages)
+        self.assertFalse(self.coordinator.save_current(None))
+
+    def test_short_id_reload_after_metadata_change_adopts_peer_messages_and_plan(self) -> None:
+        conversation = Conversation("新版提示词")
+        local = SessionCoordinator(conversation, self.session_store, self.project_store)
+        peer = JsonSessionStore(self.session_store.directory)
+        updated = peer.load(local.current_id)
+        updated.messages.append({"role": "user", "content": "另一窗口的问题"})
+        updated.update_plan(TaskPlan.create([
+            {"step": "阅读", "status": "in_progress"},
+            {"step": "回答", "status": "pending"},
+        ]))
+        peer.save(updated)
+
+        local.rename_session(updated.id, "整理材料", None)
+        self.assertFalse(local.save_current(None))
+        restored = local.load_session(updated.id[:8], None)
+        self.assertEqual(restored.title, "整理材料")
+        self.assertEqual(restored.plan, updated.plan)
+        self.assertEqual(restored.messages, updated.messages)
+        self.assertEqual(conversation.messages[0]["content"], "新版提示词")
+        self.assertEqual(conversation.visible_history(), updated.messages[1:])
+        self.assertFalse(local.save_current(restored.plan))
+        self.assertEqual(peer.load(updated.id), restored)
+
     def test_restored_session_is_independent_of_cached_and_returned_messages(self) -> None:
         self.conversation.add_user("原文")
         self.coordinator.save_current(None)

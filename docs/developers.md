@@ -206,7 +206,7 @@ with offline_agent() as agent:
     print(agent.session_title)  # 材料清单
 ```
 
-只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。列表会跳过无法读取的会话文件。`load_session()` 先检查目标，通过后才保存当前对话。目标文件损坏时可以捕获 `SessionStoreError` 并留在当前会话。
+只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。列表会跳过无法读取的会话文件。`load_session()` 先检查目标，通过后才保存当前对话的本地修改。目标文件损坏时可以捕获 `SessionStoreError` 并留在当前会话。
 
 ```python
 from deepseek_agent.memory import SessionStoreError
@@ -223,25 +223,34 @@ def open_session(agent, session_id):
 
 ### 多个实例读取同一会话目录
 
-下面用临时目录模拟两个实例。第一个实例已读取过列表，第二个实例将“初稿”改为“定稿”。再次读取列表时，第一个实例可以看到新标题。
+下面用临时目录和离线模型打开两个 Agent。第二个实例改名后，第一个实例刷新列表就能看到新标题。当前打开的对话仍保留原来的视图，直到显式重载。
 
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from deepseek_agent.memory import JsonSessionStore, Session
+from deepseek_agent import Agent, Settings
+from examples.developers.offline_agent import ScriptedModel
 
 with TemporaryDirectory() as directory:
-    reader = JsonSessionStore(Path(directory))
-    writer = JsonSessionStore(Path(directory))
-    session = Session.create([{"role": "system", "content": "示例"}], title="初稿")
-    writer.save(session)
-    print(reader.list_sessions()[0].title)  # 初稿
-    writer.rename(session.id, "定稿")
-    print(reader.list_sessions()[0].title)  # 定稿
+    root = Path(directory)
+    settings = Settings(
+        api_key="", base_url="https://example.invalid", model=ScriptedModel.model_name,
+        system_prompt="示例", workspace_root=root, storage_root=root / "state",
+    )
+    reader = Agent(settings, model=ScriptedModel())
+    reader.chat("初稿")
+    writer = Agent(settings, model=ScriptedModel())
+    print(reader.list_sessions(include_messages=False)[0].title)  # 初稿
+    writer.rename_session(reader.session_id, "定稿")
+    print(reader.list_sessions(include_messages=False)[0].title)  # 定稿
+    print(reader.session_title, reader.save_session())  # 初稿 False
+    print(reader.load_session(reader.session_id[:8]).title)  # 定稿
 ```
 
-底层存储的列表对象供只读展示。需要修改时，用 `load(session_id)` 单独读取。列表在刷新时核对文件，已打开的对话不会自动合并其他实例的编辑。多个实例同时写入同一会话时，后一次保存仍可能覆盖先前的内容。
+源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
+
+`load_session()` 支持完整 ID 和唯一短 ID。重载当前会话时，如果有待保存的本地修改，会先保存并返回刚写入的版本。请避免多个实例同时编辑同一会话，后一次保存仍可能覆盖先前的内容。底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
 
 ## 换用真实模型
 

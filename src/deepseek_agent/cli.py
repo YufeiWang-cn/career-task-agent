@@ -249,12 +249,13 @@ class CliApplication:
 
     def _save_session_safely(self, success_message: bool = False) -> None:
         try:
-            self._agent.save_session()
+            saved = self._agent.save_session()
         except (OSError, SessionStoreError) as error:
             print(f"会话保存失败：{error}")
         else:
             if success_message:
-                print(f"会话已保存：{self._agent.session_id[:8]}")
+                message = "会话已保存" if saved else "本地没有待保存的修改"
+                print(f"{message}：{self._agent.session_id[:8]}")
 
     def _load_session(self, session_id: str) -> None:
         try:
@@ -315,7 +316,7 @@ class CliApplication:
             "可用命令：\n"
             "  /help         显示帮助\n"
             "  /new          创建新会话\n"
-            "  /save         立即保存当前会话\n"
+            "  /save         保存当前会话的本地修改\n"
             "  /sessions     查看已保存的会话\n"
             "  /load <ID>    加载指定会话\n"
             "  /delete <ID>  删除指定会话\n"

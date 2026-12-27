@@ -22,7 +22,8 @@ class SessionCoordinator:
         self._conversation = conversation
         self._session_store = session_store
         self._project_store = project_store
-        self._current = self._restore_latest_session()
+        self._current: Session
+        self._restore_latest_session()
 
     @property
     def current(self) -> Session:
@@ -105,9 +106,7 @@ class SessionCoordinator:
         candidate.update_messages(cleared_messages)
         candidate.update_plan(None)
         self._session_store.save(candidate)
-        # cleared_messages 是本方法新建的独占列表，可直接接管。
-        self._conversation.restore(cleared_messages, copy=False)
-        self._current = candidate
+        self._restore_session(candidate)
         return candidate.snapshot()
 
     def load_session(
@@ -117,14 +116,13 @@ class SessionCoordinator:
     ) -> Session:
         """先校验目标，避免重新加载当前会话时用内存内容覆盖异常文件。"""
         session = self._session_store.load(session_id)
-        if session.id == self._current.id:
-            self.save_current(current_plan)
+        saved = self.save_current(current_plan)
+        if saved and session.id == self._current.id:
+            # 刚写入的本地修改比开头读出的快照更新。
             return self.current
 
         result = session.snapshot()
-        self.save_current(current_plan)
-        self._conversation.restore(session.messages, copy=False)
-        self._current = session
+        self._restore_session(session)
         return result
 
     def delete_session(
@@ -150,9 +148,7 @@ class SessionCoordinator:
                 pass
             raise
 
-        # Session.create 返回独占对象，接管消息省一次拷贝。
-        self._conversation.restore(replacement.messages, copy=False)
-        self._current = replacement
+        self._restore_session(replacement)
         return deleted_id
 
     def rename_session(
@@ -185,11 +181,30 @@ class SessionCoordinator:
             self._current = session.snapshot()
         return session
 
-    def save_current(self, plan: TaskPlan | None) -> None:
-        """先保存候选副本，成功后再替换当前会话快照。
+    def _restore_session(self, session: Session) -> None:
+        """接管独占的会话消息。恢复时使用本实例的系统提示词。"""
+        self._conversation.restore(session.messages, copy=False)
+        self._record_saved(session)
 
-        候选对象只做一次消息深拷贝。不可变的任务计划可以共享。
-        """
+    def _record_saved(self, session: Session) -> None:
+        self._current = session
+        # 改名、移动项目可能读到其他实例的内容。只有实际恢复或保存了对话
+        # 才能更新本地基准，不能直接用最新的 _current 判断本地是否编辑过。
+        self._saved_length = len(self._conversation)
+        self._saved_tail = self._conversation.messages[-1]
+        self._saved_plan = session.plan
+
+    def save_current(self, plan: TaskPlan | None) -> bool:
+        """有本地修改才写入，返回是否实际保存。失败时保留原基准以便重试。"""
+        # Conversation 只追加完整消息或截尾回滚。比较末条对象可识别
+        # 截尾后补到相同长度的新内容，也能跳过已完全回滚的失败轮次。
+        if (
+            len(self._conversation) == self._saved_length
+            and self._conversation.messages[-1] is self._saved_tail
+            and plan == self._saved_plan
+        ):
+            return False
+
         current = self._current
         candidate = Session(
             id=current.id,
@@ -214,25 +229,23 @@ class SessionCoordinator:
                 candidate.title = compact_title[:30]
         candidate.update_plan(plan)
         self._session_store.save(candidate)
-        self._current = candidate
+        self._record_saved(candidate)
+        return True
 
-    def _restore_latest_session(self) -> Session:
+    def _restore_latest_session(self) -> None:
         latest = self._session_store.latest()
         if latest is not None:
             try:
                 # latest 来自共享列表缓存，先取得独立快照再接管消息。
-                session = latest.snapshot()
-                self._conversation.restore(session.messages, copy=False)
-                return session
+                self._restore_session(latest.snapshot())
+                return
             except ValueError:
                 pass
-        return self._start_new_session()
+        self._start_new_session()
 
     def _start_new_session(self, project_id: str | None = None) -> Session:
         session = self._create_new_session(project_id)
-        # Session.create 返回独占对象，接管消息省一次拷贝。
-        self._conversation.restore(session.messages, copy=False)
-        self._current = session
+        self._restore_session(session)
         return session
 
     def _create_new_session(self, project_id: str | None = None) -> Session:

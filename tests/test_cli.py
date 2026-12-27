@@ -69,6 +69,26 @@ class CliApplicationTests(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(agent.history(), history_before)
 
+    def test_save_retries_failed_turn_once_then_reports_no_pending_changes(self) -> None:
+        agent, application = self.build_application()
+        with patch.object(self.store, "save", side_effect=OSError("disk full")):
+            with self.assertLogs(level="WARNING"):
+                agent.chat("待保存的问题")
+            with redirect_stdout(io.StringIO()) as failure:
+                application.handle_command("/save")
+        self.assertIn("会话保存失败", failure.getvalue())
+
+        with redirect_stdout(io.StringIO()) as saved:
+            application.handle_command("/save")
+        self.assertIn("会话已保存", saved.getvalue())
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
+        self.store.delete(agent.session_id)
+        with redirect_stdout(io.StringIO()) as idle:
+            application.handle_command("/save")
+        self.assertIn("本地没有待保存的修改", idle.getvalue())
+        self.assertEqual(self.store.list_sessions(), [])
+
     def test_new_command_keeps_current_session_when_save_fails(self) -> None:
         agent, application = self.build_application()
         agent.chat("原会话")

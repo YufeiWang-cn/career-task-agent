@@ -1118,12 +1118,13 @@ class AgentRuntime:
         with self._exclusive_conversation():
             return self._sessions.move_session(session_id, project_id, self._current_plan)
 
-    def save_session(self) -> None:
+    def save_session(self) -> bool:
+        """保存本地对话和计划的修改。没有待保存内容时返回 False，写入失败时抛出异常。"""
         with self._exclusive_conversation():
-            self._save_session()
+            return self._save_session()
 
-    def _save_session(self) -> None:
-        self._sessions.save_current(self._current_plan)
+    def _save_session(self) -> bool:
+        return self._sessions.save_current(self._current_plan)
 
     def _save_session_best_effort(self) -> bool:
         """尽力保存纯文本会话，并通过日志报告非关键保存失败。"""

@@ -1129,6 +1129,22 @@ class WorkspaceTests(WorkspaceCase):
         self.assertTrue(self.win.close())
         self.question.assert_not_called()
 
+    def test_closing_idle_window_keeps_reply_from_another_instance_after_restart(self):
+        self.model.responses.append((TextDelta("初稿"),))
+        self.send("整理材料")
+        self.finish()
+        settings = self.win.profile.settings(self.win.directory)
+        other_model = ScriptedModel()
+        other_model.responses.append((TextDelta("定稿"),))
+        other = Agent(settings, model=other_model)
+        self.assertEqual(other.session_id, self.agent.session_id)
+        other.chat("补充说明")
+
+        self.assertTrue(self.win.close())
+        reopened = Agent(settings, model=ScriptedModel())
+        self.assertEqual(reopened.session_id, other.session_id)
+        self.assertEqual(reopened.history(), other.history())
+
     def test_closing_ignores_whitespace_in_current_and_other_sessions(self):
         self.win.prompt.setPlainText("  \t\n")
         self.win.new_session()
