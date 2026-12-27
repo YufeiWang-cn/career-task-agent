@@ -163,6 +163,30 @@ with offline_agent() as agent:
 
 每个实例合计保留最近 1,024 条工具状态，超出上限或重启后可能查不到标签。缺少标签时不要推断操作是否成功。历史消息可能含有模型推理、工具参数或文件内容，向界面展示时只选择需要的字段。
 
+### 在历史副本上隐藏敏感字段
+
+源码版的 `agent.history()`、`agent.history_page()` 和 `agent.history_page_with_statuses()` 都返回独立的消息副本。可以为界面改写其中的提示词、工具参数或结果。原始内容仍保留在会话中，下一轮对话会继续使用它。长对话建议按页读取，只复制需要的消息。
+
+下面用离线计算器隐藏一页中的输入和结果，再从原会话读回结果。
+
+```python
+from examples.developers.offline_agent import offline_agent
+
+with offline_agent() as agent:
+    agent.chat("每组 14 份，3 组共多少份？")
+    start, page, statuses = agent.history_page_with_statuses(4)
+    for message in page:
+        if message["role"] in ("user", "tool"):
+            message["content"] = "已隐藏"
+        for call in message.get("tool_calls") or ():
+            call["function"]["arguments"] = "{}"
+
+    original = agent.history_page(4)[1]
+    print(page[2]["content"], original[2]["content"], statuses[start + 2])
+```
+
+输出为 `已隐藏 42 succeeded`。这个示例只处理指定字段，助手回复也可能引用输入或工具结果。对外展示时请只选取允许公开的字段。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。

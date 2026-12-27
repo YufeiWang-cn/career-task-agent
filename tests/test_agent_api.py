@@ -503,6 +503,52 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.last_turn_outcome.error_message, "disk full")
         self.assertEqual(agent.run_status, RunStatus.FAILED)
 
+    def test_redacting_history_does_not_change_session_or_next_model_input(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")], [TextDelta("已核对")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("计算")
+        saved = self.store.load(agent.session_id)
+        original = saved.messages[1:]
+        expected = (0, original, {2: "succeeded"})
+
+        for name, messages in (
+            ("history", agent.history()),
+            ("history_page", agent.history_page(4)[1]),
+            ("history_page_with_statuses", agent.history_page_with_statuses(4)[1]),
+        ):
+            with self.subTest(reader=name):
+                messages[0]["content"] = "已脱敏"
+                messages[1]["tool_calls"][0]["function"]["arguments"] = "{}"
+                messages[2]["content"] = "已隐藏"
+                self.assertEqual(agent.history_page_with_statuses(4), expected)
+
+        agent.start_new_session()
+        agent.load_session(saved.id)
+        self.assertEqual(agent.history_page_with_statuses(4), expected)
+        agent.chat("再核对一次")
+        self.assertEqual(model.calls[-1][-5:-1], original)
+
+    def test_history_copy_is_limited_to_the_requested_page(self) -> None:
+        class OutsidePage(dict):
+            def __deepcopy__(self, memo):
+                raise AssertionError("不应复制当前页之外的消息")
+
+        agent = Agent(self.settings, model=CallbackModel([]), session_store=self.store)
+        body = "长文本" * 10000
+        agent._conversation.messages.extend([
+            OutsidePage(role="user", content="更早"),
+            {"role": "assistant", "content": body},
+            OutsidePage(role="user", content="更新"),
+        ])
+        start, page, statuses = agent.history_page_with_statuses(1, before=2)
+        self.assertEqual((start, len(page), statuses), (1, 1, {}))
+        self.assertIs(page[0]["content"], body)
+        page[0].clear()
+        self.assertEqual(
+            agent.history_page(1, before=2), (1, [{"role": "assistant", "content": body}])
+        )
+
     def test_history_statuses_require_the_same_complete_retained_batch(self) -> None:
         model = CallbackModel([
             [ToolCallRequest("a", "calculator", '{"expression":"2+2"}'),

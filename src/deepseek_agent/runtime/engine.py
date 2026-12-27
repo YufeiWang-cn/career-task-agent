@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable
@@ -1028,10 +1029,13 @@ class AgentRuntime:
         return self._sessions.current.title
 
     def history(self) -> list[Message]:
-        return self._conversation.visible_history()
+        """返回不含系统消息的独立副本，调用方可修改其中的嵌套工具参数。"""
+        return deepcopy(self._conversation.visible_history())
 
     def history_page(self, limit: int, before: int | None = None) -> tuple[int, list[Message]]:
-        return self._conversation.history_page(limit, before)
+        """先按可见历史切页，只复制本页中的消息及嵌套结构。"""
+        start, messages = self._conversation.history_page(limit, before)
+        return start, deepcopy(messages)
 
     def history_page_with_statuses(
         self, limit: int, before: int | None = None
