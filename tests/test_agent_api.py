@@ -30,8 +30,8 @@ from deepseek_agent.memory import (
     SessionConflictError,
     SessionStoreError,
 )
-from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest
-from deepseek_agent.reliability import ModelBudget
+from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest, UsageUpdate
+from deepseek_agent.reliability import ModelBudget, RetryableModelError, RetryPolicy
 from deepseek_agent.runtime.tool_history import ToolHistory
 from deepseek_agent.tools import ToolRegistry, WriteTextFileTool
 from deepseek_agent.workspace import WorkspaceGuard
@@ -958,6 +958,98 @@ class AgentApiTests(unittest.TestCase):
         self.assertFalse(agent.last_turn_history_preserved)
         self.assertEqual(agent.history(), previous)
         self.assertEqual(peer.load(changed.id), changed)
+
+    def _conflict_during_retry(self, write: ToolCallRequest | None = None) -> Agent:
+        def fail_after_usage():
+            yield UsageUpdate(11, 3, 14)
+            raise RetryableModelError("临时错误")
+
+        model = CallbackModel([])
+        batch = ModelBudget(3)
+        agent = Agent(
+            self.settings, model=model, session_store=self.store, model_budget=batch,
+            retry_policy=RetryPolicy(max_retries=1), confirmer=AllowAllConfirmer(),
+        )
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(agent.session_id)
+        changed.messages.extend([
+            {"role": "user", "content": "另一窗口的问题"},
+            {"role": "assistant", "content": "另一窗口的回复"},
+        ])
+        responses = [fail_after_usage(), [TextDelta("过期回复")]]
+        if write is not None:
+            responses.insert(0, [UsageUpdate(5, 2, 7), write])
+        parts: list[str] = []
+        with (
+            patch.object(model, "stream", side_effect=responses) as stream,
+            patch.object(agent._model, "_sleeper", side_effect=lambda _: peer.save(changed)) as wait,
+            self.assertRaises(SessionConflictError) as raised,
+        ):
+            agent.chat("继续处理", on_text=parts.append)
+
+        wait.assert_called_once()
+        self.assertTrue(raised.exception.during_turn)
+        self.assertEqual(raised.exception.pending, write is not None)
+        self.assertEqual(parts, [])
+        self.assertEqual(peer.load(changed.id), changed)
+        attempts = 1 if write is None else 2
+        self.assertEqual(stream.call_count, attempts)
+        self.assertEqual(agent.model_budget_snapshot["turn"]["used"], attempts)
+        self.assertEqual(batch.snapshot()["used"], attempts)
+        metrics = agent.runtime_metrics
+        self.assertEqual((metrics.api_attempts, metrics.retries), (attempts, 0))
+        self.assertEqual(metrics.successful_requests, attempts - 1)
+        self.assertEqual(metrics.usage_api_reports, attempts)
+        self.assertEqual(metrics.token_source, "api")
+        self.assertEqual(metrics.total_tokens, 14 if write is None else 21)
+        return agent
+
+    def test_peer_rename_during_backoff_allows_retry_and_preserves_title(self) -> None:
+        model = CallbackModel([])
+        agent = Agent(
+            self.settings, model=model, session_store=self.store,
+            retry_policy=RetryPolicy(max_retries=1),
+        )
+        peer = JsonSessionStore(self.store.directory)
+        responses = [RetryableModelError("临时错误"), [TextDelta("已重试")]]
+        with (
+            patch.object(model, "stream", side_effect=responses) as stream,
+            patch.object(
+                agent._model, "_sleeper", side_effect=lambda _: peer.rename(agent.session_id, "仅改标题"),
+            ),
+        ):
+            outcome = agent.chat("继续处理")
+        self.assertTrue(outcome.succeeded)
+        self.assertEqual(stream.call_count, 2)
+        self.assertEqual(agent.runtime_metrics.retries, 1)
+        saved = peer.load(agent.session_id)
+        self.assertEqual(saved.title, "仅改标题")
+        self.assertEqual(saved.messages[-1]["content"], "已重试")
+
+    def test_peer_edit_during_backoff_blocks_retry_and_keeps_reported_usage(self) -> None:
+        agent = self._conflict_during_retry()
+        self.assertFalse(agent.last_turn_history_preserved)
+        self.assertEqual(agent.history(), [])
+
+    def test_peer_edit_during_backoff_preserves_completed_write_in_copy(self) -> None:
+        write = ToolCallRequest("w", "write_text_file", '{"path":"done.txt","content":"ok"}')
+        agent = self._conflict_during_retry(write)
+        original = self.store.load(agent.session_id)
+        self.assertTrue(agent.last_turn_history_preserved)
+        record, = agent.last_turn_outcome.tool_records
+        self.assertTrue(record.may_have_side_effect)
+        self.assertEqual(record.status, ToolExecutionStatus.SUCCEEDED)
+        self.assertEqual(agent.history_page_with_statuses(8)[2], {2: "succeeded"})
+        path = self.settings.workspace_root / "done.txt"
+        self.assertEqual(path.read_text(encoding="utf-8"), "ok")
+        path.write_text("用户修改", encoding="utf-8")
+        copy = agent.save_session_copy()
+        self.assertNotEqual(copy.id, original.id)
+        self.assertEqual(self.store.load(original.id), original)
+        self.assertEqual([m["content"] for m in copy.messages if m["role"] == "tool"],
+                         [record.model_result])
+        self.assertEqual(path.read_text(encoding="utf-8"), "用户修改")
+        self.assertEqual(agent.runtime_metrics.api_attempts, 2)
 
     def test_turn_start_callback_can_invalidate_the_first_model_request(self) -> None:
         model = CallbackModel([[TextDelta("不应调用")]])

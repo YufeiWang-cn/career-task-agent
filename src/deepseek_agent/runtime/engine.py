@@ -381,6 +381,7 @@ class AgentRuntime:
                 model_messages,
                 tool_schemas,
                 should_cancel=callbacks.should_cancel,
+                before_retry=lambda: self._sessions.check_current(self._current_plan),
             ):
                 if isinstance(event, TextDelta):
                     self._emit_text(event.content, callbacks)

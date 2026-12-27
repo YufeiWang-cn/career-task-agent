@@ -20,6 +20,7 @@ from deepseek_agent.reliability import (
     RetryableModelError,
     RetryPolicy,
     RetryingChatModel,
+    retry_after_seconds,
 )
 
 
@@ -90,6 +91,61 @@ class RetryingChatModelTests(unittest.TestCase):
         self.assertEqual(metrics.retries, 2)
         self.assertEqual(metrics.successful_requests, 1)
         self.assertEqual(metrics.failed_requests, 0)
+
+    def test_retry_check_runs_once_per_retry_after_wait_before_consuming_budget(self) -> None:
+        model, base, metrics, clock = self.build_model([
+            RetryableModelError("第一次"),
+            RetryableModelError("第二次"),
+            [TextDelta("分片一"), TextDelta("分片二"), UsageUpdate(12, 3, 15)],
+        ])
+        checks = []
+
+        def check() -> None:
+            checks.append((clock.now(), base.calls, model.budget_snapshot()["turn"]["used"]))
+
+        events = list(model.stream([], [], before_retry=check))
+        self.assertEqual(events, [TextDelta("分片一"), TextDelta("分片二")])
+        self.assertEqual(checks, [(1.0, 1, 1), (3.0, 2, 2)])
+        self.assertEqual((metrics.api_attempts, metrics.retries), (3, 2))
+        self.assertEqual(metrics.usage_unknown_attempts, 2)
+
+    def test_retry_check_failure_is_not_classified_as_a_provider_or_budget_error(self) -> None:
+        for limit in (1, 2):
+            with self.subTest(limit=limit):
+                clock = FakeClock()
+                base = SequenceModel([RetryableModelError("临时错误"), [TextDelta("过期文本")]])
+                metrics = RuntimeMetrics()
+                batch = ModelBudget(limit)
+                model = RetryingChatModel(
+                    base, RetryPolicy(2, 0), metrics, sleeper=clock.sleep, budget=batch,
+                )
+                error = RuntimeError("本地操作失效")
+
+                def check() -> None:
+                    raise error
+
+                with self.assertRaises(RuntimeError) as raised:
+                    list(model.stream([], [], before_retry=check))
+                self.assertIs(raised.exception, error)
+                self.assertEqual(base.calls, 1)
+                self.assertEqual(batch.snapshot()["used"], 1)
+                self.assertEqual(model.budget_snapshot()["turn"]["used"], 1)
+                self.assertEqual((metrics.model_requests, metrics.api_attempts), (1, 1))
+                self.assertEqual((metrics.retries, metrics.budget_rejections), (0, 0))
+                self.assertEqual((metrics.successful_requests, metrics.failed_requests), (0, 0))
+                self.assertEqual(metrics.usage_unknown_attempts, 1)
+                self.assertEqual(metrics.usage_estimated_reports, 1)
+
+    def test_stop_during_retry_check_does_not_consume_another_attempt(self) -> None:
+        stop = threading.Event()
+        model, base, metrics, _clock = self.build_model([
+            RetryableModelError("临时错误"), [TextDelta("不应调用")],
+        ])
+        with self.assertRaises(ModelCancelledError):
+            list(model.stream([], [], should_cancel=stop.is_set, before_retry=stop.set))
+        self.assertEqual(base.calls, 1)
+        self.assertEqual(model.budget_snapshot()["turn"]["used"], 1)
+        self.assertEqual((metrics.api_attempts, metrics.retries), (1, 0))
 
     def test_non_retryable_error_fails_immediately(self) -> None:
         model, base_model, metrics, clock = self.build_model(
@@ -303,16 +359,42 @@ class RetryingChatModelTests(unittest.TestCase):
             # 第一个轮询片睡完后立即置位，模拟用户在退避期间点击停止。
             return len(clock.sleeps) >= 1 or cancelled["value"]
 
-        events = iter(model.stream([], [], should_cancel=should_cancel))
-        with self.assertRaises(Exception) as raised:
+        def unexpected_retry_check() -> None:
+            self.fail("退避期间已停止，不应再执行重试检查")
+
+        events = iter(model.stream(
+            [], [], should_cancel=should_cancel, before_retry=unexpected_retry_check,
+        ))
+        with self.assertRaises(ModelCancelledError):
             for _ in events:
                 pass
 
-        self.assertIsInstance(raised.exception, ModelCancelledError)
         # 取消在第一个 0.1s 轮询片内生效，而不是等满整段退避时间。
         self.assertEqual(clock.sleeps, [0.1])
         self.assertEqual(base_model.calls, 1)
         self.assertEqual(metrics.retries, 0)
+
+    def test_retry_without_http_response_does_not_load_provider_sdk(self) -> None:
+        model, base, _metrics, clock = self.build_model([
+            RetryableModelError("临时错误"), [TextDelta("完成")],
+        ])
+        with patch.dict("sys.modules", {"openai": None}):
+            self.assertEqual(list(model.stream([], [])), [TextDelta("完成")])
+        self.assertEqual(clock.sleeps, [1.0])
+        self.assertEqual(base.calls, 2)
+
+    def test_retry_after_accepts_only_rate_limit_responses(self) -> None:
+        from httpx import Request, Response
+        from openai import APIStatusError, RateLimitError
+
+        request = Request("POST", "https://example.invalid")
+        response = Response(429, headers={"Retry-After": "12"}, request=request)
+        limited = RateLimitError("offline", response=response, body=None)
+        self.assertEqual(retry_after_seconds(limited), 12.0)
+        other = APIStatusError("offline", response=response, body=None)
+        self.assertIsNone(retry_after_seconds(other))
+        response.headers["Retry-After"] = "invalid"
+        self.assertIsNone(retry_after_seconds(limited))
 
     def test_jitter_respects_retry_after_and_configured_cap(self) -> None:
         for jitter, retry_after, expected in (

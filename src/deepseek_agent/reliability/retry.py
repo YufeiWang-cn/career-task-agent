@@ -127,7 +127,9 @@ class RetryingChatModel:
         tools: Sequence[dict[str, Any]],
         *,
         should_cancel: Callable[[], bool] | None = None,
+        before_retry: Callable[[], None] | None = None,
     ) -> Iterable[StreamEvent]:
+        """重试前允许调用方重新检查执行条件。检查失败时原样传播异常，不消耗本次额度。"""
         self._metrics.start_request()
         started_at = self._clock()
         estimated_input_tokens = estimate_messages_tokens(list(messages))
@@ -142,6 +144,11 @@ class RetryingChatModel:
         for attempt_index in range(self._policy.max_retries + 1):
             if should_cancel is not None and should_cancel():
                 raise ModelCancelledError("模型调用前收到停止请求。")
+            if attempt_index > 0 and before_retry is not None:
+                # 在供应商异常处理和额度扣减之外检查，零延迟和跳过退避也经过这里。
+                before_retry()
+                if should_cancel is not None and should_cancel():
+                    raise ModelCancelledError("重试检查期间收到停止请求。")
             try:
                 budgets = (
                     (self._turn_budget,) if self._budget is None
@@ -215,7 +222,7 @@ class RetryingChatModel:
                     delay = min(max(delay, retry_after), self._policy.max_delay_seconds)
                     self._logger.warning(
                         "model_request_retry model=%s category=%s "
-                        "retry=%d delay=%.3f",
+                        "retry=%d delay=%.3f phase=scheduled",
                         self.model_name,
                         category,
                         retry_number,

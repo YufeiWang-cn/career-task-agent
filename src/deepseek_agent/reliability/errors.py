@@ -11,11 +11,15 @@ class ModelCancelledError(RuntimeError):
 
 def retry_after_seconds(error: Exception) -> float | None:
     """读取限流响应的 Retry-After 头；缺失或非法时返回 None。"""
+    # 适配器可以直接声明临时错误。没有 HTTP 响应就没有等待头，无需加载 SDK。
+    response = getattr(error, "response", None)
+    if response is None:
+        return None
     from openai import RateLimitError
 
     if not isinstance(error, RateLimitError):
         return None
-    headers = getattr(getattr(error, "response", None), "headers", None)
+    headers = getattr(response, "headers", None)
     if headers is None:
         return None
     raw_value = headers.get("retry-after")

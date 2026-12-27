@@ -248,6 +248,8 @@ with TemporaryDirectory() as directory:
     print(reader.session_title, reader.save_session())  # 初稿 False
     print(reader.load_session(reader.session_id[:8]).title)  # 定稿
     writer.chat("补充材料")
+    attempts = reader.runtime_metrics.api_attempts
+    retries = reader.runtime_metrics.retries
     try:
         reader.chat("继续核对")
     except SessionConflictError as error:
@@ -265,6 +267,8 @@ with TemporaryDirectory() as directory:
             print("请核对记录，决定是否重发。")
         else:
             print("无法读取原会话，请保留草稿并检查备份。")
+    print("本次尝试", reader.runtime_metrics.api_attempts - attempts)  # 0
+    print("其中重试", reader.runtime_metrics.retries - retries)  # 0
 ```
 
 源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
@@ -274,7 +278,9 @@ with TemporaryDirectory() as directory:
 - 没有本地修改时，可以用 `load_session()` 和完整 ID 或唯一短 ID 重新读取。文件已被删除或损坏时，读取仍会抛出 `SessionStoreError`。
 - 本地有待保存内容时，征得用户同意后调用 `agent.save_session_copy()`。成功后返回新会话并切换到副本，原文件保持不变。不要把输入框草稿、上一会话的运行检查或工具状态标签当作副本的一部分。
 
-捕获 `Agent.chat()` 的冲突时，`during_turn` 表示本轮是否已经启动。每次调度工具、审批返回后准备执行工具、进入模型步骤和保存时都可能发现冲突。批准只表示用户同意，工具是否启动以 `execution_started` 为准。遇到冲突请勿自动重试。检查与执行或写入之间仍有时间差，请避免同时编辑。
+捕获 `Agent.chat()` 的冲突时，`during_turn` 表示本轮是否已经启动。调度工具、审批后准备执行、进入模型步骤、自动重试和保存时都可能发现冲突。批准只表示用户同意，工具是否启动以 `execution_started` 为准。遇到冲突请勿自动重试。检查与执行或写入之间仍有时间差，请避免同时编辑。
+
+上例在轮次开始前就发现了冲突。如果第一次模型请求遇到临时错误，另一窗口在等待重试时才续写对话，则本次尝试为 1，其中重试为 0。单轮额度和共享额度各消耗 1 次。首次请求已返回的 Token 用量会保留，缺少用量时仍会标记为不完整。
 
 底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
 
