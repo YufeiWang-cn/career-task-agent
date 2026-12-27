@@ -79,6 +79,15 @@
     <section id="dock">
       <button id="latest" class="icon" aria-label="回到最新消息" hidden><svg><use href="#down"/></svg></button>
       <div id="notice" role="alert" hidden><span></span><button class="icon" aria-label="关闭提示"><svg><use href="#close"/></svg></button></div>
+      <section id="recovery" hidden aria-labelledby="recovery-title">
+        <div role="status">
+          <strong id="recovery-title">本地对话尚未保存</strong>
+          <p>另存后切换到副本，保留原会话，不自动发送。</p>
+        </div>
+        <button id="save-copy" type="button" class="primary" disabled>
+          <svg aria-hidden="true"><use href="#copy"/></svg>另存本地副本
+        </button>
+      </section>
       <form id="composer">
         <textarea id="prompt" rows="2" placeholder="描述你的任务，或贴入需要分析的内容…" aria-label="输入消息" disabled></textarea>
         <div class="tools">

@@ -22,6 +22,15 @@ class BusyError(Exception):
     """单个工作台只有一个活动会话，运行中拒绝切换。"""
 
 
+class PendingCopyError(BusyError):
+    """切换会话前需要用户决定如何保留本地修改。"""
+
+    def __init__(self, session_id: str, copy_id: str) -> None:
+        super().__init__("会话已变化，未切换。请先保留本地修改。")
+        self.session_id = session_id
+        self.copy_id = copy_id
+
+
 def _required(data: Payload, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -106,6 +115,14 @@ class Workbench:
         self._agent = agent
         self._gate = gate
         self._lock = Lock()
+        self._pending_copy: tuple[str, str] | None = None
+
+    def _offer_copy(self) -> tuple[str, str]:
+        """同一份未保存内容共用一次机会，多个标签页只能成功另存一次。"""
+        session_id = self._agent.session_id
+        if self._pending_copy is None or self._pending_copy[0] != session_id:
+            self._pending_copy = session_id, uuid4().hex
+        return self._pending_copy
 
     def close(self) -> None:
         self._gate.cancel()
@@ -134,7 +151,12 @@ class Workbench:
         with self._exclusive():
             self._check_session(data)
             if route == "state":
-                return self._state(data)
+                try:
+                    return self._state(data)
+                except SessionConflictError as error:
+                    if error.pending:
+                        raise PendingCopyError(*self._offer_copy()) from None
+                    raise
             if route == "history":
                 return self._history(data.get("before"))
             if route == "reports" and self._agent.career_enabled:
@@ -167,21 +189,33 @@ class Workbench:
             agent.start_new_session()
         elif action == "load":
             agent.load_session(_required(data, "value"))
+        elif action == "save-copy":
+            source = _required(data, "expected_session_id")
+            copy_id = _required(data, "copy_id")
+            if self._pending_copy != (source, copy_id):
+                raise BusyError("另存请求已过期，请核对会话列表。")
+            agent.save_session_copy()
         elif action == "model":
             agent.select_model(_required(data, "value"))
         elif action is not None:
             raise ValueError("未知的会话操作。")
+        if action in ("new", "load", "save-copy"):
+            # 切换已提交。即使后续列表读取失败或响应丢失，旧操作也不能再用。
+            self._pending_copy = None
         projects = {p.id: p.name for p in agent.list_projects()}
         sessions = [
             dict(id=s.id, title=s.title, project=projects.get(s.project_id or "", ""))
             for s in agent.list_sessions(include_messages=False)
         ]
-        return dict(
+        result = dict(
             session_id=agent.session_id, title=agent.session_title, sessions=sessions,
             model=agent.model_name, models=agent.available_models, career=agent.career_enabled,
             plan=agent.current_plan.to_dict() if agent.current_plan else None,
             warnings=[issue.message for issue in agent.recovery_issues], **self._history(),
         )
+        if self._pending_copy and self._pending_copy[0] == agent.session_id:
+            result["copy_id"] = self._pending_copy[1]
+        return result
 
     def _reports(self, data: Payload) -> Payload:
         app = self._agent.career_application
@@ -210,6 +244,8 @@ class Workbench:
                     raise
 
             def forward(event: AgentEvent) -> None:
+                if event.type is AgentEventType.TURN_STARTED:
+                    self._pending_copy = None
                 payload = _present_event(event)
                 if payload is not None:
                     send(payload)
@@ -229,9 +265,8 @@ class Workbench:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
                 latest = self._agent.last_turn_outcome
                 if isinstance(error, SessionConflictError) and latest is previous:
-                    return dict(type="error", history_preserved=False,
-                                message="会话有变化或无法读取，问题未发送。请核对记录后重新选择会话。")
-                if latest is None:
+                    preserved = False
+                elif latest is None:
                     # 补齐中断记录本身也可能失败。运行时已确认的工具结果仍须提醒核对。
                     preserved = self._agent.last_turn_history_preserved
                 else:
@@ -240,7 +275,19 @@ class Workbench:
                         and latest.session_id == self._agent.session_id
                         and latest.history_preserved
                     )
+                if not isinstance(error, SessionConflictError):
+                    return dict(type="error", history_preserved=preserved,
+                                message="本轮未完成，请核对历史记录和本地运行日志。")
+                if error.pending:
+                    message = "本地对话尚未保存，问题未发送"
+                    if preserved:
+                        message = "本轮尚未保存，请先核对工具结果"
+                    elif latest is not previous:
+                        message = "会话在执行期间发生变化，本轮未保存"
+                    return dict(type="error", history_preserved=preserved,
+                                message=message, copy_id=self._offer_copy()[1])
+                reason = "会话有变化或无法读取，问题未发送。" if latest is previous else "会话在执行期间发生变化。"
                 return dict(type="error", history_preserved=preserved,
-                            message="本轮未完成，请核对历史记录和本地运行日志。")
+                            message=reason + "请核对记录后重新选择会话。")
             finally:
                 self._gate.finish()

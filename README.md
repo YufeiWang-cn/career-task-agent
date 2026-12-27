@@ -66,7 +66,7 @@
 
 ![工具审批示例，使用临时工作区和模拟数据](docs/images/approval.png)
 
-[查看窄屏工作台](docs/images/narrow.png) · [了解工作区与命令权限](docs/usage.md)
+[查看窄屏工作台](docs/images/narrow.png) · [遇到冲突时另存本地副本](docs/workbench.md#保留冲突中的本地对话) · [了解工作区与命令权限](docs/usage.md)
 
 </details>
 

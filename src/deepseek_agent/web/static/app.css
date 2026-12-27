@@ -123,6 +123,11 @@ footer span { padding: 0 9px }
 #warnings, #notice, dialog p[role="alert"] { color: #844726; font-size: 13px; background: #fff3e5; border-radius: 10px; padding: 9px 14px; overflow-wrap: anywhere; max-height: 13vh; overflow: auto; white-space: pre-line }
 #warnings { margin-top: 10px }
 #notice:not([hidden]) { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px }
+#recovery { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px;
+  padding: 12px 16px; border: 1px solid #c5dfd4; border-radius: 14px; background: #edf6f1 }
+#recovery strong { color: #155649 }
+#recovery p { color: #405f56; font-size: 13px }
+#save-copy { flex: none }
 
 /* 需要用户决定的操作、报告 */
 dialog { padding: 26px; border: 0; color: var(--ink); width: min(690px, 94vw); max-height: 86dvh; border-radius: 19px; box-shadow: 0 20px 70px #1229202e; background: var(--paper); overflow-wrap: anywhere }
@@ -178,6 +183,8 @@ dialog.full-view pre { flex: 1; min-height: 0; max-height: none; padding: 18px 2
   #suggestions button { padding: 14px }
 }
 @media (max-width: 590px) {
+  #recovery { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px }
+  #save-copy { padding: 8px 12px }
   #approval { padding: 18px }
   #approval.full-view { padding: 12px }
   #reader .read-tools, .read-tools { padding: 6px; gap: 2px }

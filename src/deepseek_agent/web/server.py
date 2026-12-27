@@ -8,7 +8,7 @@ from pathlib import Path
 from time import monotonic
 from typing import cast
 
-from .controller import BusyError, Payload, Workbench
+from .controller import BusyError, Payload, PendingCopyError, Workbench
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -150,6 +150,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._stream(final)
             else:
                 self._json(app.request(route, data))
+        except PendingCopyError as exc:
+            self._json({"message": str(exc), "session_id": exc.session_id,
+                        "copy_id": exc.copy_id}, 409)
         except BusyError as exc:
             self._json({"message": str(exc)}, 409)
         except (ValueError, RecursionError):

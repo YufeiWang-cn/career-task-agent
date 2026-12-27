@@ -400,9 +400,126 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(terminal["type"], "error")
         self.assertFalse(terminal["history_preserved"])
         self.assertIn("未发送", terminal["message"])
+        self.assertFalse(terminal.get("copy_id"))
         self.assertNotIn("PRIVATE_", str(terminal))
         self.assertEqual(self.model.calls, 1)
         self.assertEqual(peer.load(changed.id), changed)
+
+    def _pending_local_turn(self):
+        self.start()
+        self.model.responses = [
+            [TextDelta("初稿")], [ReasoningDelta("PRIVATE_REASONING"), TextDelta("本地回复")],
+        ]
+        self.agent.chat("开始")
+        peer = JsonSessionStore(self.root / "sessions")
+        changed = peer.load(self.agent.session_id)
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("PRIVATE_DISK")):
+            with self.assertLogs(level="WARNING"):
+                self.agent.chat("本地问题")
+        changed.messages.extend([
+            {"role": "user", "content": "另一窗口的问题"},
+            {"role": "assistant", "content": "PRIVATE_PEER"},
+        ])
+        peer.save(changed)
+        return peer, changed
+
+    def test_pending_copy_is_bound_to_original_session_and_consumed_only_once(self):
+        peer, changed = self._pending_local_turn()
+        local = self.agent.history()
+        terminal, = [json.loads(line) for line in self.chat()]
+        self.assertEqual(terminal["type"], "error")
+        self.assertFalse(terminal["history_preserved"])
+        ticket = terminal["copy_id"]
+        self.assertIsInstance(ticket, str)
+        self.assertTrue(ticket)
+        self.assertEqual(self.api("state")["copy_id"], ticket)
+        request = dict(action="save-copy", expected_session_id=changed.id, copy_id=ticket)
+        for field in ("copy_id", "expected_session_id"):
+            self.api("state", {k: v for k, v in request.items() if k != field}, status=400)
+        self.api("state", dict(request, expected_session_id=changed.id[:8]), status=409)
+        self.api("state", dict(request, copy_id="wrong"), status=409)
+        self.assertEqual(peer.list_sessions(), [changed])
+
+        copied = self.api("state", request)
+        self.assertNotEqual(copied["session_id"], changed.id)
+        self.assertFalse(copied.get("copy_id"))
+        self.assertEqual(copied["messages"][-1]["content"], "本地回复")
+        self.assertEqual(peer.load(copied["session_id"]).messages[1:], local)
+        self.assertNotIn("PRIVATE_", str((terminal, copied)))
+        self.api("state", request, status=409)
+        self.api("state", {"action": "load", "value": changed.id})
+        self.api("state", request, status=409)
+        self.assertEqual(self.agent.session_id, changed.id)
+        self.assertEqual(peer.load(changed.id), changed)
+        self.assertEqual(len(peer.list_sessions()), 2)
+        self.assertEqual(self.model.calls, 2)
+
+    def test_switch_conflict_allows_manual_retry_after_copy_write_failure(self):
+        peer, changed = self._pending_local_turn()
+        local = self.agent.history()
+        for action in ("new", "load"):
+            conflict = self.api("state", {"action": action, "value": changed.id}, status=409)
+            self.assertTrue(conflict["copy_id"])
+            self.assertEqual(self.api("state")["copy_id"], conflict["copy_id"])
+            self.assertNotIn("PRIVATE_", str(conflict))
+        request = dict(action="save-copy", expected_session_id=changed.id, copy_id=conflict["copy_id"])
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("PRIVATE_DISK")):
+            failure = self.api("state", request, status=500)
+        self.assertNotIn("PRIVATE_", str(failure))
+        self.assertEqual(self.agent.session_id, changed.id)
+        self.assertEqual(self.agent.history(), local)
+        self.assertEqual(peer.list_sessions(), [changed])
+        self.assertEqual(self.api("state")["copy_id"], request["copy_id"])
+        copied = self.api("state", request)
+        self.assertEqual(peer.load(copied["session_id"]).messages[1:], local)
+        self.assertEqual(peer.load(changed.id), changed)
+        self.assertEqual(self.model.calls, 2)
+
+    def test_copy_after_tool_execution_keeps_result_without_inviting_a_replay(self):
+        self.start()
+        peer = JsonSessionStore(self.root / "sessions")
+        changed = peer.load(self.agent.session_id)
+        changed.messages.append({"role": "user", "content": "PRIVATE_PEER"})
+        self.model.responses = [
+            [ToolCallRequest("calc", "calculator", '{"expression":"3*14"}')],
+            [TextDelta("42")],
+        ]
+
+        def update_after_tool(event):
+            if event["type"] == "result":
+                peer.save(changed)
+
+        terminal = self.server.workbench.chat(
+            {"prompt": "核对数量"}, lambda: None, update_after_tool,
+        )
+        self.assertEqual(terminal["type"], "error")
+        self.assertTrue(terminal["history_preserved"])
+        self.assertNotIn("未发送", terminal["message"])
+        original = self.api("state")
+        result, = [m for m in original["messages"] if m["role"] == "tool"]
+        self.assertEqual(result["status"], "succeeded")
+        copied = self.api("state", dict(
+            action="save-copy", expected_session_id=changed.id, copy_id=terminal["copy_id"],
+        ))
+        tool, = [m for m in copied["messages"] if m["role"] == "tool"]
+        self.assertEqual(tool, {**result, "status": None})
+        self.assertNotIn("PRIVATE_", str((terminal, original, copied)))
+        self.assertEqual(peer.load(changed.id), changed)
+        self.assertEqual(self.model.calls, 2)
+
+    def test_copy_cannot_repeat_if_response_fails_after_write(self):
+        peer, changed = self._pending_local_turn()
+        terminal, = [json.loads(line) for line in self.chat()]
+        request = dict(action="save-copy", expected_session_id=changed.id, copy_id=terminal["copy_id"])
+        with patch.object(self.agent, "list_projects", side_effect=OSError("PRIVATE_PROJECTS")):
+            response = self.api("state", request, status=500)
+        self.assertNotIn("PRIVATE_", str(response))
+        copied = self.api("state")
+        self.assertNotEqual(copied["session_id"], changed.id)
+        self.assertFalse(copied.get("copy_id"))
+        self.api("state", request, status=409)
+        self.assertEqual(peer.load(changed.id), changed)
+        self.assertEqual(len(peer.list_sessions()), 2)
 
     def test_chat_start_failure_cannot_reuse_previous_retained_outcome(self):
         self.start()
