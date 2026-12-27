@@ -2,13 +2,13 @@
 
 import tkinter as tk
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.memory import Project, Session
+from deepseek_agent.memory import Project, Session, SessionConflictError
 from deepseek_agent.ui.sidebar import ProjectSessionSidebar
 
 
@@ -44,6 +44,29 @@ class FakeNavigationAgent:
 
 
 class ProjectSessionSidebarTests(unittest.TestCase):
+    def test_delete_conflict_only_recovers_after_consent_and_never_repeats_delete(self):
+        for pending, accept in ((False, False), (False, True), (True, True)):
+            with self.subTest(pending=pending, accept=accept):
+                sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
+                sidebar._root = Mock()
+                sidebar._agent = Mock(session_id="abc")
+                sidebar._agent.delete_session.side_effect = SessionConflictError(pending=pending)
+                sidebar._is_busy = Mock(return_value=False)
+                sidebar._selected_session = Mock(return_value=Mock(id="abc", title="当前"))
+                sidebar._selected_project_id = Mock(return_value=None)
+                sidebar._render_history = Mock()
+                sidebar._update_header = Mock()
+                sidebar.refresh = Mock()
+                sidebar._set_status = Mock()
+                with patch("tkinter.messagebox.askyesno", side_effect=[True, accept]) as ask:
+                    sidebar._delete_selected_session()
+                self.assertEqual(ask.call_count, 2)
+                self.assertEqual(ask.call_args.kwargs["default"], "no")
+                sidebar._agent.delete_session.assert_called_once_with("abc", replacement_project_id=None)
+                self.assertEqual(sidebar._agent.load_session.called, accept and not pending)
+                self.assertEqual(sidebar._agent.save_session_copy.called, accept and pending)
+                self.assertEqual(sidebar._render_history.called, accept)
+
     def _create_sidebar(
         self,
         root: tk.Tk,
@@ -60,6 +83,8 @@ class ProjectSessionSidebarTests(unittest.TestCase):
             set_status=statuses.append,
         )
         sidebar.pack(fill="both", expand=True)
+        # 在隐藏的测试窗口销毁前处理 ttk 的主题初始化事件。
+        root.update_idletasks()
         return sidebar, rendered, statuses
 
     def test_refresh_groups_sessions_and_applies_title_filter(self) -> None:

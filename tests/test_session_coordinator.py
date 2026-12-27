@@ -132,6 +132,7 @@ class SessionCoordinatorTests(unittest.TestCase):
             lambda: self.coordinator.save_current(local),
             lambda: self.coordinator.load_session(original.id[:8], local),
             lambda: self.coordinator.clear_conversation(local),
+            lambda: self.coordinator.delete_session(original.id, current_plan=local),
         ):
             with self.assertRaises(SessionConflictError) as raised:
                 operation()
@@ -275,6 +276,64 @@ class SessionCoordinatorTests(unittest.TestCase):
         restored = self.session_store.load(current_id)
         self.assertEqual(restored.project_id, project.id)
         self.assertEqual(self.coordinator.current.project_id, project.id)
+
+    def test_current_delete_rechecks_after_creating_replacement(self) -> None:
+        current = self.coordinator.current
+        peer = JsonSessionStore(self.session_store.directory)
+        changed = peer.load(current.id)
+        changed.messages.append({"role": "user", "content": "创建替代会话时收到的消息"})
+        save = self.session_store.save
+
+        def save_then_edit(replacement):
+            save(replacement)
+            peer.save(changed)
+
+        with patch.object(self.session_store, "save", side_effect=save_then_edit) as create:
+            with self.assertRaises(SessionConflictError) as raised:
+                self.coordinator.delete_session(current.id)
+        create.assert_called_once()
+        self.assertFalse(raised.exception.pending)
+        self.assertEqual(self.coordinator.current, current)
+        self.assertEqual(peer.list_sessions(), [changed])
+
+    def test_failed_delete_does_not_remove_replacement_used_by_another_window(self) -> None:
+        current = self.coordinator.current
+        peer = JsonSessionStore(self.session_store.directory)
+        delete = self.session_store.delete
+
+        def edit_replacement_then_fail(session_id):
+            if session_id != current.id:
+                return delete(session_id)
+            replacement, = [s for s in peer.list_sessions() if s.id != current.id]
+            updated = peer.load(replacement.id)
+            updated.messages.append({"role": "user", "content": "其他窗口已使用"})
+            peer.save(updated)
+            raise OSError("无法删除")
+
+        with patch.object(self.session_store, "delete", side_effect=edit_replacement_then_fail):
+            with self.assertRaisesRegex(OSError, "无法删除"):
+                self.coordinator.delete_session(current.id)
+        self.assertEqual(self.coordinator.current, current)
+        self.assertEqual(peer.load(current.id), current)
+        retained, = [s for s in peer.list_sessions() if s.id != current.id]
+        self.assertEqual(retained.messages[-1]["content"], "其他窗口已使用")
+
+    def test_short_delete_never_retargets_a_missing_current_session(self) -> None:
+        current = self.coordinator.current
+        sibling = current.snapshot()
+        sibling.id = current.id[:8] + ("0" if current.id[8] != "0" else "1") + current.id[9:]
+        peer = JsonSessionStore(self.session_store.directory)
+        peer.save(sibling)
+        key = f" {current.id[:8].upper()} "
+        with self.assertRaisesRegex(SessionStoreError, "前缀不唯一"):
+            self.coordinator.delete_session(key)
+        peer.delete(current.id)
+        for value in (key, current.id):
+            with self.assertRaises(SessionConflictError) as raised:
+                self.coordinator.delete_session(value)
+            self.assertTrue(raised.exception.unavailable)
+            self.assertEqual(self.coordinator.current, current)
+            self.assertEqual(peer.list_sessions(), [sibling])
 
     def test_failed_current_delete_removes_unused_replacement(self) -> None:
         current_id = self.coordinator.current.id

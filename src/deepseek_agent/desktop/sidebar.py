@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..agent import Agent
+from ..memory import SessionConflictError
 
 _ID = Qt.ItemDataRole.UserRole
 
@@ -31,6 +32,7 @@ def _confirm(parent: QWidget, title: str, message: str) -> bool:
 class Sidebar(QWidget):
     changed = Signal()
     session_deleted = Signal(str)
+    session_conflict = Signal(object, str)
     settings_requested = Signal()
     update_requested = Signal()
 
@@ -171,11 +173,19 @@ class Sidebar(QWidget):
         box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
 
-    def _change(self, operation: Callable[[], object], *, reset_filter: bool = False) -> None:
+    def _change(
+        self, operation: Callable[[], object], *,
+        reset_filter: bool = False, conflict_title: str = "会话已变化",
+    ) -> None:
         if not self.isEnabled():
             return
         try:
             operation()
+        except SessionConflictError as error:
+            # 由主窗口提供重载或另存。恢复操作成功也不能继续原来的删除或切换。
+            self._render()
+            self.session_conflict.emit(error, conflict_title)
+            return
         except Exception as error:
             self._failure(error)
             self._render()
@@ -223,13 +233,18 @@ class Sidebar(QWidget):
             self._change(partial(self._agent.delete_project, key))
 
     def _delete_session(self, key: str, name: str, project_id: str | None) -> None:
+        active_id = self._agent.session_id
+
         def delete() -> None:
-            replacement = project_id if key == self._agent.session_id else None
+            replacement = project_id if key == active_id else None
             deleted = self._agent.delete_session(key, replacement_project_id=replacement)
             self.session_deleted.emit(deleted)
 
-        if _confirm(self, "删除会话", f"永久删除会话「{name}」及其草稿？\n此操作无法撤销。"):
-            self._change(delete)
+        if not _confirm(self, "删除会话", f"永久删除会话「{name}」及其草稿？\n此操作无法撤销。"):
+            return
+        # 对话框的嵌套事件循环中可能已经切换会话。
+        if self._agent.session_id == active_id:
+            self._change(delete, conflict_title="会话未删除")
 
     def _menu(self, item: QTreeWidgetItem | None) -> QMenu:
         menu = QMenu(self)

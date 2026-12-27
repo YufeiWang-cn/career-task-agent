@@ -269,11 +269,21 @@ with TemporaryDirectory() as directory:
             print("无法读取原会话，请保留草稿并检查备份。")
     print("本次尝试", reader.runtime_metrics.api_attempts - attempts)  # 0
     print("其中重试", reader.runtime_metrics.retries - retries)  # 0
+
+    writer.chat("更新面试安排")
+    try:
+        reader.delete_session(reader.session_id[:8])
+    except SessionConflictError as error:
+        if not error.pending and not error.unavailable:
+            reader.load_session(reader.session_id)
+        print("会话未删除，请查看最新内容。")
 ```
 
 源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
 
 `SessionConflictError` 继承 `SessionStoreError`。仅改名或移动项目不阻止发送。若对话、计划或文件可用性发生变化，请保留输入并根据本地状态处理。
+
+删除当前会话时，`delete_session()` 也可能抛出此异常。不要在异常处理里自动重试删除。原会话的工具记录仍可查看，成功删除才会切换到替代会话。对于当前未打开的会话，建议先加载完整内容，让用户核对后再决定是否删除。
 
 - 没有本地修改时，可以用 `load_session()` 和完整 ID 或唯一短 ID 重新读取。文件已被删除或损坏时，读取仍会抛出 `SessionStoreError`。
 - 本地有待保存内容时，征得用户同意后调用 `agent.save_session_copy()`。成功后返回新会话并切换到副本，原文件保持不变。不要把输入框草稿、上一会话的运行检查或工具状态标签当作副本的一部分。

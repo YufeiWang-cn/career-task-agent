@@ -31,7 +31,7 @@ from deepseek_agent.desktop.widgets import ExitDialog
 from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.developer_config import DeveloperConfig
-from deepseek_agent.memory import JsonSessionStore
+from deepseek_agent.memory import JsonSessionStore, SessionConflictError
 from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.planning import TaskPlan
 from deepseek_agent.reliability.errors import RetryableModelError
@@ -702,6 +702,94 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.win.prompt.toPlainText(), "原问题")
         self.win.other_drafts.click()
         self.assertEqual(self.win.prompt.toPlainText(), "接着写")
+
+    def test_delete_detects_peer_during_confirmation_and_reload_keeps_both_drafts(self):
+        self.fail_stream("原文", "新草稿")
+        source = self.agent.session_id
+        path = next(self.win.directory.rglob(f"{source}.json"))
+        peer = JsonSessionStore(path.parent)
+        changed = peer.load(source)
+        changed.messages.extend([
+            {"role": "user", "content": "续写"},
+            {"role": "assistant", "content": "其他窗口的回复"},
+        ])
+        deleted = Mock()
+        self.win.sidebar.session_deleted.connect(deleted)
+
+        def confirm(*_):
+            peer.save(changed)
+            return True
+
+        with (
+            patch("deepseek_agent.desktop.sidebar._confirm", side_effect=confirm) as question,
+            patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box,
+        ):
+            dialog = box.return_value
+            action, back = Mock(), Mock()
+            dialog.addButton.side_effect = [action, back]
+            dialog.clickedButton.return_value = action
+            self.win.sidebar._delete_session(source, "会话", None)
+            question.assert_called_once()
+            dialog.exec.assert_called_once()
+            dialog.setWindowTitle.assert_called_once_with("会话未删除")
+            self.assertEqual(dialog.addButton.call_args_list[0].args[0], "重新载入")
+            dialog.setDefaultButton.assert_called_once_with(back)
+        deleted.assert_not_called()
+        self.assertEqual(peer.list_sessions(), [changed])
+        self.assertEqual(self.agent.session_id, source)
+        self.assertIn("其他窗口的回复", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), "新草稿")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "原文")
+        with patch("deepseek_agent.desktop.sidebar._confirm", return_value=True) as question:
+            self.win.sidebar._delete_session(source, "会话", None)
+            question.assert_called_once()
+        deleted.assert_called_once_with(source)
+        self.assertNotEqual(self.agent.session_id, source)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+
+    def test_delete_conflict_allows_return_or_copy_without_replaying_the_tool(self):
+        source = self.agent.session_id
+        path = next(self.win.directory.rglob(f"{source}.json"))
+        peer = JsonSessionStore(path.parent)
+        changed = peer.load(source)
+        changed.messages.append({"role": "user", "content": "另一窗口的问题"})
+        self.model.responses.append((ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'),))
+        with self.assertRaises(SessionConflictError):
+            self.agent.chat("计算", on_tool_result=lambda *_: peer.save(changed))
+        self.win.reload()
+        self.win.fill("待发送的下一条")
+        history = self.agent.history()
+        for accept in (False, True):
+            with (
+                patch("deepseek_agent.desktop.sidebar._confirm", return_value=True),
+                patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box,
+            ):
+                dialog = box.return_value
+                action, back = Mock(), Mock()
+                dialog.addButton.side_effect = [action, back]
+                dialog.clickedButton.return_value = action if accept else back
+                self.win.sidebar._delete_session(source, "会话", None)
+                self.assertEqual(dialog.addButton.call_args_list[0].args[0], "另存本地副本")
+            self.assertEqual(peer.load(source), changed)
+            self.assertEqual(self.agent.session_id != source, accept)
+            self.assertEqual(self.agent.history(), history)
+            self.assertEqual(self.win.prompt.toPlainText(), "待发送的下一条")
+            self.assertEqual(len(self.model.requests), 1)
+        self.assertEqual(peer.load(self.agent.session_id).messages[1:], history)
+
+    def test_switch_while_confirming_delete_invalidates_the_action(self):
+        source = self.agent.session_id
+
+        def switch(*_):
+            self.win.new_session()
+            return True
+
+        with patch("deepseek_agent.desktop.sidebar._confirm", side_effect=switch):
+            self.win.sidebar._delete_session(source, "会话", None)
+        self.assertNotEqual(self.agent.session_id, source)
+        self.assertEqual({s.id for s in self.agent.list_sessions()}, {source, self.agent.session_id})
 
     def test_failed_delete_keeps_drafts_but_confirmed_delete_survives_refresh_error(self):
         self.fail_stream("原文", "新草稿")

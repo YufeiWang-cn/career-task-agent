@@ -130,22 +130,36 @@ class SessionCoordinator:
         self,
         session_id: str,
         replacement_project_id: str | None = None,
+        *,
+        current_plan: TaskPlan | None = None,
     ) -> str:
         """删除会话，并为被删除的当前会话准备可用替代项。"""
-        target = self._session_store.load(session_id)
-        if target.id != self._current.id:
+        key = session_id.strip().lower()
+        current_id = self.current_id
+        if not key or not current_id.startswith(key):
+            target = self._session_store.load(session_id)
             return self._session_store.delete(target.id)
+
+        # 先按完整 ID 核对已加载的版本。原文件消失时，短 ID 可能指向另一条会话。
+        self.check_current(current_plan)
+        if key != current_id and self._session_store.load(key).id != current_id:
+            raise SessionStoreError("会话 ID 有歧义，请核对后使用完整 ID。")
 
         resolved_project_id = self._resolve_project_id(replacement_project_id)
         # 替代会话先落盘，确保旧会话删除后仍有可用的当前会话。
         replacement = self._create_new_session(resolved_project_id)
         try:
-            deleted_id = self._session_store.delete(target.id)
+            # 创建替代项期间其他窗口仍能续写，不能沿用创建前的检查结果。
+            self.check_current(current_plan)
+            deleted_id = self._session_store.delete(current_id)
         except Exception:
-            # 删除旧会话失败时，尽量移除尚未启用的替代会话。
+            # 另一窗口可能已打开新会话。只清理内容未变的替代项。
             try:
-                self._session_store.delete(replacement.id)
+                latest = self._session_store.read_if_changed(replacement)
+                if latest is None or latest == replacement:
+                    self._session_store.delete(replacement.id)
             except Exception:
+                # 清理失败不能盖过原本的冲突或删除错误。
                 pass
             raise
 

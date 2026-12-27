@@ -78,6 +78,7 @@ class WorkspaceWindow(QMainWindow):
         self.sidebar = Sidebar(self, agent)
         self.sidebar.changed.connect(self.reload)
         self.sidebar.session_deleted.connect(self._discard_deleted_drafts)
+        self.sidebar.session_conflict.connect(self._resolve_conflict)
         self.sidebar.settings_requested.connect(self.configure)
         self.sidebar.update_requested.connect(lambda: check_updates(self, version))
         self.split.addWidget(self.sidebar)
@@ -487,10 +488,11 @@ class WorkspaceWindow(QMainWindow):
             return "，原问题在“其他草稿”中。"
         return "，原问题已保留在输入框。"
 
-    def _resolve_conflict(self, error: SessionConflictError) -> None:
-        """只在用户选择后重载或另存，不代为重发问题。"""
+    def _resolve_conflict(self, error: SessionConflictError, title: str = "会话已变化") -> None:
+        """只在用户选择后重载或另存，不重复原来的操作。"""
+        source_id = self.current_id
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("会话已变化")
+        dialog.setWindowTitle(title)
         dialog.setText(str(error))
         action = dialog.addButton(
             "另存本地副本" if error.pending else "重新载入", QMessageBox.ButtonRole.AcceptRole
@@ -501,7 +503,9 @@ class WorkspaceWindow(QMainWindow):
         dialog.exec()
         accepted = dialog.clickedButton() is action
         dialog.deleteLater()
-        if not accepted:
+        if not accepted or self.worker:
+            return
+        if source_id != self.current_id or source_id != self.agent.session_id:
             return
         try:
             if error.pending:
@@ -510,7 +514,7 @@ class WorkspaceWindow(QMainWindow):
                 notice = "已另存本地副本，请核对工具结果。"
             else:
                 self.agent.load_session(self.current_id)
-                notice = "已重新载入，请核对后再发送。"
+                notice = "已重新载入，请核对后再操作。"
         except (OSError, SessionStoreError):
             self.status.setText("操作未完成，已保留当前内容，请检查会话文件。")
             return

@@ -7,7 +7,7 @@ from .agent import Agent, AgentCancelledError
 from .config import PROJECT_ROOT, Settings
 from .career.commands import ForgetFact, RecallMemory, ListExports, CheckExport
 from .conversation import Message
-from .memory import ProjectStoreError, SessionStoreError
+from .memory import ProjectStoreError, SessionConflictError, SessionStoreError
 from .models import ToolCallRequest
 from .observability import build_file_logger
 from .planning import (
@@ -279,6 +279,13 @@ class CliApplication:
         previous_session_id = self._agent.session_id
         try:
             deleted_id = self._agent.delete_session(session_id)
+        except SessionConflictError as error:
+            print(f"会话未删除。{error}")
+            if error.pending:
+                print("使用 /save-copy 另存本地副本。")
+            elif not error.unavailable:
+                print(f"使用 /load {previous_session_id} 重新载入，核对后再决定是否删除。")
+            return
         except (OSError, SessionStoreError, ProjectStoreError) as error:
             print(f"删除失败：{error}")
             return

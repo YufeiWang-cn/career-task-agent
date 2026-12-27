@@ -742,6 +742,61 @@ class AgentApiTests(unittest.TestCase):
         self.assertIsNone(agent.last_turn_outcome)
         self.assertEqual(agent.run_status, RunStatus.IDLE)
 
+    def test_stale_delete_requires_reload_and_another_explicit_delete(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        outcome = agent.chat("计算")
+        original = agent.session_id
+        previous = agent.history_page_with_statuses(8)
+        peer = Agent(
+            self.settings, model=CallbackModel([[TextDelta("另一窗口的回复")]]),
+            session_store=JsonSessionStore(self.store.directory),
+        )
+        peer.chat("补充")
+        path = self.store.directory / f"{original}.json"
+        saved = path.read_bytes()
+
+        with patch.object(self.store, "save", wraps=self.store.save) as save:
+            for key in (original[:8], original):
+                with self.assertRaises(SessionConflictError) as raised:
+                    agent.delete_session(key)
+                self.assertFalse(raised.exception.pending)
+                self.assertFalse(raised.exception.during_turn)
+                self.assertEqual(agent.session_id, original)
+                self.assertIs(agent.last_turn_outcome, outcome)
+                self.assertEqual(agent.history_page_with_statuses(8), previous)
+                self.assertEqual(path.read_bytes(), saved)
+                self.assertEqual(list(self.store.directory.glob("*.json")), [path])
+            save.assert_not_called()
+
+        agent.load_session(original)
+        self.assertEqual(agent.history(), peer.history())
+        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(agent.delete_session(original[:8]), original)
+        self.assertNotEqual(agent.session_id, original)
+        self.assertEqual([s.id for s in self.store.list_sessions()], [agent.session_id])
+        self.assertIsNone(agent.last_turn_outcome)
+        self.assertEqual(agent.history(), [])
+
+    def test_stale_delete_preserves_pending_tool_result_for_save_copy(self) -> None:
+        write = ToolCallRequest("w", "write_text_file", '{"path":"done.txt","content":"ok"}')
+        agent = self._conflict_during_retry(write)
+        saved = self.store.load(agent.session_id)
+        previous = agent.history_page_with_statuses(8)
+        outcome = agent.last_turn_outcome
+
+        with self.assertRaises(SessionConflictError) as raised:
+            agent.delete_session(saved.id)
+        self.assertTrue(raised.exception.pending)
+        self.assertEqual(agent.session_id, saved.id)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(agent.history_page_with_statuses(8), previous)
+        self.assertEqual(self.store.list_sessions(), [saved])
+        copy = agent.save_session_copy()
+        self.assertEqual(copy.messages[1:], previous[1])
+        self.assertEqual(self.store.load(saved.id), saved)
+
     def test_active_turn_cannot_switch_or_discard_its_own_session(self) -> None:
         agent = Agent(
             self.settings, model=CallbackModel([[TextDelta("回答")]]),

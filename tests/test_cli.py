@@ -107,6 +107,46 @@ class CliApplicationTests(unittest.TestCase):
         self.assertEqual(agent.session_id, session_id)
         self.assertEqual(agent.history(), history_before)
 
+    def test_delete_requires_explicit_reload_and_another_command_after_conflict(self) -> None:
+        agent, application = self.build_application()
+        original = agent.session_id
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(original)
+        changed.messages.append({"role": "user", "content": "更新的私有内容"})
+        peer.save(changed)
+        with redirect_stdout(io.StringIO()) as blocked:
+            self.assertTrue(application.handle_command(f"/delete {original[:8]}"))
+        self.assertIn("会话未删除", blocked.getvalue())
+        self.assertIn(f"/load {original}", blocked.getvalue())
+        self.assertNotIn("更新的私有内容", blocked.getvalue())
+        self.assertEqual(peer.list_sessions(), [changed])
+        self.assertEqual(agent.history(), [])
+        with redirect_stdout(io.StringIO()):
+            application.handle_command(f"/load {original}")
+            self.assertEqual(agent.history(), changed.messages[1:])
+            self.assertEqual(peer.list_sessions(), [changed])
+            application.handle_command(f"/delete {original}")
+        self.assertNotEqual(agent.session_id, original)
+        self.assertEqual([s.id for s in peer.list_sessions()], [agent.session_id])
+
+    def test_delete_points_to_save_copy_when_local_changes_are_pending(self) -> None:
+        agent, application = self.build_application()
+        original = agent.session_id
+        with patch.object(self.store, "save", side_effect=OSError("disk full")):
+            with self.assertLogs(level="WARNING"):
+                agent.chat("待保存")
+        changed = self.store.load(original)
+        changed.messages.append({"role": "user", "content": "另一窗口的问题"})
+        self.store.save(changed)
+        before = agent.history()
+        with redirect_stdout(io.StringIO()) as output:
+            application.handle_command(f"/delete {original}")
+        self.assertIn("/save-copy", output.getvalue())
+        self.assertNotIn("/load", output.getvalue())
+        self.assertEqual(agent.session_id, original)
+        self.assertEqual(agent.history(), before)
+        self.assertEqual(self.store.list_sessions(), [changed])
+
     def test_exit_refuses_conflict_until_user_saves_a_separate_copy(self) -> None:
         agent, application = self.build_application()
         original = agent.session_id

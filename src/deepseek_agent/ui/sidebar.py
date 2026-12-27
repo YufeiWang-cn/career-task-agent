@@ -5,7 +5,7 @@ from functools import partial
 from tkinter import messagebox, simpledialog, ttk
 from typing import Callable, Literal, Protocol
 
-from ..memory import Project, Session
+from ..memory import Project, Session, SessionConflictError
 from .theme import SIDEBAR_BACKGROUND, SIDEBAR_TEXT, TEXT_SECONDARY
 
 
@@ -32,6 +32,8 @@ class NavigationAgent(Protocol):
     def start_new_session(self, project_id: str | None = None) -> Session: ...
 
     def load_session(self, session_id: str) -> Session: ...
+
+    def save_session_copy(self) -> Session: ...
 
     def rename_session(self, session_id: str, title: str) -> Session: ...
 
@@ -589,13 +591,17 @@ class ProjectSessionSidebar(ttk.Frame):
         if session is None:
             messagebox.showinfo("删除会话", "请先选择一个会话。", parent=self._root)
             return
+        active_id = self._agent.session_id
         if not messagebox.askyesno(
             "删除会话",
             f"确定永久删除会话“{session.title}”吗？\n此操作无法撤销。",
             parent=self._root,
+            default=messagebox.NO,
         ):
             return
-        was_current = session.id == self._agent.session_id
+        if self._is_busy() or self._agent.session_id != active_id:
+            return
+        was_current = session.id == active_id
         selected_project = self._selected_project_id()
         try:
             has_selected_project = selected_project not in {
@@ -610,6 +616,9 @@ class ProjectSessionSidebar(ttk.Frame):
                 session.id,
                 replacement_project_id=replacement_project_id,
             )
+        except SessionConflictError as error:
+            self._recover_delete_conflict(active_id, error)
+            return
         except Exception as error:
             messagebox.showerror("删除失败", str(error), parent=self._root)
             return
@@ -618,3 +627,27 @@ class ProjectSessionSidebar(ttk.Frame):
         self.refresh(select_session_id=self._agent.session_id)
         self._update_header()
         self._set_status("会话已删除")
+
+    def _recover_delete_conflict(self, source_id: str, error: SessionConflictError) -> None:
+        """只恢复对话，删除操作必须由用户重新选择。"""
+        self._set_status("会话未删除")
+        action = "另存本地副本" if error.pending else "重新载入"
+        if not messagebox.askyesno(
+            "会话未删除", f"{error}\n现在{action}吗？",
+            parent=self._root, default=messagebox.NO,
+        ):
+            return
+        if self._is_busy() or self._agent.session_id != source_id:
+            return
+        try:
+            if error.pending:
+                self._agent.save_session_copy()
+            else:
+                self._agent.load_session(source_id)
+        except Exception as recovery_error:
+            messagebox.showerror("恢复失败", str(recovery_error), parent=self._root)
+            return
+        self._render_history()
+        self.refresh(select_session_id=self._agent.session_id)
+        self._update_header()
+        self._set_status(f"已{action}，请核对后再操作")

@@ -1135,7 +1135,9 @@ class AgentRuntime:
     ) -> str:
         with self._exclusive_conversation():
             current_session_id = self.session_id
-            deleted_id = self._sessions.delete_session(session_id, replacement_project_id)
+            deleted_id = self._sessions.delete_session(
+                session_id, replacement_project_id, current_plan=self._current_plan,
+            )
             if deleted_id == current_session_id:
                 self._plan_runtime.restore(self._sessions.current_plan)
             self._discard_session_outcome(deleted_id)
