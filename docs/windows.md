@@ -1,8 +1,10 @@
 # Windows 桌面版
 
-[下载职行助手](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
+[下载职行助手](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
 
-Windows 10（1809 起）/ 11 x64 用户下载一次安装包，后续从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，不需要 Python、命令行、浏览器工作台或本地网页服务。模型对话需要联网。macOS 和 Linux 用户请查看[桌面安装包指南](desktop-packages.md)。
+本指南介绍 **Windows 10（1809 起）/ 11 x64 标准版**。安装后可从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，无需另装 Python 或打开浏览器。模型对话需要联网。
+
+使用 Windows 7 SP1，请先查看[实验性兼容版要求与功能限制](desktop-packages.md#windows-7-实验性兼容版)。Mac 和 Ubuntu 用户请查看[各系统安装指南](desktop-packages.md)。
 
 ## 下载与安装
 
@@ -171,7 +173,7 @@ Windows 10（1809 起）/ 11 x64 用户下载一次安装包，后续从桌面�
 
 ## 更新与卸载
 
-> v0.3.0 要求 **Windows 10 1809（内部版本 17763）及以上的 64 位系统**。可在“设置 → 系统 → 关于”中核对版本。旧系统请先确认兼容性。
+> v0.3.0 标准版要求 **Windows 10 1809（内部版本 17763）及以上的 64 位系统**。可在“设置 → 系统 → 关于”中核对版本。旧系统请先确认兼容性。
 >
 > 从 v0.2.0 或 v0.2.1 升级前，请先保存各会话的未发送消息。这两个版本不会提示丢弃草稿。v0.2.2 起，退出时会提示有多少个会话含草稿，默认选择“返回工作台”。确认退出会丢弃草稿，正在运行的任务也会停止。
 

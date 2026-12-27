@@ -1,22 +1,42 @@
 # 选择职行助手桌面安装包
 
-[Windows 安装与卸载](windows.md) · [源码启动](../README.md#给开发者) · [正式发布页](https://github.com/YufeiWang-cn/career-task-agent/releases)
+[Windows 标准版](windows.md)　·　[源码启动](../README.md#给开发者)　·　[v0.3.0 发布说明](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)
 
-正式发布页目前只提供 Windows 版。下表中的 Mac 和 Linux 文件由维护者单独构建。请按系统和处理器选择，安装包已含 Python 与 Qt。兼容范围以实际构建和目标机器为准。
+## 按系统下载 v0.3.0
+
+只需下载与你的电脑匹配的安装包。标准版已包含 Python 和 Qt。Windows 7 实验性兼容版独立安装，功能和数据保存方式见[兼容版说明](#windows-7-实验性兼容版)。
 
 | 系统 | 处理器 | 文件名 |
 | --- | --- | --- |
-| Windows 10 1809 起、Windows 11 | Intel / AMD 64 位 | `CareerTask-Setup-版本.exe` |
-| macOS 13 起 | Apple 芯片 | `CareerTask-版本-macos-arm64.dmg` |
-| macOS 13 起 | Intel | `CareerTask-版本-macos-x86_64.dmg` |
-| Ubuntu 24.04 桌面 | Intel / AMD 64 位 | `CareerTask-版本-linux-amd64.deb` |
-| Ubuntu 24.04 桌面 | ARM 64 位 | `CareerTask-版本-linux-arm64.deb` |
+| Windows 10 1809 起、Windows 11 | Intel / AMD 64 位 | [CareerTask-Setup-0.3.0.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Setup-0.3.0.exe) |
+| macOS 13 起 | Apple 芯片 | [CareerTask-0.3.0-macos-arm64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg) |
+| macOS 13 起 | Intel | [CareerTask-0.3.0-macos-x86_64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) |
+| Ubuntu 24.04 桌面 | Intel / AMD 64 位 | [CareerTask-0.3.0-linux-amd64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb) |
+| Ubuntu 24.04 桌面 | ARM64 | [CareerTask-0.3.0-linux-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb) |
+| Windows 7 SP1 起 · **实验性兼容版** | x86 / x64 | [CareerTask-Legacy-Setup-0.3.0.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe) |
 
-- **Mac**　在“关于本机”查看芯片。打开 DMG，把 CareerTask 拖入“应用程序”。卸载时退出应用，将应用程序移到废纸篓。构建仅有本机临时签名，没有 Apple Developer ID 签名或公证，系统可能阻止运行。
-- **Ubuntu**　在“设置 → 系统 → 关于”查看处理器。用系统软件安装器打开 DEB，按提示安装，从应用菜单启动。首次安装可能需要联网获取桌面依赖。卸载时在软件管理器中移除 `career-task-agent`。其他 Linux 发行版暂未验证。
-- **升级与数据**　退出前保存未发送的内容。使用同一架构的新包覆盖安装。卸载程序后，[个人数据和工作区](architecture.md)仍在。Mac 和 Linux 启动时需要输入自己的 DeepSeek API Key，程序不会把密钥保存到设置文件。模型调用会将有关内容发给服务商，可能产生费用。
+### 下载与校验
 
-每个包都有同名的 `.sha256` 文件，可用于核对下载内容。摘要不能证明发布者身份。出现安全警告、校验不符或来源不明时，请停止安装，不要关闭系统保护。
+1. 确认下载来源为 `YufeiWang-cn/career-task-agent` 的 [v0.3.0 发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)。每个安装包都有同名的 `.sha256` 文本文件。无需下载 GitHub 自动生成的源码压缩包。
+2. 用文件校验工具计算安装包的 SHA-256，与发布说明或对应校验文件里的 64 位十六进制值逐字比对。摘要只能核对文件是否一致，不能确认发布者身份。
+3. 两个 Windows 安装程序均未进行代码签名，可能提示“未知发布者”。Mac 版使用本机临时签名，没有 Apple Developer ID 签名或公证，系统可能阻止运行。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
+
+### 标准版安装与卸载
+
+- **Windows**　在“设置 → 系统 → 关于”核对系统类型和版本。双击 EXE 跟随安装向导。卸载时可从“关于 → 管理安装”进入系统应用列表。详见 [Windows 使用指南](windows.md)。
+- **Mac**　在“关于本机”查看芯片，Apple 芯片选 `arm64`，Intel 选 `x86_64`。打开 DMG，把 CareerTask 拖入“应用程序”。卸载时退出应用，将应用程序移到废纸篓。
+- **Ubuntu**　在“设置 → 系统 → 关于”查看处理器。Intel 或 AMD 选 `amd64`，64 位 ARM 选 `arm64`。用软件安装器打开 DEB，安装后从应用菜单启动。首次安装可能需要联网获取依赖。在软件管理器中移除 `career-task-agent` 即可卸载。其他 Linux 发行版暂未验证。
+
+**升级与数据**　点“检查更新”查看稳定版本。旧版识别不到对应安装包时，可从[官方发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)手动选择。保存未发送的内容并退出应用，使用相同平台和架构的新包覆盖安装。卸载标准版会保留[个人数据和工作区](architecture.md)。Mac 和 Ubuntu 版每次启动都需要填写自己的 DeepSeek API Key。使用模型会将有关内容发送给服务商，可能产生费用。
+
+### Windows 7 实验性兼容版
+
+目标为 Windows 7 SP1 及以上的 32 位和 64 位系统，需要 [Microsoft .NET Framework 4.8](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48)。安装、升级和卸载在 Windows 10 上验证，**未在 Windows 7 实机验证**。旧系统的网络协议、根证书或安全策略可能影响联网。请勿在不受信任的设备上输入密钥或敏感信息。
+
+- 双击 `CareerTask-Legacy-Setup-0.3.0.exe` 安装，在开始菜单打开“职行助手兼容版 CareerTask Legacy”。只能用兼容版安装包升级，不能与标准版互相覆盖。
+- 支持求职和通用文本对话。可粘贴脱敏后的简历文字和岗位要求。没有文件工具、PDF 或 DOCX 导入、求职档案和报告管理。
+- 切换模式时，侧栏会标出另一种模式的草稿。按 F11 切换全屏阅读，按 Esc 返回。**退出将清除本次密钥、对话和草稿**，请先复制需要保留的内容。
+- 从兼容版 v0.2.2 升级时，先退出旧版，再选择原安装目录安装。卸载时退出应用，进入“控制面板 → 程序和功能”，选择“职行助手兼容版 CareerTask Legacy”。卸载兼容版不会移除标准版。
 
 ## 维护者构建
 
@@ -49,7 +69,7 @@ python -I packaging/linux/build.py --arch amd64
 
 ### Ubuntu 图像插件
 
-Ubuntu 24.04 为 amd64 和 ARM64 提供 [libtiff6](https://packages.ubuntu.com/en/noble/libs/libtiff6)。在 0.2.2 的两份 DEB 中，[Qt 的可选 TIFF 插件](https://doc.qt.io/qt-6/qtimageformats-index.html)依赖不同。下表说明从当前源码重新构建时的处理方式。
+Ubuntu 24.04 为 amd64 和 ARM64 提供 [libtiff6](https://packages.ubuntu.com/en/noble/libs/libtiff6)。在 0.2.2 的两份 DEB 中，[Qt 的可选 TIFF 插件](https://doc.qt.io/qt-6/qtimageformats-index.html)依赖不同。v0.3.0 按下表处理。
 
 | 处理器 | 原插件需要的库 | 新构建的处理 |
 | --- | --- | --- |

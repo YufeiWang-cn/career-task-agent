@@ -1,8 +1,8 @@
 ![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)
 
 <p align="center">
-  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/latest"><strong>下载 Windows 版</strong></a>　·　
-  <a href="docs/windows.md">安装与更新</a>　·　
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0</strong></a>　·　
+  <a href="docs/desktop-packages.md">各系统安装指南</a>　·　
   <a href="docs/career.md">求职指南</a>　·　
   <a href="docs/workbench.md">通用工作台</a>　·　
   <a href="docs/developers.md">开发者模式</a>
@@ -18,15 +18,32 @@
 
 ## 快速启动
 
-**Windows 10（1809 起）/ 11 x64** 用户无需安装 Python、编辑配置文件或打开终端。
+### 下载 v0.3.0
 
-1. 在 [GitHub Releases](https://github.com/YufeiWang-cn/career-task-agent/releases/latest) 下载名称为 `CareerTask-Setup-0.3.0.exe` 的安装包，双击并按向导安装。当前版本未签名，请先阅读[下载与安全提示](docs/windows.md)。
-2. 打开“职行助手”，粘贴自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。首次默认选择求职模式，工作文件夹已预设。
-3. 点击“导入简历”，或选“从零整理经历”，核对消息再发送。要处理普通文件或代码，打开“模式与设置”选择通用模式。
+选择与你的系统和处理器匹配的**一份**安装包。无需安装 Python，也不用打开终端。[查看全部附件与校验值](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)
 
-已安装旧版？保存未发送的内容，点“检查更新”，退出职行助手后在原目录安装新版。详见[更新与卸载](docs/windows.md#更新与卸载)。
+| 系统 | 处理器 | 安装包 | 文件校验 |
+| --- | --- | --- | --- |
+| Windows 10 1809 起、Windows 11 | Intel / AMD 64 位 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Setup-0.3.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Setup-0.3.0.exe.sha256) |
+| macOS 13 起 | Apple 芯片 | [Apple 芯片 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg.sha256) |
+| macOS 13 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg.sha256) |
+| Ubuntu 24.04 桌面 | Intel / AMD 64 位 | [Ubuntu x64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb.sha256) |
+| Ubuntu 24.04 桌面 | ARM64 | [Ubuntu ARM64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb.sha256) |
+| Windows 7 SP1 起 · **实验性兼容版** | x86 / x64 | [兼容版 x86 / x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe.sha256) |
 
-## Windows v0.3.0 有哪些变化
+**不知道怎么选？** Mac 在“关于本机”查看芯片，Ubuntu 在“设置 → 系统 → 关于”查看处理器。两种 Windows 安装程序未签名，Mac 版未经 Apple 公证。请先核对 [安装要求与安全提示](docs/desktop-packages.md)。
+
+> **Windows 7 实验性兼容版**需要 .NET Framework 4.8，尚未在 Win7 实机验证。仅提供求职和通用文本对话，不含文件工具、简历文件导入和档案管理。退出会清除密钥、对话和草稿。[查看兼容版说明](docs/desktop-packages.md#windows-7-实验性兼容版)
+
+### 第一次使用标准版
+
+1. Windows 双击 EXE 按向导安装，Mac 打开 DMG 后把 CareerTask 拖入“应用程序”，Ubuntu 用系统软件安装器打开 DEB。
+2. 打开“职行助手”，填写自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。Mac 和 Ubuntu 版每次启动都需要重新填写。
+3. 在求职模式中“导入简历”或“从零整理经历”，核对消息后发送。处理文件和代码时，打开“模式与设置”选择通用模式。
+
+已有旧版时，先保留未发送的草稿并退出应用，再用相同平台、架构和版本类型的安装包升级。详见[各系统安装、升级与卸载](docs/desktop-packages.md)。
+
+## 标准版 v0.3.0 有哪些变化
 
 | 遇到的情况 | 现在可以怎么做 |
 | --- | --- |
@@ -38,8 +55,6 @@
 | 需要逐字核对 JSON | 预览排版后仍可复制[助手回复](docs/windows.md#复制助手回复或代码)或[工具原文](docs/windows.md#查看和复制工具原文)，保留重复字段、数字写法和换行。 |
 
 遇到[无法读取的会话文件](docs/windows.md#找不到某条会话时)，启动时会跳过它，其他可用会话仍可打开。开发者可在同一窗口开启[开发者模式](docs/developers.md)，调整模型预算和查看当前会话的运行记录。
-
-**使用 Mac 或 Linux？** 可从[源码启动](#给开发者)，也可按[桌面安装包指南](docs/desktop-packages.md)在对应系统制作 Apple 芯片或 Intel Mac 的 DMG、Ubuntu 24.04 的 x64 或 ARM64 安装包。GitHub Releases 当前只提供 Windows 安装程序。
 
 > [!IMPORTANT]
 > 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。
@@ -90,7 +105,7 @@ python main.py
 | 经典 Tk | `python main.py classic --career` | `python main.py classic` |
 | 可选 Web | `python main.py web --career` | `python main.py web` |
 
-所有界面共用同一个运行时。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
+上表中的入口共用同一个运行时。Windows 7 实验性兼容版使用独立的 WPF 应用。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
 
 | 设计 | 实现与边界 |
 | --- | --- |
