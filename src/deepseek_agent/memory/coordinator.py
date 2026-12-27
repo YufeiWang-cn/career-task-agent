@@ -115,11 +115,14 @@ class SessionCoordinator:
         session_id: str,
         current_plan: TaskPlan | None,
     ) -> Session:
-        """保存当前会话，再加载并提交目标会话。"""
-        self.save_current(current_plan)
+        """先校验目标，避免重新加载当前会话时用内存内容覆盖异常文件。"""
         session = self._session_store.load(session_id)
-        # 在切换前准备独立返回值，运行时继续接管存储层刚解码的消息。
+        if session.id == self._current.id:
+            self.save_current(current_plan)
+            return self.current
+
         result = session.snapshot()
+        self.save_current(current_plan)
         self._conversation.restore(session.messages, copy=False)
         self._current = session
         return result

@@ -92,7 +92,7 @@ class TaskPlan:
             raise ValueError(
                 f"计划必须包含 {MIN_PLAN_STEPS} 到 {MAX_PLAN_STEPS} 个步骤。"
             )
-        if not isinstance(revision, int) or revision < 1:
+        if type(revision) is not int or revision < 1:
             raise ValueError("计划版本号必须是正整数。")
         try:
             normalized_kind = PlanKind(kind)

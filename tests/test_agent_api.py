@@ -22,7 +22,7 @@ from deepseek_agent import (
 )
 from deepseek_agent.config import Settings
 from deepseek_agent.conversation import Message
-from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
+from deepseek_agent.memory import JsonProjectStore, JsonSessionStore, SessionStoreError
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest
 from deepseek_agent.reliability import ModelBudget
 from deepseek_agent.runtime.tool_history import ToolHistory
@@ -842,6 +842,32 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.history()[0]["content"], "问题")
 
         agent.clear_conversation()
+        self.assertEqual(agent.history(), [])
+
+    def test_failed_switch_to_corrupt_session_keeps_tool_results_and_runtime_state(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")], [TextDelta("已核对")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        other = agent.session_id
+        active = agent.start_new_session()
+        outcome = agent.chat("计算")
+        previous = agent.history_page_with_statuses(4)
+        self.assertEqual(previous[2], {2: "succeeded"})
+        path = self.store.directory / f"{other}.json"
+        intact = path.read_bytes()
+        path.write_bytes(b"null")
+
+        with self.assertRaises(SessionStoreError):
+            agent.load_session(other)
+        self.assertEqual(agent.session_id, active.id)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(agent.history_page_with_statuses(4), previous)
+        self.assertEqual(path.read_bytes(), b"null")
+        agent.chat("再核对一次")
+        self.assertEqual(model.calls[-1][-5:-1], previous[1])
+
+        path.write_bytes(intact)
+        self.assertEqual(agent.load_session(other).id, other)
         self.assertEqual(agent.history(), [])
 
     def test_loaded_session_edits_do_not_reach_history_storage_or_next_model_call(self) -> None:

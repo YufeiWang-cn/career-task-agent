@@ -206,7 +206,20 @@ with offline_agent() as agent:
     print(agent.session_title)  # 材料清单
 ```
 
-载入会话前会保存当前对话。只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。
+只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。列表会跳过无法读取的会话文件。`load_session()` 先检查目标，通过后才保存当前对话。目标文件损坏时可以捕获 `SessionStoreError` 并留在当前会话。
+
+```python
+from deepseek_agent.memory import SessionStoreError
+
+def open_session(agent, session_id):
+    try:
+        return agent.load_session(session_id)
+    except SessionStoreError:
+        print("无法切换会话，请检查文件或备份。")
+        return None
+```
+
+应用不会自动改写异常目标。恢复文件后，可以再次调用 `open_session(agent, session_id)`。
 
 ## 换用真实模型
 

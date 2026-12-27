@@ -162,6 +162,81 @@ class JsonSessionStoreTests(unittest.TestCase):
 
         self.assertEqual([item.id for item in sessions], [session.id])
 
+    def test_invalid_documents_are_isolated_and_repaired_file_can_be_loaded(self) -> None:
+        healthy = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(healthy)
+        other = Session.create(healthy.messages, title="修复后的会话")
+        path = self.directory / f"{other.id}.json"
+        for kind, raw in (
+            ("null", b"null"), ("boolean", b"true"), ("number", b"42"),
+            ("deep", b"[" * 1300 + b"0" + b"]" * 1300),
+        ):
+            with self.subTest(kind=kind):
+                path.write_bytes(raw)
+                with self.assertLogs("deepseek_agent.memory.json_store", level="WARNING"):
+                    self.assertEqual(self.store.list_sessions(), [healthy])
+                with self.assertRaises(SessionStoreError):
+                    self.store.load(other.id)
+                self.assertEqual(path.read_bytes(), raw)
+
+        path.write_text(json.dumps(other.to_dict()), encoding="utf-8")
+        self.assertCountEqual(self.store.list_sessions(), [healthy, other])
+        self.assertEqual(self.store.load(other.id), other)
+
+    def test_invalid_message_structures_are_rejected_before_render_or_snapshot(self) -> None:
+        system = {"role": "system", "content": "system"}
+        session = Session.create([system])
+        path = self.directory / f"{session.id}.json"
+        for messages in (
+            [], [{"role": "user", "content": "缺少系统消息"}],
+            [system, {"role": "assistant", "tool_calls": 1}],
+            [system, {"role": "assistant", "tool_calls": [None]}],
+            [system, {"role": "assistant", "tool_calls": [{"id": "a", "function": None}]}],
+            [system, {"role": "tool", "tool_call_id": []}],
+        ):
+            with self.subTest(messages=messages):
+                path.write_text(json.dumps({**session.to_dict(), "messages": messages}), "utf-8")
+                with self.assertRaises(SessionStoreError):
+                    self.store.load(session.id)
+
+        # 解码器可读的深层扩展字段也可能使后续消息副本创建失败。
+        data = session.to_dict()
+        data["messages"][0]["extra"] = "nested"
+        raw = json.dumps(data).replace('"nested"', "[" * 550 + "0" + "]" * 550)
+        path.write_text(raw, "utf-8")
+        with self.assertLogs("deepseek_agent.memory.json_store", level="WARNING"):
+            self.assertEqual(self.store.list_sessions(), [])
+        with self.assertRaises(SessionStoreError):
+            self.store.load(session.id)
+
+    def test_invalid_plan_value_is_not_exposed_in_log_or_load_error(self) -> None:
+        healthy = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(healthy)
+        other = Session.create(healthy.messages)
+        secret = "private-plan-marker"
+        data = other.to_dict()
+        data["plan"] = {"steps": [
+            {"step": "准备", "status": secret},
+            {"step": "核对", "status": "pending"},
+        ]}
+        path = self.directory / f"{other.id}.json"
+        raw = json.dumps(data).encode("utf-8")
+        path.write_bytes(raw)
+
+        with self.assertLogs("deepseek_agent.memory.json_store", level="WARNING") as logs:
+            self.assertEqual(self.store.list_sessions(), [healthy])
+        with self.assertRaises(SessionStoreError) as error:
+            self.store.load(other.id)
+        self.assertNotIn(secret, "\n".join(logs.output))
+        self.assertNotIn(secret, str(error.exception))
+        self.assertEqual(path.read_bytes(), raw)
+
+        data["plan"]["steps"][0]["status"] = "in_progress"
+        data["plan"]["revision"] = True
+        path.write_text(json.dumps(data), "utf-8")
+        with self.assertRaises(SessionStoreError):
+            self.store.load(other.id)
+
     def test_saved_json_does_not_contain_api_key(self) -> None:
         session = Session.create([{"role": "system", "content": "system"}])
         self.store.save(session)

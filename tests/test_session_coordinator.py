@@ -14,6 +14,7 @@ from deepseek_agent.memory import (
     JsonProjectStore,
     JsonSessionStore,
     SessionCoordinator,
+    SessionStoreError,
 )
 from deepseek_agent.planning import TaskPlan
 
@@ -105,6 +106,43 @@ class SessionCoordinatorTests(unittest.TestCase):
         self.assertIsNone(cleared.plan)
         self.assertEqual(self.conversation.visible_history(), [])
         self.assertEqual(self.session_store.load(first_id).messages[1:], [])
+
+    def test_startup_skips_bad_file_and_failed_switch_preserves_unsaved_turn_and_plan(self) -> None:
+        plan = TaskPlan.create([
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ])
+        self.conversation.add_user("已有问题")
+        self.coordinator.save_current(plan)
+        saved = self.coordinator.current
+        bad = self.session_store.directory / "abcdef42.json"
+        bad.write_bytes(b"null")
+        conversation = Conversation("system")
+        with self.assertLogs("deepseek_agent.memory.json_store", level="WARNING"):
+            restored = SessionCoordinator(conversation, self.session_store, self.project_store)
+        self.assertEqual(restored.current, saved)
+        conversation.add_assistant("未保存的回答")
+        with self.assertRaises(SessionStoreError):
+            restored.load_session(bad.stem, plan)
+        self.assertEqual(restored.current, saved)
+        self.assertEqual(self.session_store.load(saved.id), saved)
+        self.assertEqual(conversation.messages[-1]["content"], "未保存的回答")
+        self.assertEqual(bad.read_bytes(), b"null")
+
+    def test_reload_checks_current_file_before_saving_even_with_short_id(self) -> None:
+        current = self.coordinator.current
+        path = self.session_store.directory / f"{current.id}.json"
+        path.write_bytes(b"false")
+        self.conversation.add_user("未保存的问题")
+        with self.assertRaises(SessionStoreError):
+            self.coordinator.load_session(current.id[:8], None)
+        self.assertEqual(path.read_bytes(), b"false")
+        self.assertEqual(self.coordinator.current, current)
+
+        self.session_store.save(current)
+        reloaded = self.coordinator.load_session(current.id[:8], None)
+        self.assertEqual(reloaded.messages, self.conversation.messages)
+        self.assertEqual(self.session_store.load(current.id), reloaded)
 
     def test_failed_project_delete_restores_session_membership(self) -> None:
         project = self.coordinator.create_project("需要回滚的项目")

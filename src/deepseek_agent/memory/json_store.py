@@ -74,14 +74,20 @@ class JsonSessionStore:
         的其他引用一并污染。
         """
         resolved_id = self._resolve_id(session_id)
-        path = self._path_for(resolved_id)
+        return self._read_session(self._path_for(resolved_id))
+
+    @staticmethod
+    def _read_session(path: Path) -> Session:
+        """精确加载和列表扫描共用校验。底层异常可能含文件路径或计划原文。"""
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             session = Session.from_dict(data, copy_messages=False)
-        except (OSError, json.JSONDecodeError, ValueError) as error:
-            raise SessionStoreError(f"无法读取会话 {resolved_id}：{error}") from error
-        if session.id != resolved_id:
-            raise SessionStoreError(f"会话文件名与内部 ID 不一致：{resolved_id}")
+        except OSError:
+            raise SessionStoreError("无法读取会话文件，请检查文件是否存在及读取权限。") from None
+        except (ValueError, RecursionError):
+            raise SessionStoreError("会话文件内容无效，请检查格式或从备份恢复。") from None
+        if session.id != path.stem:
+            raise SessionStoreError("会话文件名与内部 ID 不一致。")
         return session
 
     def list_sessions(self) -> list[Session]:
@@ -98,15 +104,9 @@ class JsonSessionStore:
                 sessions.append(cached)
                 continue
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                session = Session.from_dict(data, copy_messages=False)
-            except (OSError, json.JSONDecodeError, ValueError) as error:
-                # 单个损坏文件不应拖垮整个列表，但需要留下诊断线索，
-                # 否则会话"无声消失"很难排查。
-                logger.warning("跳过无法解析的会话文件 %s：%s", path.name, error)
-                continue
-            if session.id != session_id:
-                logger.warning("跳过 ID 不一致的会话文件：%s", path.name)
+                session = self._read_session(path)
+            except SessionStoreError as error:
+                logger.warning("已跳过一个会话文件。%s", error)
                 continue
             self._store_cached(session_id, path, session)
             sessions.append(session)
