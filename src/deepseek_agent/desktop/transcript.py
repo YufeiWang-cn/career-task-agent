@@ -57,7 +57,7 @@ class Transcript(QTextBrowser):
             th, td { padding: 6px; }
         """)
         self.details: list[tuple[str, str, str]] = []
-        self._tool_details: set[int] = set()
+        self._json_details: set[int] = set()
         self.turns: list[int] = []
         self.streaming = False
         self.limit = self.page_size
@@ -67,13 +67,13 @@ class Transcript(QTextBrowser):
         return None
 
     def _action_links(
-        self, title: str, content: str, language: str = "", *, tool: bool = False
+        self, title: str, content: str, language: str = "", *, preview_json: bool = False
     ) -> str:
         index = len(self.details)
         self.details.append((title, content, language))
-        if tool:
-            self._tool_details.add(index)
-        label = "复制原文" if tool else "复制"
+        if preview_json:
+            self._json_details.add(index)
+        label = "复制原文" if preview_json else "复制"
         return (
             f'<a href="view:{index}">全屏查看</a>&nbsp;&nbsp;·&nbsp;&nbsp;'
             f'<a href="copy:{index}">{label}</a>'
@@ -92,7 +92,7 @@ class Transcript(QTextBrowser):
                 return
             position = self.verticalScrollBar().value()
             dialog = DetailDialog(
-                self, title, value, language=language, tool=index in self._tool_details
+                self, title, value, language=language, preview_json=index in self._json_details
             )
             dialog.showFullScreen()
             dialog.exec()
@@ -101,15 +101,21 @@ class Transcript(QTextBrowser):
         elif normalize_web_url(url.toString()):
             QDesktopServices.openUrl(url)
 
-    def card(self, title: str, value: str, language: str = "") -> str:
-        preview = "\n".join(value.split("\n", 8)[:8])[:680]
+    def card(
+        self, title: str, value: str, language: str = "", *, json_source: str | None = None
+    ) -> str:
+        links = self._action_links(
+            title, value if json_source is None else json_source, language,
+            preview_json=json_source is not None,
+        )
+        preview = "\n".join(value[:680].split("\n", 8)[:8])
         if len(preview) < len(value):
             preview += "\n…"
         preview = "<br>".join(
             escape(line[:128]) + ("…" if len(line) > 128 else "") for line in preview.splitlines()
         )
         return (
-            f"<p><b>{escape(title)}</b>　　 {self._action_links(title, value, language)}</p>"
+            f"<p><b>{escape(title)}</b>　　 {links}</p>"
             '<table width="100%" cellpadding="10" bgcolor="#152F31"><tr><td>'
             f'<font face="Consolas" color="#DBF5EE">{preview.replace(" ", "&nbsp;")}</font>'
             "</td></tr></table>"
@@ -120,7 +126,9 @@ class Transcript(QTextBrowser):
         for block in parse_markdown(text):
             value = block.text
             if block.kind == "code":
-                parts.append(self.card(block.language, value, block.language))
+                parts.append(
+                    self.card(block.language, value, block.language, json_source=block.json_source)
+                )
             elif block.kind == "table":
                 rows = []
                 for i, row in enumerate((block.headers, *block.rows)):
@@ -151,7 +159,7 @@ class Transcript(QTextBrowser):
         self.clear()
         self.streaming = False
         self.details.clear()
-        self._tool_details.clear()
+        self._json_details.clear()
         self.turns.clear()
         calls: dict[str | None, str] = {}
         # 分页可能从并行工具组中间开始。只取紧邻该组的请求参数，不跨越用户轮次。
@@ -193,10 +201,10 @@ class Transcript(QTextBrowser):
                         f' <span style="background-color:{background};color:{color};'
                         f'font-weight:600">{state}</span>'
                     )
-                links = self._action_links(f"{name} · 结果", text, tool=True)
+                links = self._action_links(f"{name} · 结果", text, preview_json=True)
                 if args:
                     links += " &nbsp;&nbsp; | &nbsp;&nbsp; 参数 " + self._action_links(
-                        f"{name} · 参数", args, "json", tool=True
+                        f"{name} · 参数", args, "json", preview_json=True
                     )
                 cursor.insertHtml(
                     f"<p><b>工具　{escape(name)}</b>{badge}<br>结果 {links}</p>"

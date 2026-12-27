@@ -73,6 +73,20 @@ for record in result.tool_records:
 - `result.succeeded` 表示本轮已完成。需要判断某次工具是否成功时，读取对应的 `record.status.succeeded`。遇到 `result_unknown` 时先核对外部结果，避免重复执行写操作。
 - `should_cancel` 接收无参数函数，例如 `threading.Event().is_set`。取消会抛出 `AgentCancelledError`，已执行的操作可能保留。模型或存储异常也可能直接抛给调用方。
 
+### 核对助手返回的 JSON
+
+在[桌面卡片](windows.md#复制助手回复或代码)上点“复制原文”，或直接读取 `Agent.chat()` 返回的 `result.final_text`。如果要取出同名字段和数字的原始写法，可以先在 Python 中运行这个离线示例。
+
+```python
+import json
+
+reply = '{"匹配度":0.9500,"技能":"Python","技能":"SQL"}\r\n'
+fields = json.loads(reply, object_pairs_hook=list, parse_int=str, parse_float=str)
+print(fields)  # [('匹配度', '0.9500'), ('技能', 'Python'), ('技能', 'SQL')]
+```
+
+逐字符对比时请保留 `reply` 本身。解析后的字段无法还原原始空白和转义。
+
 ### 核对工具原文
 
 在仓库根目录运行这个离线示例，查看桌面工具记录中“参数”和“结果”对应的文本。需要逐字符比较时，可以用 `repr()` 检查换行和转义。

@@ -1,4 +1,4 @@
-"""为工具详情按需排版 JSON，保留所有字段、数字和转义的原始写法。"""
+"""为助手回复和工具详情排版 JSON，保留所有字段、数字和转义的原始写法。"""
 
 import json
 import re
@@ -17,8 +17,16 @@ def _reject_constant(value: str) -> None:
 
 
 def json_preview(source: str) -> str | None:
-    """只改字符串外的空白。超限、无效或无需排版时直接使用原文。"""
-    if len(source) > _MAX_SOURCE or not source.lstrip().startswith(("{", "[")):
+    """详情仅在有不同排版时增加预览页，超长输入无需解析。"""
+    if len(source) > _MAX_SOURCE:
+        return None
+    result = format_json_document(source)
+    return result if result != source else None
+
+
+def format_json_document(source: str) -> str | None:
+    """识别完整的 JSON 对象或数组。排版超限时保留原文，其他文本返回 None。"""
+    if not source.lstrip().startswith(("{", "[")):
         return None
     try:
         # 只检查语法，不用解析结果生成预览，以免合并重名键或改变数字精度。
@@ -26,6 +34,8 @@ def json_preview(source: str) -> str | None:
     except (ValueError, RecursionError):
         return None
 
+    if len(source) > _MAX_SOURCE:
+        return source
     output = StringIO()
     depth = 0
     previous = ""
@@ -42,10 +52,9 @@ def json_preview(source: str) -> str | None:
         if token in ("{", "["):
             depth += 1
             if depth > _MAX_DEPTH:
-                return None
+                return source
         output.write(token)
         if output.tell() > _MAX_PREVIEW:
-            return None
+            return source
         previous = token
-    result = output.getvalue()
-    return result if result != source else None
+    return output.getvalue()

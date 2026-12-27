@@ -203,10 +203,10 @@ class DetailDialog(_Viewer):
 
     def __init__(
         self, parent: QWidget | None, title: str, content: str, *,
-        language: str = "", tool: bool = False,
+        language: str = "", preview_json: bool = False,
     ) -> None:
         super().__init__(parent, title)
-        if tool:
+        if preview_json:
             preview = json_preview(content)
             if preview is not None:
                 self._add_text("JSON 预览", content, preview=preview)

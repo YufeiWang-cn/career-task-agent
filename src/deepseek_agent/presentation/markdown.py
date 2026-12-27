@@ -1,9 +1,10 @@
 """将 Markdown 解析为桌面界面可安全渲染的结构。"""
 
-import json
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+
+from .json_preview import format_json_document
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,8 @@ class MarkdownBlock:
     marker: str = ""
     headers: tuple[str, ...] = ()
     rows: tuple[tuple[str, ...], ...] = ()
+    # 只有整条回复自动生成的 JSON 卡片才有原文，围栏代码仍只包含代码段。
+    json_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,11 +43,11 @@ _INLINE_TOKEN = re.compile(
 
 def parse_markdown(content: str) -> list[MarkdownBlock]:
     """将 Markdown 文本解析为保持原有顺序的块级节点列表。"""
-    normalized = content.replace("\r\n", "\n").replace("\r", "\n")
-    pure_json = _format_pure_json(normalized)
+    pure_json = format_json_document(content)
     if pure_json is not None:
-        return [MarkdownBlock("code", pure_json, language="json")]
+        return [MarkdownBlock("code", pure_json, language="json", json_source=content)]
 
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n")
     lines = normalized.split("\n")
     blocks: list[MarkdownBlock] = []
     index = 0
@@ -221,16 +224,6 @@ def normalize_web_url(target: str) -> str | None:
     if parsed.username is not None or parsed.password is not None:
         return None
     return normalized
-
-
-def _format_pure_json(content: str) -> str | None:
-    try:
-        parsed = json.loads(content)
-    except (ValueError, RecursionError, TypeError):
-        return None
-    if not isinstance(parsed, (dict, list)):
-        return None
-    return json.dumps(parsed, ensure_ascii=False, indent=2)
 
 
 def _normalize_language(language: str) -> str:
