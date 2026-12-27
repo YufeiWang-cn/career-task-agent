@@ -44,6 +44,29 @@ class FakeNavigationAgent:
 
 
 class ProjectSessionSidebarTests(unittest.TestCase):
+    def test_project_delete_failure_refreshes_only_the_sidebar_and_preserves_original_error(self):
+        sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
+        sidebar._root = Mock()
+        sidebar._agent = Mock()
+        sidebar._agent.list_sessions.return_value = []
+        sidebar._agent.delete_project.side_effect = OSError("写入失败")
+        sidebar._is_busy = Mock(return_value=False)
+        sidebar._selected_project = Mock(return_value=Project.create("实习"))
+        sidebar.refresh = Mock(side_effect=OSError("私有路径"))
+        with (
+            patch("tkinter.messagebox.askyesno", return_value=True) as confirm,
+            patch("tkinter.messagebox.showerror") as popup,
+        ):
+            sidebar._delete_selected_project()
+        self.assertEqual(confirm.call_args.kwargs["default"], "no")
+        sidebar.refresh.assert_called_once()
+        sidebar._agent.load_session.assert_not_called()
+        popup.assert_called_once()
+        notice = popup.call_args.args[1]
+        self.assertIn("写入失败", notice)
+        self.assertIn("未能刷新", notice)
+        self.assertNotIn("私有路径", notice)
+
     def test_menu_delete_rejects_reselected_item_and_refreshes_only_the_list_on_conflict(self):
         sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
         sidebar._root = Mock()

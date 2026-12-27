@@ -206,6 +206,30 @@ class JsonSessionStoreTests(unittest.TestCase):
         self.assertEqual(refreshed[0].title, "第二版")
         self.assertIs(self.store.list_sessions()[0], refreshed[0])
 
+    def test_conditional_save_rechecks_after_writing_temporary_file(self) -> None:
+        original = Session.create([{"role": "system", "content": "system"}], project_id="first")
+        self.store.save(original)
+        expected = self.store.load(original.id)
+        candidate = expected.snapshot()
+        candidate.move_to_project(None)
+        peer = JsonSessionStore(self.directory)
+        write = Path.write_text
+        edited = False
+
+        def intervene(path, *args, **kwargs):
+            nonlocal edited
+            result = write(path, *args, **kwargs)
+            if not edited:
+                edited = True
+                peer.move_to_project(original.id, "second")
+            return result
+
+        with patch.object(Path, "write_text", new=intervene):
+            with self.assertRaisesRegex(SessionStoreError, "未覆盖"):
+                self.store.save(candidate, expected_session=expected)
+        self.assertEqual(self.store.load(original.id).project_id, "second")
+        self.assertEqual(list(self.directory.glob("*.tmp")), [])
+
     def test_list_delete_refuses_missing_ambiguous_and_retargeted_ids(self) -> None:
         first = Session.create([{"role": "system", "content": "system"}])
         self.store.save(first)

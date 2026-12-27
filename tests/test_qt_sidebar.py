@@ -21,6 +21,7 @@ except ModuleNotFoundError as error:
 
 from deepseek_agent import Agent, Settings
 from deepseek_agent.desktop import sidebar
+from deepseek_agent.memory import JsonProjectStore, JsonSessionStore, ProjectStoreError
 
 
 def action(menu, name):
@@ -44,6 +45,7 @@ class SidebarQtTests(unittest.TestCase):
         )
         self.agent = Agent(settings, model=Mock(spec=[]))
         self.start = self.agent.session_id
+        self.peer = JsonSessionStore(next(root.rglob(f"{self.start}.json")).parent)
         self.agent.rename_session(self.start, "Python 笔记")
         self.project = self.agent.create_project("实习计划")
         self.current = self.agent.start_new_session(self.project.id).id
@@ -112,6 +114,35 @@ class SidebarQtTests(unittest.TestCase):
         self.assertEqual(len(self.agent.list_sessions()), 2)
         self.assertEqual(self.find("未分类").childCount(), 2)
         self.assertEqual(self.changed.call_count, 3)
+
+    def test_failed_project_delete_refreshes_titles_without_loading_the_conversation(self):
+        def intervene(_):
+            self.peer.rename(self.current, "简历新标题")
+            raise ProjectStoreError("项目写入失败")
+
+        self.confirm.return_value = True
+        with patch.object(JsonProjectStore, "delete", side_effect=intervene):
+            action(self.bar._menu(self.find("实习")), "删除项目").trigger()
+        self.error.assert_called_once()
+        self.changed.assert_not_called()
+        self.assertEqual(self.agent.session_id, self.current)
+        self.assertEqual(self.find("简历新标题").parent().text(0), "实习计划  ·  1")
+        self.assertEqual(self.peer.load(self.current).project_id, self.project.id)
+
+    def test_project_and_refresh_failures_show_one_notice_and_retain_the_tree(self):
+        self.confirm.return_value = True
+        with (
+            patch.object(self.agent, "delete_project", side_effect=ProjectStoreError("项目写入失败")),
+            patch.object(self.agent, "list_projects", side_effect=OSError("私有路径")),
+        ):
+            self.bar._delete_project(self.project.id)
+        self.error.assert_called_once()
+        notice = str(self.error.call_args.args[0])
+        self.assertIn("项目写入失败", notice)
+        self.assertIn("列表未能刷新", notice)
+        self.assertNotIn("私有路径", notice)
+        self.assertEqual(self.tree.currentItem().text(0), "简历")
+        self.changed.assert_not_called()
 
     def test_right_click_does_not_load_and_left_click_does(self):
         self.parent.resize(280, 680)

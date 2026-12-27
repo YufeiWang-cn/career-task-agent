@@ -1,6 +1,7 @@
 """协调对话内存、会话持久化和项目归属变更。"""
 
 from copy import deepcopy
+from dataclasses import replace
 
 from ..conversation import Conversation, Message
 from ..planning import TaskPlan
@@ -62,31 +63,41 @@ class SessionCoordinator:
         project_id: str,
         plan: TaskPlan | None,
     ) -> Project:
-        """删除项目，并在失败时补偿恢复所有会话的原项目归属。"""
+        """只移动仍属于目标项目的会话，失败时只补偿本次成功的移动。"""
         project = self._project_store.get(project_id)
         self.save_current(plan)
-        # 完整会话快照是补偿依据，可同时恢复项目归属和其他会话字段。
-        affected = [
-            session
-            for session in self._session_store.list_sessions()
-            if session.project_id == project.id
-        ]
-        moved_sessions: dict[str, Session] = {}
+        moved: dict[str, tuple[Session, Session]] = {}
         try:
-            # JSON 存储没有跨文件事务，因此先移动会话，再删除空项目。
-            for session in affected:
-                moved_sessions[session.id] = self._session_store.move_to_project(
-                    session.id,
-                    None,
-                )
+            for entry in self._session_store.list_sessions():
+                if entry.project_id != project.id:
+                    continue
+                before = self._session_store.read_same_session(entry)
+                if before is None or before.project_id != project.id:
+                    continue
+                # 列表可能复用缓存。只改独立副本的归属和时间，不复制或改写消息树。
+                after = replace(before)
+                after.move_to_project(None)
+                self._session_store.save(after, expected_session=before)
+                moved[before.id] = before, after
+
+            # 新增或移回的会话不在本次选择内，不能继续删除它们所在的项目。
+            if self._project_store.get(project.id) != project or any(
+                item.project_id == project.id for item in self._session_store.list_sessions()
+            ):
+                raise ProjectStoreError("项目或其中的会话已变化，项目未删除，请重新核对。")
             deleted = self._project_store.delete(project.id)
-        except Exception as error:
-            self._restore_session_snapshots(affected, error)
+        except Exception:
+            if moved:
+                self._restore_project_membership(project, moved)
             raise
 
-        # 所有磁盘操作成功后，才提交当前会话的项目归属。
-        if self._current.id in moved_sessions:
-            self._current = moved_sessions[self._current.id]
+        # 只同步元数据，其他窗口的对话和计划仍须显式重载。
+        if self._current.id in moved:
+            _, moved_current = moved[self._current.id]
+            self._current = replace(
+                self._current, project_id=None,
+                title=moved_current.title, updated_at=moved_current.updated_at,
+            )
         return deleted
 
     def start_new_session(
@@ -314,20 +325,32 @@ class SessionCoordinator:
     def _initial_messages(self) -> list[Message]:
         return [{"role": "system", "content": self._conversation.system_prompt}]
 
-    def _restore_session_snapshots(
+    def _restore_project_membership(
         self,
-        snapshots: list[Session],
-        original_error: Exception,
+        project: Project,
+        moved: dict[str, tuple[Session, Session]],
     ) -> None:
-        """恢复补偿快照，并显式报告无法完整回滚的风险。"""
-        rollback_errors: list[str] = []
-        for snapshot in snapshots:
+        """仅还原归属。保留其他实例的编辑、删除和重新归类。"""
+        try:
+            current = self._project_store.get(project.id)
+        except (ProjectStoreError, OSError):
+            raise ProjectStoreError("无法核对原项目，未恢复会话归属。请检查未分类会话。") from None
+        if current.id != project.id or current.created_at != project.created_at:
+            raise ProjectStoreError("原项目已变化，未恢复会话归属。请检查未分类会话。") from None
+
+        incomplete = False
+        for before, after in moved.values():
             try:
-                self._session_store.save(snapshot)
-            except Exception as rollback_error:
-                rollback_errors.append(str(rollback_error))
-        if rollback_errors:
-            details = "；".join(rollback_errors)
+                latest = self._session_store.read_same_session(after)
+                if latest is None or latest.project_id is not None:
+                    continue
+                updated_at = before.updated_at if latest == after else latest.updated_at
+                restored = replace(latest, project_id=project.id, updated_at=updated_at)
+                self._session_store.save(restored, expected_session=latest)
+            except Exception:
+                # 单条记录失败不应阻止其余补偿，也不向用户展示底层文件路径或内容。
+                incomplete = True
+        if incomplete:
             raise ProjectStoreError(
-                f"删除项目失败，且会话归属回滚失败：{details}"
-            ) from original_error
+                "删除项目失败，部分会话归属未能恢复。请检查原项目和未分类会话。"
+            ) from None

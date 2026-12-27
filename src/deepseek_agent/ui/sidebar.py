@@ -502,12 +502,20 @@ class ProjectSessionSidebar(ttk.Frame):
             f"确定删除项目“{project.name}”吗？\n"
             f"其中的 {session_count} 个会话会移动到“未分类”，不会被删除。",
             parent=self._root,
+            default=messagebox.NO,
         ):
+            return
+        if self._is_busy():
             return
         try:
             self._agent.delete_project(project.id)
         except Exception as error:
-            messagebox.showerror("删除失败", str(error), parent=self._root)
+            notice = str(error)
+            try:
+                self.refresh()
+            except Exception:
+                notice += "\n列表未能刷新，请检查项目数据后再操作。"
+            messagebox.showerror("删除失败", notice, parent=self._root)
             return
         self.refresh(select_project_id=UNASSIGNED_PROJECT)
         self._update_header()

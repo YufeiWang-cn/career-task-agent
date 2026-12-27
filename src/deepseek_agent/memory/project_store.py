@@ -94,18 +94,20 @@ class JsonProjectStore:
         return matches[0]
 
     def _load_all(self) -> list[Project]:
-        if not self._path.exists():
-            return []
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("项目数据必须是 JSON 对象")
             raw_projects = data.get("projects")
-            if not isinstance(raw_projects, list):
-                raise ValueError("缺少 projects 列表")
+            if not isinstance(raw_projects, list) or not all(
+                isinstance(item, dict) for item in raw_projects
+            ):
+                raise ValueError("项目列表无效")
             return [Project.from_dict(item) for item in raw_projects]
-        except (OSError, json.JSONDecodeError, TypeError, ValueError) as error:
-            raise ProjectStoreError(f"无法读取项目数据：{error}") from error
+        except FileNotFoundError:
+            return []
+        except (OSError, RecursionError, TypeError, ValueError):
+            raise ProjectStoreError("无法读取项目数据，请检查文件格式与读取权限。") from None
 
     def _save_all(self, projects: list[Project]) -> None:
         # 每次使用唯一临时文件，避免并发或崩溃遗留文件相互覆盖。
@@ -120,8 +122,8 @@ class JsonProjectStore:
         try:
             temporary_path.write_text(content, encoding="utf-8")
             temporary_path.replace(self._path)
-        except OSError as error:
-            raise ProjectStoreError(f"无法保存项目数据：{error}") from error
+        except OSError:
+            raise ProjectStoreError("无法保存项目数据，请检查目录权限与可用空间。") from None
         finally:
             try:
                 temporary_path.unlink(missing_ok=True)

@@ -32,6 +32,7 @@ from deepseek_agent.memory import (
     SessionStoreError,
 )
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest, UsageUpdate
+from deepseek_agent.planning import TaskPlan
 from deepseek_agent.reliability import ModelBudget, RetryableModelError, RetryPolicy
 from deepseek_agent.runtime.tool_history import ToolHistory
 from deepseek_agent.tools import ToolRegistry, WriteTextFileTool
@@ -1462,6 +1463,54 @@ class AgentApiTests(unittest.TestCase):
             if session.id == agent.session_id
         )
         self.assertIsNone(current.project_id)
+
+    def test_project_rollback_keeps_peer_edits_and_requires_explicit_reload(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(
+            self.settings, model=model, session_store=self.store, project_store=self.project_store,
+        )
+        project = agent.create_project("面试准备")
+        sid = agent.session_id
+        agent.move_session(sid, project.id)
+        outcome = agent.chat("计算")
+        previous = agent.history_page_with_statuses(8)
+        peer = JsonSessionStore(self.store.directory)
+        plan = TaskPlan.create([
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ])
+
+        def edit_then_fail(_project_id):
+            changed = peer.load(sid)
+            self.assertIsNone(changed.project_id)
+            changed.rename("面试复盘")
+            changed.messages.extend([
+                {"role": "user", "content": "补充"},
+                {"role": "assistant", "content": "另一窗口的新回复"},
+            ])
+            changed.update_plan(plan)
+            peer.save(changed)
+            raise OSError("project store unavailable")
+
+        with patch.object(self.project_store, "delete", side_effect=edit_then_fail):
+            with self.assertRaises(OSError):
+                agent.delete_project(project.id)
+
+        saved = peer.load(sid)
+        self.assertEqual((saved.project_id, saved.title, saved.plan), (project.id, "面试复盘", plan))
+        self.assertEqual(saved.messages[-1]["content"], "另一窗口的新回复")
+        self.assertEqual(agent.session_id, sid)
+        self.assertIsNone(agent.current_plan)
+        self.assertEqual(agent.history_page_with_statuses(8), previous)
+        with self.assertRaises(SessionConflictError):
+            agent.chat("继续")
+        self.assertEqual(len(model.calls), 2)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(peer.load(sid), saved)
+        agent.load_session(sid)
+        self.assertEqual(agent.history(), saved.messages[1:])
+        self.assertEqual(agent.current_plan, plan)
 
     def test_failed_project_delete_restores_session_membership(self) -> None:
         model = CallbackModel([])

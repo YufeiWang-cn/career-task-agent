@@ -22,6 +22,10 @@ class SessionStoreError(RuntimeError):
     pass
 
 
+class _SessionFileMissing(SessionStoreError):
+    """精确路径已消失，区别于无法读取或内容损坏。"""
+
+
 class SessionListChangedError(SessionStoreError):
     """列表中的删除目标已经过期，当前对话无需恢复。"""
 
@@ -91,7 +95,7 @@ class JsonSessionStore:
         """返回当前会话文件所在的目录。"""
         return self._directory
 
-    def save(self, session: Session) -> None:
+    def save(self, session: Session, *, expected_session: Session | None = None) -> None:
         path = self._path_for(session.id)
         # 唯一临时文件名避免并发保存同一会话时互相覆盖。
         temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -100,6 +104,11 @@ class JsonSessionStore:
             temporary_path.write_text(content, encoding="utf-8")
             # 只记自己写入的文件。发布后路径可能已经指向另一个实例的版本。
             version = _file_version(temporary_path.stat())
+            # 项目移动和补偿都基于特定版本，写临时文件期间也可能有其他窗口更新。
+            if expected_session is not None and not self._matches_version(
+                session.id, expected_session,
+            ):
+                raise SessionStoreError("会话已变化，未覆盖最新内容。请核对项目归属。")
             # 同一文件系统内的替换避免目标文件只写入一部分内容。
             temporary_path.replace(path)
             _record_version(session, version, content)
@@ -131,6 +140,14 @@ class JsonSessionStore:
         session, _ = self._read_session(path)
         return session
 
+    def read_same_session(self, saved: Session) -> Session | None:
+        """按完整 ID 和创建时间取只读版本。原记录已删或被替换则返回空。"""
+        try:
+            latest = self.read_if_changed(saved) or saved
+        except _SessionFileMissing:
+            return None
+        return latest if latest.created_at == saved.created_at else None
+
     @staticmethod
     def _read_session(path: Path) -> tuple[Session, FileVersion | None]:
         """从同一文件句柄获取版本和正文。关闭后再解析，缩短文件占用时间。"""
@@ -143,6 +160,8 @@ class JsonSessionStore:
                 content = source.read()
             data = json.loads(content)
             session = Session.from_dict(data, copy_messages=False)
+        except FileNotFoundError:
+            raise _SessionFileMissing("无法读取会话文件，请检查文件是否存在及读取权限。") from None
         except OSError:
             raise SessionStoreError("无法读取会话文件，请检查文件是否存在及读取权限。") from None
         except (ValueError, RecursionError):
@@ -174,8 +193,8 @@ class JsonSessionStore:
         sessions = self.list_sessions()
         return sessions[0] if sessions else None
 
-    def _matches_list_entry(self, resolved_id: str, expected: Session) -> bool:
-        """只核对原条目，无文件标识时仅重读删除目标。"""
+    def _matches_version(self, resolved_id: str, expected: Session) -> bool:
+        """只核对原条目，无文件标识时仅重读目标文件。"""
         if resolved_id != expected.id:
             return False
         path = self._path_for(resolved_id)
@@ -192,7 +211,7 @@ class JsonSessionStore:
         else:
             try:
                 resolved_id = self._resolve_id(session_id)
-                matches = self._matches_list_entry(resolved_id, expected_session)
+                matches = self._matches_version(resolved_id, expected_session)
             except SessionStoreError:
                 # 缺失、损坏或短 ID 有歧义时都保留文件，不泄露会话详情。
                 raise SessionListChangedError() from None

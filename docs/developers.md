@@ -308,6 +308,47 @@ with TemporaryDirectory() as directory:
 
 底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
 
+### 项目删除失败后核对会话
+
+调用 `agent.delete_project(project.id)` 前先让用户确认。失败后重新读取项目和会话列表，不自动重试。下面在临时目录里模拟另一个窗口更新标题后项目保存失败，整个示例不调用模型。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from deepseek_agent import Agent, Settings
+from deepseek_agent.memory import JsonProjectStore, JsonSessionStore, ProjectStoreError
+from examples.developers.offline_agent import ScriptedModel
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    settings = Settings(
+        api_key="", base_url="https://example.invalid", model=ScriptedModel.model_name,
+        system_prompt="示例", workspace_root=root, storage_root=root / "state",
+    )
+    projects = JsonProjectStore(root / "projects.json")
+    sessions = JsonSessionStore(root / "sessions")
+    agent = Agent(settings, model=ScriptedModel(), project_store=projects, session_store=sessions)
+    project = agent.create_project("秋招")
+    agent.move_session(agent.session_id, project.id)
+    other = JsonSessionStore(sessions.directory)
+
+    def edit_then_fail(project_id):
+        other.rename(agent.session_id, "面试复盘")
+        raise ProjectStoreError("模拟项目保存失败")
+
+    with patch.object(projects, "delete", side_effect=edit_then_fail):
+        try:
+            agent.delete_project(project.id)
+        except ProjectStoreError:
+            names = {p.id: p.name for p in agent.list_projects()}
+            for row in agent.list_sessions(include_messages=False):
+                print(names.get(row.project_id, "未分类"), row.title)  # 秋招 面试复盘
+```
+
+保存失败时也可能抛出 `SessionStoreError`。如果其他窗口更新了对话或计划，当前窗口仍需用户选择重新载入或另存。恢复项目归属不会替用户重发问题。详见[项目删除与恢复机制](architecture.md#删除项目时的会话归属)。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。

@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
@@ -47,6 +48,23 @@ class JsonProjectStoreTests(unittest.TestCase):
 
         with self.assertRaises(ProjectStoreError):
             self.store.list_projects()
+
+    def test_invalid_entries_and_disk_errors_do_not_expose_project_data(self) -> None:
+        self.path.write_text('{"projects": ["内部项目"]}', encoding="utf-8")
+        with self.assertRaisesRegex(ProjectStoreError, "无法读取") as invalid:
+            self.store.list_projects()
+        self.assertNotIn("内部项目", str(invalid.exception))
+        self.path.write_text('{"projects": []}', encoding="utf-8")
+        for operation, method in (
+            (self.store.list_projects, "read_text"),
+            (lambda: self.store.create("示例"), "replace"),
+        ):
+            with patch.object(Path, method, side_effect=OSError("私有文件路径")):
+                with self.assertRaises(ProjectStoreError) as failure:
+                    operation()
+            self.assertNotIn("私有文件路径", str(failure.exception))
+            self.assertTrue(failure.exception.__suppress_context__)
+        self.assertEqual(list(self.path.parent.glob("*.tmp")), [])
 
     def test_saved_file_has_version_and_project_list(self) -> None:
         self.store.create("研究")

@@ -121,19 +121,21 @@ class Sidebar(QWidget):
     def sizeHint(self) -> QSize:
         return QSize(248, super().sizeHint().height())
 
-    def refresh(self) -> None:
+    def refresh(self, *, show_error: bool = True) -> bool:
         try:
             projects = {p.id: p.name for p in self._agent.list_projects()}
             sessions = self._agent.list_sessions(include_messages=False)
         except Exception as error:
-            self._failure(error)
-            return
+            if show_error:
+                self._failure(error)
+            return False
         self._projects = projects
         self._groups = {key: {} for key in [*projects, None]}
         for session in sessions:
             key = session.project_id if session.project_id in projects else None
             self._groups[key][session.id] = session
         self._render()
+        return True
 
     def _render(self) -> None:
         query = self.search.text().strip().casefold()
@@ -176,6 +178,7 @@ class Sidebar(QWidget):
     def _change(
         self, operation: Callable[[], object], *,
         reset_filter: bool = False, conflict_title: str = "会话已变化",
+        refresh_on_failure: bool = False,
     ) -> None:
         if not self.isEnabled():
             return
@@ -192,8 +195,13 @@ class Sidebar(QWidget):
             self.session_conflict.emit(error, conflict_title)
             return
         except Exception as error:
+            if refresh_on_failure:
+                # 部分移动可能已经落盘。只更新列表，不切换会话或重置输入框。
+                if not self.refresh(show_error=False):
+                    error = RuntimeError(f"{error}\n列表未能刷新，请检查项目数据后再操作。")
+            else:
+                self._render()
             self._failure(error)
-            self._render()
             return
         if reset_filter:
             with QSignalBlocker(self.search):
@@ -235,7 +243,7 @@ class Sidebar(QWidget):
             self, "删除项目", f"删除项目「{self._projects[key]}」？\n"
             f"其中的 {count} 个会话会移到“未分类”，不会被删除。",
         ):
-            self._change(partial(self._agent.delete_project, key))
+            self._change(partial(self._agent.delete_project, key), refresh_on_failure=True)
 
     def _delete_session(
         self, key: str, name: str, project_id: str | None,

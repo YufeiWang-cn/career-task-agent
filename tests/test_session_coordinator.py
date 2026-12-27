@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from _path_setup import add_src_to_path
 
@@ -14,6 +14,8 @@ from deepseek_agent.conversation import Conversation
 from deepseek_agent.memory import (
     JsonProjectStore,
     JsonSessionStore,
+    ProjectStoreError,
+    Session,
     SessionCoordinator,
     SessionConflictError,
     SessionStoreError,
@@ -276,6 +278,139 @@ class SessionCoordinatorTests(unittest.TestCase):
         restored = self.session_store.load(current_id)
         self.assertEqual(restored.project_id, project.id)
         self.assertEqual(self.coordinator.current.project_id, project.id)
+
+    def test_project_rollback_skips_removed_reassigned_and_recreated_sessions(self) -> None:
+        project = self.coordinator.create_project("面试")
+        target = self.coordinator.create_project("已归档")
+        peer = JsonSessionStore(self.session_store.directory)
+        removed, moved, replaced = [
+            self.coordinator.start_new_session(None, project.id) for _ in range(3)
+        ]
+        replacement = Session.create(self.conversation.messages, title="新记录")
+        replacement.id = replaced.id
+        replacement.created_at = "2020-01-01T10:00:00+08:00"
+
+        def intervene(_):
+            peer.delete(removed.id)
+            peer.move_to_project(moved.id, target.id)
+            peer.delete(replaced.id)
+            peer.save(replacement)
+            raise OSError("写入失败")
+
+        with patch.object(self.project_store, "delete", side_effect=intervene):
+            with self.assertRaises(OSError):
+                self.coordinator.delete_project(project.id, None)
+        self.assertNotIn(removed.id, {s.id for s in peer.list_sessions()})
+        self.assertEqual(peer.load(moved.id).project_id, target.id)
+        self.assertEqual(peer.load(replaced.id), replacement)
+
+    def test_partial_move_only_restores_successfully_moved_sessions(self) -> None:
+        project = self.coordinator.create_project("实习")
+        for _ in range(3):
+            self.coordinator.start_new_session(None, project.id)
+        peer = JsonSessionStore(self.session_store.directory)
+        first, failing, last = [s for s in peer.list_sessions() if s.project_id == project.id]
+        save = self.session_store.save
+        writes = []
+
+        def fail_second(session, **kwargs):
+            writes.append(session.id)
+            if session.id == failing.id:
+                peer.rename(failing.id, "新标题")
+                peer.delete(last.id)
+                raise OSError("模拟移动中断")
+            save(session, **kwargs)
+
+        with (
+            patch.object(self.session_store, "save", side_effect=fail_second),
+            patch("deepseek_agent.memory.session._now", return_value="2030-01-01T10:00:00+08:00"),
+        ):
+            with self.assertRaises(OSError):
+                self.coordinator.delete_project(project.id, None)
+        self.assertEqual(writes, [first.id, failing.id, first.id])
+        self.assertEqual(peer.load(first.id), first)
+        self.assertEqual(peer.load(failing.id).title, "新标题")
+        self.assertNotIn(last.id, {s.id for s in peer.list_sessions()})
+        self.assertEqual(self.project_store.get(project.id), project)
+
+    def test_incomplete_rollback_continues_and_hides_low_level_errors(self) -> None:
+        project = self.coordinator.create_project("求职")
+        for _ in range(2):
+            self.coordinator.start_new_session(None, project.id)
+        save = self.session_store.save
+        attempted = []
+
+        def fail_first_restore(session, **kwargs):
+            if session.project_id == project.id:
+                attempted.append(session.id)
+                if len(attempted) == 1:
+                    raise OSError("私有文件路径")
+            save(session, **kwargs)
+
+        with (
+            patch.object(self.project_store, "delete", side_effect=OSError("项目内部详情")),
+            patch.object(self.session_store, "save", side_effect=fail_first_restore),
+        ):
+            with self.assertRaisesRegex(ProjectStoreError, "部分会话归属未能恢复") as failure:
+                self.coordinator.delete_project(project.id, None)
+        self.assertTrue(failure.exception.__suppress_context__)
+        self.assertNotIn("私有文件路径", str(failure.exception))
+        self.assertNotIn("项目内部详情", str(failure.exception))
+        self.assertEqual(len(attempted), 2)
+        self.assertIsNone(self.session_store.load(attempted[0]).project_id)
+        self.assertEqual(self.session_store.load(attempted[1]).project_id, project.id)
+
+    def test_project_delete_respects_reassignment_after_listing(self) -> None:
+        project = self.coordinator.create_project("面试")
+        other = self.coordinator.create_project("归档")
+        moved = self.coordinator.start_new_session(None, project.id)
+        retained = self.coordinator.start_new_session(None, project.id)
+        peer = JsonSessionStore(self.session_store.directory)
+        listed = self.session_store.list_sessions()
+        peer.move_to_project(moved.id, other.id)
+        peer.rename(retained.id, "最新标题")
+        scan = self.session_store.list_sessions
+        with patch.object(self.session_store, "list_sessions", side_effect=[listed, DEFAULT], wraps=scan):
+            self.assertEqual(self.coordinator.delete_project(project.id, None), project)
+        self.assertEqual(peer.load(moved.id).project_id, other.id)
+        self.assertIsNone(peer.load(retained.id).project_id)
+        self.assertEqual(peer.load(retained.id).title, "最新标题")
+        self.assertEqual(self.coordinator.current, peer.load(retained.id))
+        self.assertEqual(self.project_store.list_projects(), [other])
+
+    def test_new_member_prevents_deleting_project_and_leaving_an_orphan(self) -> None:
+        project = self.coordinator.create_project("秋招")
+        first = self.coordinator.start_new_session(None, project.id)
+        peer = JsonSessionStore(self.session_store.directory)
+        added = Session.create(self.conversation.messages, project_id=project.id)
+        save = self.session_store.save
+
+        def add_during_move(session, **kwargs):
+            save(session, **kwargs)
+            if session.project_id is None:
+                peer.save(added)
+
+        with patch.object(self.session_store, "save", side_effect=add_during_move):
+            with self.assertRaisesRegex(ProjectStoreError, "项目未删除"):
+                self.coordinator.delete_project(project.id, None)
+        self.assertEqual(self.project_store.get(project.id), project)
+        self.assertEqual(peer.load(first.id), first)
+        self.assertEqual(peer.load(added.id), added)
+
+    def test_rollback_does_not_restore_membership_to_a_project_deleted_elsewhere(self) -> None:
+        project = self.coordinator.create_project("临时项目")
+        first = self.coordinator.start_new_session(None, project.id)
+        delete = self.project_store.delete
+
+        def delete_elsewhere(project_id):
+            delete(project_id)
+            raise OSError("另一窗口已删除")
+
+        with patch.object(self.project_store, "delete", side_effect=delete_elsewhere):
+            with self.assertRaisesRegex(ProjectStoreError, "未恢复会话归属"):
+                self.coordinator.delete_project(project.id, None)
+        self.assertEqual(self.project_store.list_projects(), [])
+        self.assertIsNone(self.session_store.load(first.id).project_id)
 
     def test_current_delete_rechecks_after_creating_replacement(self) -> None:
         current = self.coordinator.current
