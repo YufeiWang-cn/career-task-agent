@@ -31,6 +31,7 @@ from deepseek_agent.desktop.widgets import ExitDialog
 from deepseek_agent.desktop.window import WorkspaceWindow
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.developer_config import DeveloperConfig
+from deepseek_agent.memory import JsonSessionStore
 from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.planning import TaskPlan
 from deepseek_agent.reliability.errors import RetryableModelError
@@ -511,6 +512,53 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.model.requests[-1]["content"], source.strip())
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.assertEqual(len(self.agent.history()), 2)
+
+    def test_conflict_after_tool_turn_keeps_both_drafts_and_waits_for_explicit_send(self):
+        self.model.responses.extend([
+            (ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'),),
+            (TextDelta("42"),),
+        ])
+        self.send("计算")
+        self.finish()
+        previous = self.agent.last_turn_outcome
+        path = next(self.win.directory.rglob(f"{self.agent.session_id}.json"))
+        peer = JsonSessionStore(path.parent)
+        changed = peer.load(self.agent.session_id)
+        changed.messages.extend([
+            {"role": "user", "content": "补充"},
+            {"role": "assistant", "content": "另一窗口的新回复"},
+        ])
+        peer.save(changed)
+        original = "  核对数量\n  "
+        self.send(original)
+        self.win.fill("下一条草稿")
+        self.finish()
+        self.errors.assert_called_once()
+        self.errors.reset_mock()
+        self.assertIs(self.agent.last_turn_outcome, previous)
+        self.assertEqual(self.win.prompt.toPlainText(), "下一条草稿")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertNotIn("另一窗口的新回复", self.win.log.toPlainText())
+
+        with patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box:
+            dialog = box.return_value
+            action, back = Mock(), Mock()
+            dialog.addButton.side_effect = [action, back]
+            dialog.clickedButton.return_value = action
+            self.win.submit.click()
+            self.finish()
+            self.assertEqual(dialog.addButton.call_args_list[0].args[0], "重新载入")
+            dialog.setDefaultButton.assert_called_once_with(back)
+        self.assertIn("另一窗口的新回复", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertEqual(len(self.model.requests), 2)
+        self.assertEqual(self.agent.history_page_with_statuses(8)[2], {2: "succeeded"})
+        self.model.responses.append((TextDelta("已核对"),))
+        self.win.submit.click()
+        self.finish()
+        self.assertEqual(len(self.model.requests), 3)
+        self.assertEqual(self.model.requests[-1]["content"], original.strip())
 
     def test_interrupted_prompt_and_new_draft_rotate_without_mixing(self):
         source = "失败的问题\n  示例"

@@ -1,5 +1,6 @@
 """验证会话协调器的持久化、切换和补偿事务。"""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ from deepseek_agent.memory import (
     JsonProjectStore,
     JsonSessionStore,
     SessionCoordinator,
+    SessionConflictError,
     SessionStoreError,
 )
 from deepseek_agent.planning import TaskPlan
@@ -114,6 +116,56 @@ class SessionCoordinatorTests(unittest.TestCase):
         self.assertEqual(saved.messages, original.messages)
         self.assertFalse(self.coordinator.save_current(None))
 
+    def test_external_plan_edit_blocks_pending_writes_until_local_copy_is_saved(self) -> None:
+        original = self.coordinator.current
+        self.conversation.add_user("本地未写入的问题")
+        local = TaskPlan.create([
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ])
+        peer = JsonSessionStore(self.session_store.directory)
+        changed = peer.load(original.id)
+        changed.update_plan(local.with_revision(2))
+        peer.save(changed)
+        for operation in (
+            lambda: self.coordinator.check_current(local),
+            lambda: self.coordinator.save_current(local),
+            lambda: self.coordinator.load_session(original.id[:8], local),
+            lambda: self.coordinator.clear_conversation(local),
+        ):
+            with self.assertRaises(SessionConflictError) as raised:
+                operation()
+            self.assertTrue(raised.exception.pending)
+            self.assertEqual(self.coordinator.current, original)
+            self.assertEqual(peer.load(original.id), changed)
+
+        with patch.object(self.session_store, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.coordinator.save_copy(local)
+        self.assertEqual(self.coordinator.current, original)
+        copy = self.coordinator.save_copy(local)
+        self.assertNotEqual(copy.id, original.id)
+        self.assertEqual(copy.plan, local)
+        self.assertEqual(copy.messages[-1]["content"], "本地未写入的问题")
+        self.assertEqual(peer.load(copy.id), copy)
+        self.assertFalse(self.coordinator.save_current(local))
+        self.assertEqual(peer.load(original.id), changed)
+
+    def test_legacy_plan_and_no_file_identity_do_not_cause_false_conflicts(self) -> None:
+        data = self.coordinator.current.to_dict()
+        data["plan"] = {"steps": [
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ]}
+        path = self.session_store.directory / f"{data['id']}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with patch("deepseek_agent.memory.json_store._file_version", return_value=None):
+            restored = self.coordinator.load_session(data["id"], None)
+            self.coordinator.check_current(restored.plan)
+            self.conversation.add_user("继续")
+            self.assertTrue(self.coordinator.save_current(restored.plan))
+            self.assertEqual(self.session_store.load(data["id"]).plan, restored.plan)
+
     def test_short_id_reload_after_metadata_change_adopts_peer_messages_and_plan(self) -> None:
         conversation = Conversation("新版提示词")
         local = SessionCoordinator(conversation, self.session_store, self.project_store)
@@ -128,6 +180,9 @@ class SessionCoordinatorTests(unittest.TestCase):
 
         local.rename_session(updated.id, "整理材料", None)
         self.assertFalse(local.save_current(None))
+        with self.assertRaises(SessionConflictError) as raised:
+            local.check_current(None)
+        self.assertFalse(raised.exception.pending)
         restored = local.load_session(updated.id[:8], None)
         self.assertEqual(restored.title, "整理材料")
         self.assertEqual(restored.plan, updated.plan)

@@ -22,7 +22,12 @@ from deepseek_agent import (
 )
 from deepseek_agent.config import Settings
 from deepseek_agent.conversation import Message
-from deepseek_agent.memory import JsonProjectStore, JsonSessionStore, SessionStoreError
+from deepseek_agent.memory import (
+    JsonProjectStore,
+    JsonSessionStore,
+    SessionConflictError,
+    SessionStoreError,
+)
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest
 from deepseek_agent.reliability import ModelBudget
 from deepseek_agent.runtime.tool_history import ToolHistory
@@ -748,7 +753,8 @@ class AgentApiTests(unittest.TestCase):
             for operation, args in (
                 (agent.clear_conversation, ()), (agent.load_session, (previous,)),
                 (agent.start_new_session, ()), (agent.delete_session, (current,)),
-                (agent.save_session, ()), (agent.rename_session, (current, "重命名")),
+                (agent.save_session, ()), (agent.save_session_copy, ()),
+                (agent.rename_session, (current, "重命名")),
                 (agent.move_session, (current, project.id)), (agent.delete_project, (project.id,)),
                 (agent.history_page_with_statuses, (5,)),
                 (agent.chat, ("不能插入新问题",)),
@@ -888,6 +894,113 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(fresh.history_page_with_statuses(8), (0, peer.history(), {}))
         agent.load_session(agent.session_id)
         self.assertEqual(agent.history_page_with_statuses(8), (0, peer.history(), {2: "succeeded"}))
+
+    def test_stale_chat_preserves_tool_turn_until_short_id_reload_and_explicit_retry(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")], [TextDelta("已核对")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        outcome = agent.chat("计算")
+        previous = agent.history_page_with_statuses(8)
+        peer = Agent(
+            self.settings, model=CallbackModel([[TextDelta("补充说明")]]),
+            session_store=JsonSessionStore(self.store.directory),
+        )
+        peer.chat("补充")
+        path = self.store.directory / f"{agent.session_id}.json"
+        saved = path.read_bytes()
+        events = []
+
+        with self.assertRaises(SessionConflictError):
+            agent.chat("核对", on_event=events.append)
+        self.assertEqual(events, [])
+        self.assertEqual(len(model.calls), 2)
+        self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(agent.run_status, RunStatus.COMPLETED)
+        self.assertEqual(agent.history_page_with_statuses(8), previous)
+        self.assertEqual(path.read_bytes(), saved)
+
+        agent.load_session(agent.session_id[:8])
+        self.assertEqual(agent.history_page_with_statuses(8), (0, peer.history(), {2: "succeeded"}))
+        agent.chat("核对")
+        self.assertEqual(len(model.calls), 3)
+        self.assertEqual(model.calls[-1][1:-1], peer.history())
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
+    def test_chat_accepts_peer_metadata_changes_and_keeps_them_on_save(self) -> None:
+        model = CallbackModel([[TextDelta("初稿")], [TextDelta("定稿")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("整理")
+        peer = JsonSessionStore(self.store.directory)
+        project = self.project_store.create("材料")
+        peer.rename(agent.session_id, "进度")
+        peer.move_to_project(agent.session_id, project.id)
+
+        agent.chat("继续")
+        saved = peer.load(agent.session_id)
+        self.assertEqual(agent.session_title, "进度")
+        self.assertEqual((saved.title, saved.project_id), ("进度", project.id))
+        self.assertEqual(saved.messages[-1]["content"], "定稿")
+
+    def test_external_change_during_text_rolls_back_only_the_uncommitted_turn(self) -> None:
+        model = CallbackModel([[TextDelta("初稿")], [TextDelta("修改")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("整理")
+        previous = agent.history()
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(agent.session_id)
+        changed.messages[-1]["content"] = "外部编辑"
+        with self.assertRaises(SessionConflictError) as raised:
+            agent.chat("再修改", on_text=lambda _: peer.save(changed))
+        self.assertFalse(raised.exception.pending)
+        self.assertFalse(agent.last_turn_history_preserved)
+        self.assertEqual(agent.history(), previous)
+        self.assertEqual(peer.load(changed.id), changed)
+
+    def test_external_change_during_tool_turn_never_replays_or_overwrites_on_retry(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        peer = JsonSessionStore(self.store.directory)
+        new = peer.load(agent.session_id)
+        new.messages.append({"role": "user", "content": "另一窗口的问题"})
+
+        with self.assertRaises(SessionConflictError) as raised:
+            agent.chat("计算", on_tool_result=lambda *_: peer.save(new))
+        self.assertTrue(raised.exception.pending)
+        self.assertTrue(agent.last_turn_history_preserved)
+        self.assertEqual(agent.history_page_with_statuses(8)[2], {2: "succeeded"})
+        with self.assertRaises(SessionStoreError):
+            agent.chat("继续")
+        self.assertEqual(len(model.calls), 2)
+        copy = agent.save_session_copy()
+        self.assertEqual(copy.messages[1:], agent.history())
+        self.assertEqual(peer.load(copy.id), copy)
+        self.assertEqual(peer.load(new.id), new)
+        self.assertEqual(agent.history_page_with_statuses(8)[2], {})
+
+    def test_chat_checks_replaced_corrupt_and_deleted_history_before_tool_setup(self) -> None:
+        model = CallbackModel([[TextDelta("回答")]] * 4)
+        tools = RecordingRegistry()
+        agent = Agent(self.settings, model=model, tools=tools, session_store=self.store)
+        agent.chat("问题")
+        path = self.store.directory / f"{agent.session_id}.json"
+        peer = JsonSessionStore(self.store.directory)
+        for action in ("replace", "corrupt", "delete"):
+            with self.subTest(action=action):
+                if action == "replace":
+                    changed = peer.load(agent.session_id)
+                    changed.messages[1]["content"] = "改写"
+                    peer.save(changed)
+                elif action == "corrupt":
+                    path.write_bytes(b"null")
+                else:
+                    peer.delete(agent.session_id)
+                content = path.read_bytes() if path.exists() else None
+                with self.assertRaises(SessionStoreError):
+                    agent.chat("继续")
+                self.assertEqual(tools.begin_turn_calls, 1)
+                self.assertEqual(len(model.calls), 1)
+                self.assertEqual(path.read_bytes() if path.exists() else None, content)
 
     def test_failed_switch_to_corrupt_session_keeps_tool_results_and_runtime_state(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..memory import SessionConflictError, SessionStoreError
 from ..presentation.chat_runner import AgentChatRunner
 from ..tool_execution import ToolExecutionStatus
 from .drafts import DraftQueue
@@ -63,7 +64,7 @@ class WorkspaceWindow(QMainWindow):
         self.version, self.edit = version, edit
         self.worker: threading.Thread | None = None
         self.exiting = False
-        self.pending_end: tuple[str, TurnOutcome | tuple[str, bool]] | None = None
+        self.pending_end: tuple[str, TurnOutcome | tuple[str | SessionConflictError, bool]] | None = None
         self.mode = "求职" if agent.career_enabled else "通用"
         self.drafts = DraftQueue()
         self._opening_draft = False
@@ -261,6 +262,8 @@ class WorkspaceWindow(QMainWindow):
                 self.status.setText(self.ready_hint)
                 self.sidebar.refresh()
                 self.reload()
+            except SessionConflictError as error:
+                self._resolve_conflict(error)
             except (OSError, RuntimeError, ValueError):
                 self.status.setText("清空失败，请检查会话存储目录。")
 
@@ -473,6 +476,9 @@ class WorkspaceWindow(QMainWindow):
             if records and all(not record.execution_started for record in records):
                 return "，本轮工具均未执行。"
             return "，请核对工具记录。"
+        return self._keep_prompt(original)
+
+    def _keep_prompt(self, original: str) -> str:
         current = self.prompt.toPlainText()
         if not current.strip():
             self.fill(original)
@@ -480,6 +486,37 @@ class WorkspaceWindow(QMainWindow):
             self.drafts.store(self.current_id, original)
             return "，原问题在“其他草稿”中。"
         return "，原问题已保留在输入框。"
+
+    def _resolve_conflict(self, error: SessionConflictError) -> None:
+        """只在用户选择后重载或另存，不代为重发问题。"""
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("会话已变化")
+        dialog.setText(str(error))
+        action = dialog.addButton(
+            "另存本地副本" if error.pending else "重新载入", QMessageBox.ButtonRole.AcceptRole
+        )
+        back = dialog.addButton("返回工作台", QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(back)
+        dialog.setEscapeButton(back)
+        dialog.exec()
+        accepted = dialog.clickedButton() is action
+        dialog.deleteLater()
+        if not accepted:
+            return
+        try:
+            if error.pending:
+                # 保留当前输入框中的草稿，原会话的其他草稿仍随原会话。
+                self.current_id = self.agent.save_session_copy().id
+                notice = "已另存本地副本，请核对工具结果。"
+            else:
+                self.agent.load_session(self.current_id)
+                notice = "已重新载入，请核对后再发送。"
+        except (OSError, SessionStoreError):
+            self.status.setText("操作未完成，已保留当前内容，请检查会话文件。")
+            return
+        self.reload()
+        self.sidebar.refresh()
+        self.status.setText(notice)
 
     @property
     def _stopping(self) -> bool:
@@ -544,6 +581,14 @@ class WorkspaceWindow(QMainWindow):
             self.timer.stop()
             self.lock(False)
             original, self._submitted = self._submitted, ""
+            if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
+                self.exiting = False
+                self.prompt.setReadOnly(False)
+                self.status.setText("问题未发送" + self._keep_prompt(original))
+                self.reload(reset=False)
+                self.sidebar.refresh()
+                self._resolve_conflict(value[0])
+                return
             note = ""
             if kind in ("error", "cancelled") and isinstance(value, tuple):
                 note = self._restore_interrupted(original, value[1])
@@ -592,6 +637,11 @@ class WorkspaceWindow(QMainWindow):
             return
         try:
             self.agent.save_session()
+        except SessionConflictError as error:
+            event.ignore()
+            self.exiting = False
+            self.prompt.setReadOnly(False)
+            self._resolve_conflict(error)
         except Exception:
             self.exiting = False
             self.prompt.setReadOnly(False)

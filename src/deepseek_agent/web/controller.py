@@ -9,6 +9,7 @@ from uuid import uuid4
 from ..agent import Agent, AgentCancelledError
 from ..career.commands import GetReview, RecallMemory
 from ..career.rendering import render_review
+from ..memory import SessionConflictError
 from ..runtime import AgentEvent, AgentEventType
 from ..tools import Tool
 
@@ -224,9 +225,12 @@ class Workbench:
             except AgentCancelledError as exc:
                 return dict(type="done", status="cancelled",
                             history_preserved=exc.tool_records_preserved)
-            except Exception:
+            except Exception as error:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
                 latest = self._agent.last_turn_outcome
+                if isinstance(error, SessionConflictError) and latest is previous:
+                    return dict(type="error", history_preserved=False,
+                                message="会话有变化或无法读取，问题未发送。请核对记录后重新选择会话。")
                 if latest is None:
                     # 补齐中断记录本身也可能失败。运行时已确认的工具结果仍须提醒核对。
                     preserved = self._agent.last_turn_history_preserved

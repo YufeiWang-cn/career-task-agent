@@ -22,6 +22,7 @@ from ..tool_execution import (
 from ..memory import (
     Project,
     Session,
+    SessionConflictError,
     SessionStoreError,
 )
 from ..models import ReasoningDelta, TextDelta, ToolCallRequest
@@ -154,7 +155,16 @@ class AgentRuntime:
             should_cancel,
         )
         with self._exclusive_conversation():
-            return self._chat(prompt, callbacks)
+            # 冲突时还没有建立新轮次，不消耗模型额度，也不能覆盖上轮执行记录。
+            self._sessions.check_current(self._current_plan)
+            try:
+                return self._chat(prompt, callbacks)
+            except SessionConflictError as error:
+                # 保存时遇到冲突，纯文本轮次可能已回滚，工具轮次则保留了执行记录。
+                raise SessionConflictError(
+                    pending=self._sessions.has_changes(self._current_plan),
+                    unavailable=error.unavailable,
+                ) from None
 
     @contextmanager
     def _exclusive_conversation(self) -> Iterator[None]:
@@ -1071,7 +1081,7 @@ class AgentRuntime:
 
     def clear_conversation(self) -> None:
         with self._exclusive_conversation():
-            session = self._sessions.clear_conversation()
+            session = self._sessions.clear_conversation(self._current_plan)
             self._plan_runtime.restore(session.plan)
             self._discard_session_outcome(session.id)
 
@@ -1118,6 +1128,11 @@ class AgentRuntime:
         with self._exclusive_conversation():
             return self._sessions.move_session(session_id, project_id, self._current_plan)
 
+    def save_session_copy(self) -> Session:
+        """另存并切换到新的未分类会话。原会话及其运行记录保持原样。"""
+        with self._exclusive_conversation():
+            return self._sessions.save_copy(self._current_plan)
+
     def save_session(self) -> bool:
         """保存本地对话和计划的修改。没有待保存内容时返回 False，写入失败时抛出异常。"""
         with self._exclusive_conversation():
@@ -1130,6 +1145,9 @@ class AgentRuntime:
         """尽力保存纯文本会话，并通过日志报告非关键保存失败。"""
         try:
             self._save_session()
+        except SessionConflictError:
+            # 磁盘已变更时不能向用户报告本轮正常完成。
+            raise
         except (OSError, SessionStoreError) as error:
             self._logger.warning("会话保存失败：%s", error)
             return False

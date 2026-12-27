@@ -214,6 +214,29 @@ class JsonSessionStoreTests(unittest.TestCase):
             self.assertEqual(self.store.load(session.id), session)
         self.assertNotIn(session.id, self.store._cache)
 
+    def test_active_session_skips_body_read_and_detects_replacement_during_save(self) -> None:
+        original = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(original)
+        loaded = self.store.load(original.id)
+        self.assertNotIn("_file_version", loaded.to_dict())
+        if loaded._file_version is not None:
+            with patch.object(self.store, "_read_session", side_effect=AssertionError):
+                self.assertIsNone(self.store.read_if_changed(loaded.snapshot()))
+
+        writer = JsonSessionStore(self.directory)
+        replace_file = Path.replace
+
+        def publish_and_change(source, destination):
+            result = replace_file(source, destination)
+            with patch.object(Path, "replace", replace_file):
+                writer.rename(original.id, "另一窗口的新标题")
+            return result
+
+        with patch.object(Path, "replace", publish_and_change):
+            self.store.save(loaded)
+        latest = self.store.read_if_changed(loaded)
+        self.assertEqual(latest.title, "另一窗口的新标题")
+
     def test_failed_writes_preserve_cache_and_successful_recreation_reads_new_record(self) -> None:
         original = Session.create([{"role": "system", "content": "system"}], title="旧")
         self.store.save(original)

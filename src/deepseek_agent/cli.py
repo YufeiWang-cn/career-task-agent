@@ -61,7 +61,8 @@ class CliApplication:
         command = prompt.lower()
 
         if command in EXIT_COMMANDS:
-            self._save_session_safely()
+            if not self._save_session_safely():
+                return True
             print("对话已结束。")
             self._running = False
             return True
@@ -78,6 +79,14 @@ class CliApplication:
             return True
         if command == "/save":
             self._save_session_safely(success_message=True)
+            return True
+        if command == "/save-copy":
+            try:
+                session = self._agent.save_session_copy()
+            except (OSError, SessionStoreError) as error:
+                print(f"另存副本失败：{error}")
+            else:
+                print(f"已切换到会话副本：{session.id[:8]}")
             return True
         if command == "/sessions":
             self._print_sessions()
@@ -247,15 +256,16 @@ class CliApplication:
         else:
             print(f"已创建新会话：{session.id[:8]}")
 
-    def _save_session_safely(self, success_message: bool = False) -> None:
+    def _save_session_safely(self, success_message: bool = False) -> bool:
         try:
             saved = self._agent.save_session()
         except (OSError, SessionStoreError) as error:
             print(f"会话保存失败：{error}")
-        else:
-            if success_message:
-                message = "会话已保存" if saved else "本地没有待保存的修改"
-                print(f"{message}：{self._agent.session_id[:8]}")
+            return False
+        if success_message:
+            message = "会话已保存" if saved else "本地没有待保存的修改"
+            print(f"{message}：{self._agent.session_id[:8]}")
+        return True
 
     def _load_session(self, session_id: str) -> None:
         try:
@@ -317,6 +327,7 @@ class CliApplication:
             "  /help         显示帮助\n"
             "  /new          创建新会话\n"
             "  /save         保存当前会话的本地修改\n"
+            "  /save-copy    另存副本并切换到新会话\n"
             "  /sessions     查看已保存的会话\n"
             "  /load <ID>    加载指定会话\n"
             "  /delete <ID>  删除指定会话\n"

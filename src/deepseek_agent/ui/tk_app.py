@@ -10,6 +10,7 @@ from typing import Any
 
 from ..agent import Agent
 from ..config import Settings
+from ..memory import SessionConflictError
 from ..models import ToolCallRequest
 from ..runtime import TurnOutcome
 from .career_reports import CareerReportWindow
@@ -893,13 +894,30 @@ class AgentApp:
             return
         self._finalize_close()
 
+    def _save_before_close(self) -> bool:
+        try:
+            self._agent.save_session()
+        except SessionConflictError as error:
+            if not messagebox.askyesno(
+                "会话已变化", f"{error}\n要另存本地副本并退出吗？",
+                default=messagebox.NO, parent=self._root,
+            ):
+                return False
+            self._agent.save_session_copy()
+        return True
+
     def _finalize_close(self) -> None:
         if self._closed:
             return
         if self._worker is not None and self._worker.is_alive():
             return
         try:
-            self._agent.save_session()
+            if not self._save_before_close():
+                self._close_pending = False
+                self._closing.clear()
+                self._set_busy(False)
+                self._status.set("已取消退出，本地修改尚未保存。")
+                return
         except Exception as error:
             self._close_pending = False
             self._closing.clear()

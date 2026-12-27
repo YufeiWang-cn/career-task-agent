@@ -388,6 +388,22 @@ class WorkbenchTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_", str(events))
         self.assertEqual(self.agent.history_page_with_statuses(PAGE_SIZE)[2], {})
 
+    def test_external_edit_blocks_chat_before_model_and_returns_draft_without_private_data(self):
+        self.start()
+        self.model.responses = [[TextDelta("原回复")]]
+        list(self.chat())
+        peer = JsonSessionStore(self.root / "sessions")
+        changed = peer.load(self.agent.session_id)
+        changed.messages[-1]["content"] = "PRIVATE_PEER"
+        peer.save(changed)
+        terminal, = [json.loads(line) for line in self.chat()]
+        self.assertEqual(terminal["type"], "error")
+        self.assertFalse(terminal["history_preserved"])
+        self.assertIn("未发送", terminal["message"])
+        self.assertNotIn("PRIVATE_", str(terminal))
+        self.assertEqual(self.model.calls, 1)
+        self.assertEqual(peer.load(changed.id), changed)
+
     def test_chat_start_failure_cannot_reuse_previous_retained_outcome(self):
         self.start()
         self.model.responses = [

@@ -10,6 +10,9 @@ from ..planning import TaskPlan
 from ..timekeeping import iso_now_china
 
 
+FileVersion = tuple[int, int, int, int, int]
+
+
 def _now() -> str:
     return iso_now_china()
 
@@ -61,6 +64,8 @@ class Session:
     project_id: str | None = None
     messages: list[Message] = field(default_factory=list)
     plan: TaskPlan | None = None
+    # 仅用于本机核对读到的文件，随 snapshot 保留，不进入 JSON 和会话内容比较。
+    _file_version: FileVersion | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def create(
@@ -139,6 +144,9 @@ class Session:
             raise ValueError("会话所属项目格式错误")
         if raw_plan is not None and not isinstance(raw_plan, dict):
             raise ValueError("会话计划格式错误")
+        # 旧计划没有 ID。重复读取同一文件时不能每次生成一个不同的随机标识。
+        if raw_plan is not None and raw_plan.get("id") is None:
+            raw_plan = dict(raw_plan, id=f"legacy-{data['id']}")
         plan = TaskPlan.from_dict(raw_plan) if raw_plan is not None else None
         return cls(
             id=data["id"],

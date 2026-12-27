@@ -11,7 +11,7 @@ add_src_to_path()
 
 from _ui_test_support import FakeUiAgent
 from deepseek_agent.config import Settings
-from deepseek_agent.memory import Session
+from deepseek_agent.memory import Session, SessionConflictError
 from deepseek_agent.ui.sidebar import _filter_sessions_by_title
 from deepseek_agent.ui.tk_app import (
     AgentApp,
@@ -23,6 +23,16 @@ from deepseek_agent.ui.tk_app import (
 
 
 class UiEventTests(unittest.TestCase):
+    def test_conflict_requires_explicit_consent_to_save_copy_before_exit(self) -> None:
+        app = Mock()
+        app._agent.save_session.side_effect = SessionConflictError(pending=True)
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]) as question:
+            self.assertFalse(AgentApp._save_before_close(app))
+            self.assertEqual(question.call_args.kwargs["default"], "no")
+            app._agent.save_session_copy.assert_not_called()
+            self.assertTrue(AgentApp._save_before_close(app))
+        app._agent.save_session_copy.assert_called_once_with()
+
     def test_adjacent_stream_events_are_coalesced_without_reordering(self) -> None:
         marker = object()
         events = _coalesce_ui_events(

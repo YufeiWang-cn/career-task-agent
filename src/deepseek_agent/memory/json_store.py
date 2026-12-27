@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..timekeeping import timestamp_sort_key
-from .session import Session
+from .session import FileVersion, Session
 
 
 logger = logging.getLogger(__name__)
@@ -21,17 +21,28 @@ class SessionStoreError(RuntimeError):
     pass
 
 
-_FileVersion = tuple[int, int, int, int, int]
+class SessionConflictError(SessionStoreError):
+    """本地与磁盘上的会话已分叉，或无法确认磁盘版本。"""
+
+    def __init__(self, *, pending: bool, unavailable: bool = False) -> None:
+        self.pending = pending
+        self.unavailable = unavailable
+        reason = "会话文件已删除或无法读取。" if unavailable else "其他窗口已修改这条会话。"
+        action = (
+            "本地还有未保存的内容，请先另存副本，勿重复执行工具。"
+            if pending else "请重新载入并核对内容，或新建会话。"
+        )
+        super().__init__(reason + action)
 
 
-def _file_version(stat: os.stat_result) -> _FileVersion | None:
+def _file_version(stat: os.stat_result) -> FileVersion | None:
     # 原子替换可能保留相同的长度和修改时间。缺少文件标识时只读，不缓存。
     if not stat.st_ino:
         return None
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def _path_version(path: Path) -> _FileVersion | None:
+def _path_version(path: Path) -> FileVersion | None:
     try:
         return _file_version(path.stat())
     except OSError:
@@ -40,7 +51,7 @@ def _path_version(path: Path) -> _FileVersion | None:
 
 @dataclass(slots=True)
 class _CacheEntry:
-    version: _FileVersion
+    version: FileVersion
     session: Session
 
 
@@ -69,8 +80,11 @@ class JsonSessionStore:
         content = json.dumps(session.to_dict(), ensure_ascii=False, indent=2)
         try:
             temporary_path.write_text(content, encoding="utf-8")
+            # 只记自己写入的文件。发布后路径可能已经指向另一个实例的版本。
+            version = _file_version(temporary_path.stat())
             # 同一文件系统内的替换避免目标文件只写入一部分内容。
             temporary_path.replace(path)
+            session._file_version = version
             self._invalidate(session.id)
         except OSError:
             raise SessionStoreError("无法保存会话，请检查目录权限和可用空间。") from None
@@ -91,8 +105,16 @@ class JsonSessionStore:
         session, _ = self._read_session(self._path_for(resolved_id))
         return session
 
+    def read_if_changed(self, saved: Session) -> Session | None:
+        """精确检查已打开的 ID。文件标识不可用时重新读取，不能退回前缀匹配。"""
+        path = self._path_for(saved.id)
+        if saved._file_version is not None and saved._file_version == _path_version(path):
+            return None
+        session, _ = self._read_session(path)
+        return session
+
     @staticmethod
-    def _read_session(path: Path) -> tuple[Session, _FileVersion | None]:
+    def _read_session(path: Path) -> tuple[Session, FileVersion | None]:
         """从同一文件句柄获取版本和正文。关闭后再解析，缩短文件占用时间。"""
         try:
             with path.open("r", encoding="utf-8") as source:
@@ -109,6 +131,7 @@ class JsonSessionStore:
             raise SessionStoreError("会话文件内容无效，请检查格式或从备份恢复。") from None
         if session.id != path.stem:
             raise SessionStoreError("会话文件名与内部 ID 不一致。")
+        session._file_version = version
         return session, version
 
     def list_sessions(self) -> list[Session]:

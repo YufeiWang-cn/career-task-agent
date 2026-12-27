@@ -107,6 +107,26 @@ class CliApplicationTests(unittest.TestCase):
         self.assertEqual(agent.session_id, session_id)
         self.assertEqual(agent.history(), history_before)
 
+    def test_exit_refuses_conflict_until_user_saves_a_separate_copy(self) -> None:
+        agent, application = self.build_application()
+        original = agent.session_id
+        with patch.object(self.store, "save", side_effect=OSError("disk full")):
+            with self.assertLogs(level="WARNING"):
+                agent.chat("待保存的问题")
+        peer = self.store.load(original)
+        peer.messages.append({"role": "user", "content": "另一窗口的问题"})
+        self.store.save(peer)
+        with (
+            patch("builtins.input", side_effect=["/exit", "/save-copy", "/exit"]),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            application.run()
+        self.assertIn("另存副本", output.getvalue())
+        self.assertIn("已切换到会话副本", output.getvalue())
+        self.assertNotEqual(agent.session_id, original)
+        self.assertEqual(self.store.load(original), peer)
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
     def test_stats_command_prints_runtime_metrics(self) -> None:
         metrics = RuntimeMetrics(
             model_requests=2,

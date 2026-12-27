@@ -144,6 +144,7 @@ class CareerEvalRunner:
                         records.append(event.tool_record)
 
                 error = None
+                previous = agent.last_turn_outcome
                 try:
                     outcome = agent.chat(
                         turn["prompt"],
@@ -152,7 +153,8 @@ class CareerEvalRunner:
                     )
                 except Exception as exc:
                     error = f"{type(exc).__name__}: {exc}"
-                    outcome = agent.last_turn_outcome
+                    latest = agent.last_turn_outcome
+                    outcome = latest if latest is not previous else None
                 snapshot = agent.career_snapshot()
                 if omit_state_control:
                     snapshot = dict(facts=[], documents=[], reviews=[])

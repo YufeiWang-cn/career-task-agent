@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ..conversation import Conversation, Message
 from ..planning import TaskPlan
-from .json_store import JsonSessionStore
+from .json_store import JsonSessionStore, SessionConflictError, SessionStoreError
 from .project import Project
 from .project_store import JsonProjectStore, ProjectStoreError
 from .session import Session
@@ -99,8 +99,9 @@ class SessionCoordinator:
         self.save_current(plan)
         return self._start_new_session(resolved_project_id).snapshot()
 
-    def clear_conversation(self) -> Session:
+    def clear_conversation(self, plan: TaskPlan | None = None) -> Session:
         """持久化一个空会话快照，并在成功后清空对话内存。"""
+        self.check_current(plan)
         cleared_messages = self._initial_messages()
         candidate = self._current.snapshot(include_messages=False)
         candidate.update_messages(cleared_messages)
@@ -192,19 +193,50 @@ class SessionCoordinator:
         # 才能更新本地基准，不能直接用最新的 _current 判断本地是否编辑过。
         self._saved_length = len(self._conversation)
         self._saved_tail = self._conversation.messages[-1]
-        self._saved_plan = session.plan
+        self._saved_session = session
+
+    def has_changes(self, plan: TaskPlan | None) -> bool:
+        # Conversation 只追加完整消息或截尾回滚。比较末条对象可识别
+        # 截尾后补到相同长度的新内容，也能跳过已完全回滚的失败轮次。
+        return (
+            len(self._conversation) != self._saved_length
+            or self._conversation.messages[-1] is not self._saved_tail
+            or plan != self._saved_session.plan
+        )
+
+    def check_current(self, plan: TaskPlan | None) -> None:
+        """只接纳不改变对话和计划的外部更新，不合并不同版本的消息。"""
+        saved = self._saved_session
+        try:
+            latest = self._session_store.read_if_changed(saved)
+        except SessionStoreError:
+            raise SessionConflictError(pending=self.has_changes(plan), unavailable=True) from None
+        if latest is None:
+            return
+        if (
+            latest.created_at != saved.created_at
+            or latest.plan != saved.plan
+            or latest.messages != saved.messages
+        ):
+            raise SessionConflictError(pending=self.has_changes(plan))
+        # 标题和项目可以沿用磁盘版本。不能将尚未保存的本地消息标为已保存。
+        self._current = self._saved_session = latest
+
+    def save_copy(self, plan: TaskPlan | None) -> Session:
+        """经调用方明确要求，把当前历史和计划另存到未分类的新会话。"""
+        title = f"{self.current_title[:76]}（副本）"
+        candidate = Session.create(self._conversation.messages, title=title)
+        candidate.update_plan(plan)
+        self._session_store.save(candidate)
+        self._record_saved(candidate)
+        return candidate.snapshot()
 
     def save_current(self, plan: TaskPlan | None) -> bool:
         """有本地修改才写入，返回是否实际保存。失败时保留原基准以便重试。"""
-        # Conversation 只追加完整消息或截尾回滚。比较末条对象可识别
-        # 截尾后补到相同长度的新内容，也能跳过已完全回滚的失败轮次。
-        if (
-            len(self._conversation) == self._saved_length
-            and self._conversation.messages[-1] is self._saved_tail
-            and plan == self._saved_plan
-        ):
+        if not self.has_changes(plan):
             return False
 
+        self.check_current(plan)
         current = self._current
         candidate = Session(
             id=current.id,

@@ -223,13 +223,14 @@ def open_session(agent, session_id):
 
 ### 多个实例读取同一会话目录
 
-下面用临时目录和离线模型打开两个 Agent。第二个实例改名后，第一个实例刷新列表就能看到新标题。当前打开的对话仍保留原来的视图，直到显式重载。
+下面用临时目录和离线模型打开两个 Agent。第二个实例改名后，第一个实例刷新列表就能看到新标题。另一窗口追加回复后，旧窗口的发送会在调用模型前被拒绝。
 
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from deepseek_agent import Agent, Settings
+from deepseek_agent.memory import SessionConflictError
 from examples.developers.offline_agent import ScriptedModel
 
 with TemporaryDirectory() as directory:
@@ -246,11 +247,23 @@ with TemporaryDirectory() as directory:
     print(reader.list_sessions(include_messages=False)[0].title)  # 定稿
     print(reader.session_title, reader.save_session())  # 初稿 False
     print(reader.load_session(reader.session_id[:8]).title)  # 定稿
+    writer.chat("补充材料")
+    try:
+        reader.chat("继续核对")
+    except SessionConflictError as error:
+        if not error.pending:
+            reader.load_session(reader.session_id)
+        print("请核对记录，决定是否重发。")
 ```
 
 源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
 
-`load_session()` 支持完整 ID 和唯一短 ID。重载当前会话时，如果有待保存的本地修改，会先保存并返回刚写入的版本。请避免多个实例同时编辑同一会话，后一次保存仍可能覆盖先前的内容。底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
+`SessionConflictError` 继承 `SessionStoreError`。仅改名或移动项目不阻止发送。若对话、计划或文件可用性发生变化，请保留输入并根据本地状态处理。
+
+- 没有本地修改时，可以用 `load_session()` 和完整 ID 或唯一短 ID 重新读取。文件已被删除或损坏时，读取仍会抛出 `SessionStoreError`。
+- 本地有待保存内容时，征得用户同意后调用 `agent.save_session_copy()`。成功后返回新会话并切换到副本，原文件保持不变。不要把输入框草稿、上一会话的运行检查或工具状态标签当作副本的一部分。
+
+发送前被拒绝时，`last_turn_outcome` 仍指向上轮结果。如果发送途中其他实例修改了文件，保存前的再次检查也可能报冲突。此时模型或工具可能已经运行，请检查本轮结果，避免自动重试。检查与写入之间仍有时间差，请避免同时编辑。底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
 
 ## 换用真实模型
 
