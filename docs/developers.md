@@ -221,6 +221,28 @@ def open_session(agent, session_id):
 
 应用不会自动改写异常目标。恢复文件后，可以再次调用 `open_session(agent, session_id)`。
 
+### 多个实例读取同一会话目录
+
+下面用临时目录模拟两个实例。第一个实例已读取过列表，第二个实例将“初稿”改为“定稿”。再次读取列表时，第一个实例可以看到新标题。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from deepseek_agent.memory import JsonSessionStore, Session
+
+with TemporaryDirectory() as directory:
+    reader = JsonSessionStore(Path(directory))
+    writer = JsonSessionStore(Path(directory))
+    session = Session.create([{"role": "system", "content": "示例"}], title="初稿")
+    writer.save(session)
+    print(reader.list_sessions()[0].title)  # 初稿
+    writer.rename(session.id, "定稿")
+    print(reader.list_sessions()[0].title)  # 定稿
+```
+
+底层存储的列表对象供只读展示。需要修改时，用 `load(session_id)` 单独读取。列表在刷新时核对文件，已打开的对话不会自动合并其他实例的编辑。多个实例同时写入同一会话时，后一次保存仍可能覆盖先前的内容。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。

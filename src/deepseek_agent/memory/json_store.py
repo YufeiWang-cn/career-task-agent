@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import threading
 import uuid
 from dataclasses import dataclass
@@ -20,21 +21,33 @@ class SessionStoreError(RuntimeError):
     pass
 
 
+_FileVersion = tuple[int, int, int, int, int]
+
+
+def _file_version(stat: os.stat_result) -> _FileVersion | None:
+    # 原子替换可能保留相同的长度和修改时间。缺少文件标识时只读，不缓存。
+    if not stat.st_ino:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _path_version(path: Path) -> _FileVersion | None:
+    try:
+        return _file_version(path.stat())
+    except OSError:
+        return None
+
+
 @dataclass(slots=True)
 class _CacheEntry:
-    """按文件状态键缓存的已解析会话。"""
-
-    mtime_ns: int
-    size: int
+    version: _FileVersion
     session: Session
 
 
 class JsonSessionStore:
     """以原子替换方式保存会话，并隔离损坏的单个会话文件。
 
-    ``list_sessions`` 以前每次调用都会完整解析目录下所有会话文件，
-    界面每轮对话结束后会调用多次；这里按 ``(mtime, size)`` 缓存解析
-    结果，文件未变化时直接复用。缓存对象只供列表展示使用；
+    列表缓存按已打开文件的标识和元数据核对版本，命中时无需读取正文。
     ``load`` 始终重新读盘，返回调用方可安全修改的独占对象。
     """
 
@@ -58,8 +71,9 @@ class JsonSessionStore:
             temporary_path.write_text(content, encoding="utf-8")
             # 同一文件系统内的替换避免目标文件只写入一部分内容。
             temporary_path.replace(path)
-        except OSError as error:
-            raise SessionStoreError(f"无法保存会话 {session.id}：{error}") from error
+            self._invalidate(session.id)
+        except OSError:
+            raise SessionStoreError("无法保存会话，请检查目录权限和可用空间。") from None
         finally:
             try:
                 temporary_path.unlink(missing_ok=True)
@@ -74,13 +88,20 @@ class JsonSessionStore:
         的其他引用一并污染。
         """
         resolved_id = self._resolve_id(session_id)
-        return self._read_session(self._path_for(resolved_id))
+        session, _ = self._read_session(self._path_for(resolved_id))
+        return session
 
     @staticmethod
-    def _read_session(path: Path) -> Session:
-        """精确加载和列表扫描共用校验。底层异常可能含文件路径或计划原文。"""
+    def _read_session(path: Path) -> tuple[Session, _FileVersion | None]:
+        """从同一文件句柄获取版本和正文。关闭后再解析，缩短文件占用时间。"""
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            with path.open("r", encoding="utf-8") as source:
+                try:
+                    version = _file_version(os.fstat(source.fileno()))
+                except OSError:
+                    version = None
+                content = source.read()
+            data = json.loads(content)
             session = Session.from_dict(data, copy_messages=False)
         except OSError:
             raise SessionStoreError("无法读取会话文件，请检查文件是否存在及读取权限。") from None
@@ -88,7 +109,7 @@ class JsonSessionStore:
             raise SessionStoreError("会话文件内容无效，请检查格式或从备份恢复。") from None
         if session.id != path.stem:
             raise SessionStoreError("会话文件名与内部 ID 不一致。")
-        return session
+        return session, version
 
     def list_sessions(self) -> list[Session]:
         """列出全部会话；文件未变化时复用缓存解析结果。
@@ -98,18 +119,10 @@ class JsonSessionStore:
         """
         sessions: list[Session] = []
         for path in self._directory.glob("*.json"):
-            session_id = path.stem
-            cached = self._cached(session_id, path)
-            if cached is not None:
-                sessions.append(cached)
-                continue
             try:
-                session = self._read_session(path)
+                sessions.append(self._listed_session(path))
             except SessionStoreError as error:
                 logger.warning("已跳过一个会话文件。%s", error)
-                continue
-            self._store_cached(session_id, path, session)
-            sessions.append(session)
         return sorted(
             sessions,
             key=lambda session: timestamp_sort_key(session.updated_at),
@@ -122,12 +135,11 @@ class JsonSessionStore:
 
     def delete(self, session_id: str) -> str:
         resolved_id = self._resolve_id(session_id)
-        with self._cache_lock:
-            self._cache.pop(resolved_id, None)
         try:
             self._path_for(resolved_id).unlink()
-        except OSError as error:
-            raise SessionStoreError(f"无法删除会话 {resolved_id}：{error}") from error
+        except OSError:
+            raise SessionStoreError("无法删除会话，请检查文件是否存在及目录权限。") from None
+        self._invalidate(resolved_id)
         return resolved_id
 
     def rename(self, session_id: str, title: str) -> Session:
@@ -149,29 +161,29 @@ class JsonSessionStore:
         self.save(session)
         return session
 
-    def _cached(self, session_id: str, path: Path) -> Session | None:
-        """文件未变化时返回缓存会话，否则返回 None。"""
-        try:
-            stat = path.stat()
-        except OSError:
-            return None
+    def _invalidate(self, session_id: str) -> None:
         with self._cache_lock:
-            entry = self._cache.get(session_id)
-            if entry is None or entry.mtime_ns != stat.st_mtime_ns or entry.size != stat.st_size:
-                return None
-            return entry.session
+            self._cache.pop(session_id, None)
 
-    def _store_cached(self, session_id: str, path: Path, session: Session) -> None:
-        try:
-            stat = path.stat()
-        except OSError:
-            return
+    def _listed_session(self, path: Path) -> Session:
+        """读盘和解析都在锁外进行。遇到替换最多重读一次，避免持续写入拖住侧栏。"""
+        session_id = path.stem
         with self._cache_lock:
-            self._cache[session_id] = _CacheEntry(
-                mtime_ns=stat.st_mtime_ns,
-                size=stat.st_size,
-                session=session,
-            )
+            previous = self._cache.get(session_id)
+        if previous is not None and previous.version == _path_version(path):
+            return previous.session
+
+        for _ in range(2):
+            session, version = self._read_session(path)
+            if version is None:
+                return session
+            if version == _path_version(path):
+                with self._cache_lock:
+                    # 另一次刷新可能已发布新结果，不能用迟到的读取覆盖它。
+                    if self._cache.get(session_id) is previous:
+                        self._cache[session_id] = _CacheEntry(version, session)
+                break
+        return session
 
     def _resolve_id(self, session_id: str) -> str:
         value = session_id.strip().lower()

@@ -1,15 +1,18 @@
 """验证会话文件的保存、恢复、排序和兼容性。"""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
 from deepseek_agent.memory import JsonSessionStore, Session, SessionStoreError
+from deepseek_agent.memory import json_store
 
 
 class JsonSessionStoreTests(unittest.TestCase):
@@ -117,6 +120,122 @@ class JsonSessionStoreTests(unittest.TestCase):
 
         self.assertEqual(self.store.list_sessions()[0].title, "新标题")
         self.assertEqual(self.store.load(session.id).title, "新标题")
+
+    def test_replacement_during_scan_does_not_cache_old_content_as_new(self) -> None:
+        for peer in (False, True):
+            with self.subTest(peer=peer):
+                reader = JsonSessionStore(self.directory / str(peer))
+                writer = JsonSessionStore(reader.directory) if peer else reader
+                session = Session.create([{"role": "system", "content": "system"}], title="旧")
+                reader.save(session)
+                replacement = session.snapshot()
+                replacement.title = "保存后的标题"
+                read = reader._read_session
+                replaced = False
+
+                def replace_after_read(path: Path):
+                    nonlocal replaced
+                    result = read(path)
+                    if not replaced:
+                        replaced = True
+                        writer.save(replacement)
+                    return result
+
+                with patch.object(reader, "_read_session", side_effect=replace_after_read):
+                    reader.list_sessions()
+                self.assertTrue(replaced)
+                self.assertEqual(reader.load(session.id), replacement)
+                self.assertEqual(reader.list_sessions(), [replacement])
+
+    def test_external_replacement_with_same_size_and_mtime_refreshes_cache_once(self) -> None:
+        session = Session.create([{"role": "system", "content": "system"}], title="旧标题")
+        self.store.save(session)
+        path = self.directory / f"{session.id}.json"
+        original = path.stat()
+        self.assertEqual(self.store.list_sessions(), [session])
+
+        replacement = session.snapshot()
+        replacement.title = "新标题"
+        JsonSessionStore(self.directory).save(replacement)
+        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        current = path.stat()
+        self.assertEqual(current.st_size, original.st_size)
+        self.assertEqual(current.st_mtime_ns, original.st_mtime_ns)
+
+        self.assertEqual(self.store.list_sessions(), [replacement])
+        with patch.object(self.store, "_read_session", wraps=self.store._read_session) as read:
+            self.assertEqual(self.store.list_sessions(), [replacement])
+            read.assert_not_called()
+
+    def test_continuous_replacement_retries_once_and_does_not_cache_unstable_read(self) -> None:
+        session = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(session)
+        read = self.store._read_session
+        writer = JsonSessionStore(self.directory)
+        titles = iter(("第二版", "第三版"))
+
+        def replace_each_time(path):
+            result = read(path)
+            session.title = next(titles)
+            writer.save(session)
+            return result
+
+        with patch.object(self.store, "_read_session", side_effect=replace_each_time) as scan:
+            self.store.list_sessions()
+            self.assertEqual(scan.call_count, 2)
+        self.assertNotIn(session.id, self.store._cache)
+        self.assertEqual(self.store.list_sessions(), [session])
+
+    def test_late_scan_cannot_displace_a_newer_cached_session(self) -> None:
+        original = Session.create([{"role": "system", "content": "system"}], title="第一版")
+        self.store.save(original)
+        writer = JsonSessionStore(self.directory)
+        version_of = json_store._path_version
+        refreshed = []
+
+        def finish_new_scan_before_publish(path):
+            version = version_of(path)
+            if not refreshed:
+                writer.rename(original.id, "第二版")
+                with patch.object(json_store, "_path_version", version_of):
+                    refreshed.extend(self.store.list_sessions())
+            return version
+
+        with patch.object(json_store, "_path_version", finish_new_scan_before_publish):
+            self.store.list_sessions()
+        self.assertEqual(refreshed[0].title, "第二版")
+        self.assertIs(self.store.list_sessions()[0], refreshed[0])
+
+    def test_unavailable_file_identity_keeps_reads_working_without_caching(self) -> None:
+        session = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(session)
+        with patch("deepseek_agent.memory.json_store.os.fstat", side_effect=OSError):
+            self.assertEqual(self.store.list_sessions(), [session])
+            self.assertEqual(self.store.load(session.id), session)
+        self.assertNotIn(session.id, self.store._cache)
+
+    def test_failed_writes_preserve_cache_and_successful_recreation_reads_new_record(self) -> None:
+        original = Session.create([{"role": "system", "content": "system"}], title="旧")
+        self.store.save(original)
+        cached, = self.store.list_sessions()
+        replacement = original.snapshot()
+        replacement.title = "新"
+        for operation, action in (
+            ("replace", lambda: self.store.save(replacement)),
+            ("unlink", lambda: self.store.delete(original.id)),
+        ):
+            with self.subTest(operation=operation):
+                with patch.object(Path, operation, side_effect=OSError("private-path")):
+                    with self.assertRaises(SessionStoreError) as error:
+                        action()
+                self.assertNotIn("private-path", str(error.exception))
+                self.assertIs(self.store.list_sessions()[0], cached)
+
+        self.store.delete(original.id)
+        self.assertNotIn(original.id, self.store._cache)
+        self.assertEqual(self.store.list_sessions(), [])
+        self.store.save(replacement)
+        self.assertEqual(self.store.list_sessions(), [replacement])
 
     def test_load_returns_exclusive_object_not_shared_with_cache(self) -> None:
         """load 的对象被原地修改后不得污染 list_sessions 的缓存视图。"""
