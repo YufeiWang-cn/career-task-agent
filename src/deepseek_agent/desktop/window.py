@@ -34,7 +34,7 @@ from .sidebar import Sidebar
 from .transcript import Transcript
 from .updates import about, check_updates
 from .viewer import ApprovalDialog, ConfirmationRequest, DetailDialog
-from .widgets import Composer, ExitDialog, SessionTitle, Welcome, button, label
+from .widgets import Composer, ExitDialog, SaveNotice, SessionTitle, Welcome, button, label
 
 if TYPE_CHECKING:
     from ..agent import Agent
@@ -77,6 +77,7 @@ class WorkspaceWindow(QMainWindow):
         self.setCentralWidget(self.split)
         self.sidebar = Sidebar(self, agent)
         self.sidebar.changed.connect(self.reload)
+        self.sidebar.operation_failed.connect(self.refresh_save_notice)
         self.sidebar.session_deleted.connect(self._discard_deleted_drafts)
         self.sidebar.session_conflict.connect(self._resolve_conflict)
         self.sidebar.settings_requested.connect(self.configure)
@@ -172,6 +173,8 @@ class WorkspaceWindow(QMainWindow):
         self.search.hide()
 
     def footer(self, layout: QVBoxLayout) -> None:
+        self.save_notice = SaveNotice(self._retry_save)
+        layout.addWidget(self.save_notice)
         box = QFrame()
         box.setObjectName("composer")
         inner = QVBoxLayout(box)
@@ -234,13 +237,39 @@ class WorkspaceWindow(QMainWindow):
             self._exchange_draft(self.agent.session_id, oldest=self._opening_draft)
             self.status.setText(self.ready_hint)
         self._refresh_draft_button()
-        self.title.set_title(self.agent.session_title)
+        self.refresh_save_notice()
         self.log.show_history(self.agent, reset=reset)
         self.stack.setCurrentWidget(
             self.log if self.log.document().characterCount() > 1 else self.welcome
         )
         self.earlier.setVisible(bool(self.log.start))
         self.update_plan(self.agent.current_plan)
+
+    def refresh_save_notice(self) -> None:
+        if self.worker or self.current_id != self.agent.session_id:
+            return
+        self.title.set_title(self.agent.session_title)
+        self.save_notice.set_pending(self.agent.has_unsaved_changes)
+
+    def _retry_save(self) -> None:
+        if self.worker or self.exiting or self.save_notice.isHidden():
+            return
+        if self.current_id != self.agent.session_id:
+            return
+        try:
+            saved = self.agent.save_session()
+        except SessionConflictError as error:
+            self._resolve_conflict(error)
+            return
+        except (OSError, SessionStoreError):
+            self.save_notice.show_failure()
+            return
+        # 只更新保存状态、标题和侧栏，保留阅读位置、选区和输入中的草稿。
+        self.refresh_save_notice()
+        message = "会话已保存。" if saved else "当前会话没有待保存的修改。"
+        if not self.sidebar.refresh(show_error=False):
+            message += "会话列表暂时无法刷新。"
+        self.status.setText(message)
 
     def new_session(self) -> None:
         if not self.worker:
@@ -422,6 +451,7 @@ class WorkspaceWindow(QMainWindow):
     def lock(self, busy: bool) -> None:
         for widget in (
             self.quick,
+            self.save_notice.retry,
             self.sidebar,
             self.open_settings,
             self.model,
@@ -500,6 +530,7 @@ class WorkspaceWindow(QMainWindow):
         self, error: SessionConflictError, title: str = "会话已变化", *, hint: str = "",
     ) -> None:
         """只在用户选择后重载或另存，不重复原来的操作。"""
+        self.refresh_save_notice()
         source_id = self.current_id
         dialog = QMessageBox(self)
         dialog.setWindowTitle(title)

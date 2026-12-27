@@ -58,6 +58,8 @@ def apply_theme(app: QApplication) -> None:
         QHeaderView::section { border: none; background: #EDF4F0; padding: 7px; color: #42625A; }
         QSplitter::handle { background: #DEE8E3; }
         QFrame#composer { background: white; border: 1px solid #CBDBD4; border-radius: 16px; }
+        QFrame#saveNotice { background: #FFF6E5; border: 1px solid #EACB92; border-radius: 11px; }
+        QLabel#saveMessage { color: #774813; font-weight: 600; }
         QPlainTextEdit#prompt { background: transparent; padding: 3px; border: none; }
         QLabel#muted { color: #54706A; font-size: 12px; }
         QLabel#mode { color: #106757; background: #DBEEE6; border-radius: 8px; padding: 6px 12px; font-weight: 600; }

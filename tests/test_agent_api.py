@@ -495,6 +495,38 @@ class AgentApiTests(unittest.TestCase):
         )
         self.assertIn("调用失败", agent.history()[-1]["content"])
 
+    def test_unsaved_text_survives_next_turn_rollback_and_can_be_saved_without_replay(self) -> None:
+        model = CallbackModel([[TextDelta("保留的回复")], [TextDelta("取消的回复")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        self.assertFalse(agent.has_unsaved_changes)
+        original = self.store.load(agent.session_id)
+        with (
+            patch.object(self.store, "save", side_effect=OSError("私有路径/会话.json")),
+            self.assertLogs(level="WARNING") as logs,
+        ):
+            outcome = agent.chat("待保存的问题")
+        self.assertEqual(outcome.status, RunStatus.COMPLETED)
+        self.assertEqual(outcome.final_text, "保留的回复")
+        self.assertIn("会话保存失败，本地修改尚未写入。", "\n".join(logs.output))
+        self.assertNotIn("私有路径", "\n".join(logs.output))
+        with (
+            patch.object(self.store, "load", side_effect=AssertionError("不应载入会话")),
+            patch.object(self.store, "read_if_changed", side_effect=AssertionError("不应检查磁盘")),
+        ):
+            self.assertTrue(agent.has_unsaved_changes)
+
+        pending = agent.history()
+        stop = threading.Event()
+        with self.assertRaises(AgentCancelledError):
+            agent.chat("停止", on_text=lambda _: stop.set(), should_cancel=stop.is_set)
+        self.assertEqual(agent.history(), pending)
+        self.assertTrue(agent.has_unsaved_changes)
+        self.assertEqual(self.store.load(agent.session_id), original)
+        self.assertTrue(agent.save_session())
+        self.assertFalse(agent.has_unsaved_changes)
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], pending)
+        self.assertEqual(len(model.calls), 2)
+
     def test_tool_turn_raises_when_its_records_cannot_be_saved(self) -> None:
         request = ToolCallRequest(
             id="call_save",
@@ -513,6 +545,7 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.last_turn_outcome.status, RunStatus.FAILED)
         self.assertEqual(agent.last_turn_outcome.error_message, "disk full")
         self.assertEqual(agent.run_status, RunStatus.FAILED)
+        self.assertTrue(agent.has_unsaved_changes)
 
     def test_redacting_history_does_not_change_session_or_next_model_input(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
@@ -825,7 +858,9 @@ class AgentApiTests(unittest.TestCase):
         self.assertIs(agent.last_turn_outcome, outcome)
         self.assertEqual(agent.history_page_with_statuses(8), previous)
         self.assertEqual(self.store.list_sessions(), [saved])
+        self.assertTrue(agent.has_unsaved_changes)
         copy = agent.save_session_copy()
+        self.assertFalse(agent.has_unsaved_changes)
         self.assertEqual(copy.messages[1:], previous[1])
         self.assertEqual(self.store.load(saved.id), saved)
 
@@ -846,6 +881,7 @@ class AgentApiTests(unittest.TestCase):
                 (agent.rename_session, (current, "重命名")),
                 (agent.move_session, (current, project.id)), (agent.delete_project, (project.id,)),
                 (agent.history_page_with_statuses, (5,)),
+                (lambda: agent.has_unsaved_changes, ()),
                 (agent.chat, ("不能插入新问题",)),
             ):
                 with self.subTest(operation=operation.__name__), self.assertRaisesRegex(

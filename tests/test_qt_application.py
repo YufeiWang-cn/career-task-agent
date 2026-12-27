@@ -120,6 +120,7 @@ class ApplicationTests(unittest.TestCase):
     def test_key_protection_failure_releases_replacement_and_allows_correction(self):
         self.save_profile.side_effect = app.SecretError("无法保护密钥")
         self.controller.edit(self.previous)
+        self.previous.refresh_save_notice.assert_called_once_with()
         self.previous.resolve_settings_conflict.assert_not_called()
         self.QMessageBox.warning.assert_called_once_with(self.previous, "设置未保存", "无法保护密钥")
         self.build_window.return_value.deleteLater.assert_called_once()

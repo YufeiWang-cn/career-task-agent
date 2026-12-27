@@ -5,7 +5,7 @@ import threading
 from typing import Any
 
 from ..agent import Agent, AgentCancelledError
-from ..memory import SessionConflictError
+from ..memory import SessionConflictError, SessionStoreError
 from ..runtime import AgentEvent, AgentEventType, RunStatus
 
 
@@ -52,7 +52,12 @@ class AgentChatRunner:
                 if failed_outcome is not None
                 else self._agent.last_turn_history_preserved
             )
-            self._put("error", (str(error), history_preserved))
+            if history_preserved and isinstance(error, (OSError, SessionStoreError)):
+                # 保存工具记录时的系统异常可能包含本地路径。只在界面层替换提示。
+                message = "读写失败。请先核对工具记录和会话保存状态，避免重复执行。"
+            else:
+                message = str(error)
+            self._put("error", (message, history_preserved))
         else:
             if outcome.status is RunStatus.BUDGET_EXHAUSTED:
                 self._put("budget_exhausted", outcome)

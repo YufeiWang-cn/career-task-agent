@@ -5,7 +5,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent, QPen, QResizeEvent
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 
@@ -24,6 +24,34 @@ def button(text: str, action: Callable[[], None], role: str | None = None) -> QP
     if role:
         item.setProperty(role, True)
     return item
+
+
+class SaveNotice(QFrame):
+    """独立于任务状态的保存提示，避免被查找、复制等短时反馈覆盖。"""
+
+    pending_text = "当前会话尚未保存，请保留此窗口。"
+
+    def __init__(self, retry: Callable[[], None]) -> None:
+        super().__init__()
+        self.setObjectName("saveNotice")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 6, 8, 6)
+        self.message = label(self.pending_text, "saveMessage")
+        self.message.setWordWrap(True)
+        row.addWidget(self.message, 1)
+        self.retry = button("重试保存", retry)
+        self.retry.setToolTip("仅保存当前对话和计划，不会重发问题或再次执行工具")
+        self.retry.setAccessibleDescription(self.retry.toolTip())
+        row.addWidget(self.retry)
+        self.hide()
+
+    def set_pending(self, pending: bool) -> None:
+        if not pending:
+            self.message.setText(self.pending_text)
+        self.setVisible(pending)
+
+    def show_failure(self) -> None:
+        self.message.setText("保存失败，请检查磁盘空间和写入权限后重试。")
 
 
 class SessionTitle(QLabel):

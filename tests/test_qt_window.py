@@ -426,6 +426,149 @@ class GeneralDeveloperTests(WorkspaceCase):
         self.assertFalse(self.win.quick.more.isVisible())
 
 
+class SaveNoticeTests(WorkspaceCase):
+    def unsaved_reply(self):
+        source = self.agent.session_id
+        store = JsonSessionStore(next(self.win.directory.rglob(f"{source}.json")).parent)
+        original = store.load(source)
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.model.responses.append((TextDelta("本地回复"),))
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("私有文件")), self.assertLogs(level="WARNING"):
+            self.send("待保存的问题")
+            self.finish()
+        self.assertEqual(store.load(source), original)
+        self.assertTrue(self.win.save_notice.isVisible())
+        self.assertIn("尚未保存", self.win.save_notice.message.text())
+        self.assertIn("本地回复", self.win.log.toPlainText())
+        return store
+
+    def test_retry_preserves_selection_draft_and_reply_without_replaying(self):
+        store = self.unsaved_reply()
+        self.win.prompt.setPlainText("下一条草稿")
+        self.win.log.selectAll()
+        selection = self.win.log.textCursor().selectedText()
+        self.assertIn("本地回复", selection)
+        self.win.log.notice.emit("已复制")
+        self.assertTrue(self.win.save_notice.isVisible())
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("私有文件")):
+            self.win.save_notice.retry.click()
+        self.assertTrue(self.win.save_notice.isVisible())
+        self.assertNotIn("私有文件", self.win.save_notice.message.text())
+        self.assertIn("保存失败", self.win.save_notice.message.text())
+        self.assertEqual(self.win.status.text(), "已复制")
+        self.win.save_notice.retry.click()
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.assertIn("已保存", self.win.status.text())
+        self.assertEqual(self.win.log.textCursor().selectedText(), selection)
+        self.assertEqual(self.win.prompt.toPlainText(), "下一条草稿")
+        saved = store.load(self.agent.session_id)
+        self.assertEqual(saved.messages[1:], self.agent.history())
+        self.assertEqual(self.win.title.toolTip(), saved.title)
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_retry_on_conflict_only_creates_copy_after_explicit_choice(self):
+        store = self.unsaved_reply()
+        peer = store.load(self.agent.session_id)
+        peer.messages.append({"role": "user", "content": "另一窗口的问题"})
+        store.save(peer)
+        local = self.agent.history()
+        self.win.prompt.setPlainText("未发送的草稿")
+        for accept in (False, True):
+            with patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box:
+                dialog = box.return_value
+                copy, back = Mock(), Mock()
+                dialog.addButton.side_effect = [copy, back]
+                dialog.clickedButton.return_value = copy if accept else back
+                self.win.save_notice.retry.click()
+                dialog.exec.assert_called_once()
+                self.assertEqual(dialog.addButton.call_args_list[0].args[0], "另存本地副本")
+            self.assertEqual(self.win.save_notice.isHidden(), accept)
+            self.assertEqual(self.agent.session_id != peer.id, accept)
+            self.assertEqual(store.load(peer.id), peer)
+            self.assertEqual(len(store.list_sessions()), 1 + int(accept))
+            self.assertEqual(self.win.prompt.toPlainText(), "未发送的草稿")
+        self.assertEqual(store.load(self.agent.session_id).messages[1:], local)
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_retry_after_tool_save_error_keeps_tool_result_and_redacts_dialog(self):
+        source = self.agent.session_id
+        store = JsonSessionStore(next(self.win.directory.rglob(f"{source}.json")).parent)
+        self.model.responses.extend([
+            (ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'),),
+            (TextDelta("结果是 42"),),
+        ])
+        notices = []
+
+        def capture(dialog):
+            notices.append(dialog.text())
+            return 0
+
+        with (
+            patch.object(JsonSessionStore, "save", side_effect=OSError("私有文件")),
+            patch.object(QMessageBox, "exec", new=capture),
+        ):
+            self.send("计算")
+            self.finish(RunStatus.FAILED)
+        self.assertEqual(len(notices), 1)
+        self.assertNotIn("私有文件", notices[0])
+        self.assertIn("核对工具记录", notices[0])
+        self.assertTrue(self.win.save_notice.isVisible())
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertEqual(len(self.agent.last_turn_outcome.tool_records), 1)
+        history = self.agent.history_page_with_statuses(20)
+        self.win.save_notice.retry.click()
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.assertEqual(self.agent.history_page_with_statuses(20), history)
+        self.assertEqual(store.load(source).messages[1:], self.agent.history())
+        self.assertEqual(self.agent.last_turn_outcome.status, RunStatus.FAILED)
+        self.assertEqual(len(self.model.requests), 2)
+
+    def test_next_turn_disables_retry_and_successful_autosave_removes_notice(self):
+        store = self.unsaved_reply()
+        self.model.responses.append((self.model.release, TextDelta("后续回复")))
+        self.send("下一条问题")
+        self.assertFalse(self.win.save_notice.retry.isEnabled())
+        with patch.object(self.agent, "save_session") as save:
+            self.win.save_notice.retry.click()
+            self.win._retry_save()
+            save.assert_not_called()
+        self.model.release.set()
+        self.finish()
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.assertEqual(store.load(self.agent.session_id).messages[1:], self.agent.history())
+        self.assertEqual(len(self.model.requests), 2)
+
+    def test_saved_reply_stays_saved_when_refreshing_list_fails(self):
+        store = self.unsaved_reply()
+        with patch.object(self.agent, "list_sessions", side_effect=OSError("私有路径")):
+            self.win.save_notice.retry.click()
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.assertIn("已保存", self.win.status.text())
+        self.assertIn("无法刷新", self.win.status.text())
+        self.assertNotIn("私有路径", self.win.status.text())
+        self.assertEqual(store.load(self.agent.session_id).messages[1:], self.agent.history())
+
+    def test_failed_new_session_does_not_leave_notice_for_already_saved_reply(self):
+        store = self.unsaved_reply()
+        source = self.agent.session_id
+        write = JsonSessionStore.save
+
+        def fail_new_session(target, session, **kwargs):
+            if session.id != source:
+                raise OSError("无法创建新会话")
+            return write(target, session, **kwargs)
+
+        with (
+            patch.object(JsonSessionStore, "save", new=fail_new_session),
+            patch.object(self.win.sidebar, "_failure") as failure,
+        ):
+            self.win.new_session()
+        failure.assert_called_once()
+        self.assertEqual(source, self.agent.session_id)
+        self.assertTrue(self.win.save_notice.isHidden())
+        self.assertEqual(store.load(source).messages[1:], self.agent.history())
+
+
 class WorkspaceTests(WorkspaceCase):
     def test_stream_displays_partial_text_and_protects_next_draft(self):
         self.model.responses.append((TextDelta("前一段"), self.model.release, TextDelta("后一段")))

@@ -1074,6 +1074,12 @@ class AgentRuntime:
     def session_title(self) -> str:
         return self._sessions.current_title
 
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """空闲时检查当前对话或计划是否尚未写入，不访问磁盘。"""
+        with self._exclusive_conversation():
+            return self._sessions.has_changes(self._current_plan)
+
     def history(self) -> list[Message]:
         """返回不含系统消息的独立副本，调用方可修改其中的嵌套工具参数。"""
         return deepcopy(self._conversation.visible_history())
@@ -1190,7 +1196,7 @@ class AgentRuntime:
         except SessionConflictError:
             # 磁盘已变更时不能向用户报告本轮正常完成。
             raise
-        except (OSError, SessionStoreError) as error:
-            self._logger.warning("会话保存失败：%s", error)
+        except (OSError, SessionStoreError):
+            self._logger.warning("会话保存失败，本地修改尚未写入。")
             return False
         return True

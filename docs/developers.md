@@ -230,6 +230,25 @@ def open_session(agent, session_id):
 
 应用不会自动改写异常目标。恢复文件后，可以再次调用 `open_session(agent, session_id)`。
 
+### 判断当前会话是否需要保存
+
+`Agent.has_unsaved_changes` 是只读属性。它比较当前对话、计划与最近载入或写入的版本，无需读取磁盘。输入框中的草稿由界面管理。另一个实例修改文件不会单独使该值变为 `True`，保存时仍需处理版本冲突。
+
+请在当前轮结束后读取。对话正在处理时，从回调中访问会立即抛出 `RuntimeError`。界面可以根据属性显示重试按钮，用户点击后执行以下逻辑。
+
+```python
+from deepseek_agent.memory import SessionConflictError, SessionStoreError
+
+def retry_save(agent):
+    try:
+        saved = agent.save_session()
+    except SessionConflictError as error:
+        return "请确认是否另存本地副本。" if error.pending else "请重新核对会话。"
+    except (OSError, SessionStoreError):
+        return "尚未保存，请检查存储空间和写入权限。"
+    return "会话已保存。" if saved else "没有待保存的修改。"
+```
+
 ### 多个实例读取同一会话目录
 
 下面用临时目录和离线模型打开两个 Agent。第二个实例改名后，第一个实例刷新列表就能看到新标题。另一窗口追加回复后，旧窗口的发送会在调用模型前被拒绝。

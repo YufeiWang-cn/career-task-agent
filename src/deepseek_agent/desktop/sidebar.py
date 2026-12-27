@@ -31,6 +31,7 @@ def _confirm(parent: QWidget, title: str, message: str) -> bool:
 
 class Sidebar(QWidget):
     changed = Signal()
+    operation_failed = Signal()
     session_deleted = Signal(str)
     session_conflict = Signal(object, str)
     settings_requested = Signal()
@@ -195,6 +196,8 @@ class Sidebar(QWidget):
             self.session_conflict.emit(error, conflict_title)
             return
         except Exception as error:
+            # 新建或整理会话失败前，当前对话可能已经保存成功。
+            self.operation_failed.emit()
             if refresh_on_failure or isinstance(error, SessionWriteConflictError):
                 # 只更新列表，不切换会话或重置当前输入框。
                 if not self.refresh(show_error=False):

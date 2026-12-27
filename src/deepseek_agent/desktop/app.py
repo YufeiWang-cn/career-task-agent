@@ -157,6 +157,7 @@ class Application:
                             # 结束本次设置流程。处理冲突后也不能自动切换工作区。
                             conflict = error
                             break
+                        parent.refresh_save_notice()
                     replacement = build_window(updated, self.directory, self.edit)
                     save_profile(self.directory, updated)
                 except (ProfileError, SecretError) as error:
