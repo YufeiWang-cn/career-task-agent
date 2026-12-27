@@ -20,6 +20,7 @@ except ModuleNotFoundError as error:
 from deepseek_agent.desktop import app
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.developer_config import DeveloperConfig
+from deepseek_agent.memory import SessionConflictError
 
 
 class ApplicationTests(unittest.TestCase):
@@ -69,6 +70,61 @@ class ApplicationTests(unittest.TestCase):
         self.previous.hide.assert_not_called()
         self.assertIs(self.controller.window, self.previous)
         self.assertNotIn("private", str(self.QMessageBox.warning.call_args))
+        self.previous.resolve_settings_conflict.assert_not_called()
+        self.assertEqual(self.dialog.exec.call_count, 2)
+
+    def test_conflict_ends_settings_before_recovery_and_never_switches_automatically(self):
+        conflict = SessionConflictError(pending=True, unavailable=True)
+        self.previous.agent.save_session.side_effect = conflict
+        order = []
+        self.dialog.deleteLater.side_effect = lambda: order.append("close settings")
+        self.previous.resolve_settings_conflict.side_effect = lambda _: order.append("recover")
+
+        self.assertFalse(self.controller.configure(self.profile, self.previous))
+        self.assertEqual(order, ["close settings", "recover"])
+        self.previous.resolve_settings_conflict.assert_called_once_with(conflict)
+        self.previous.agent.save_session.assert_called_once()
+        self.dialog.exec.assert_called_once()
+        self.QMessageBox.warning.assert_not_called()
+        self.build_window.assert_not_called()
+        self.save_profile.assert_not_called()
+        self.previous.hide.assert_not_called()
+        self.previous.deleteLater.assert_not_called()
+        self.assertIs(self.controller.window, self.previous)
+
+    def test_reopening_unchanged_settings_does_not_save_or_enter_recovery(self):
+        self.dialog.profile = self.profile
+        self.assertTrue(self.controller.configure(self.profile, self.previous))
+        self.previous.agent.save_session.assert_not_called()
+        self.previous.resolve_settings_conflict.assert_not_called()
+        self.save_profile.assert_not_called()
+        self.build_window.assert_not_called()
+        self.dialog.deleteLater.assert_called_once()
+
+    def test_replacement_failure_is_not_a_conflict_in_the_previous_window(self):
+        self.build_window.side_effect = SessionConflictError(pending=False)
+        self.controller.edit(self.previous)
+        self.previous.resolve_settings_conflict.assert_not_called()
+        self.QMessageBox.warning.assert_called_once()
+        self.save_profile.assert_not_called()
+        self.assertIs(self.controller.window, self.previous)
+
+    def test_first_setup_has_no_previous_session_and_still_opens_the_window(self):
+        self.controller.window = None
+        self.assertTrue(self.controller.configure(self.profile, None))
+        self.previous.agent.save_session.assert_not_called()
+        self.previous.resolve_settings_conflict.assert_not_called()
+        self.build_window.return_value.show.assert_called_once()
+        self.save_profile.assert_called_once_with(self.directory, self.dialog.profile)
+
+    def test_key_protection_failure_releases_replacement_and_allows_correction(self):
+        self.save_profile.side_effect = app.SecretError("无法保护密钥")
+        self.controller.edit(self.previous)
+        self.previous.resolve_settings_conflict.assert_not_called()
+        self.QMessageBox.warning.assert_called_once_with(self.previous, "设置未保存", "无法保护密钥")
+        self.build_window.return_value.deleteLater.assert_called_once()
+        self.assertEqual(self.dialog.exec.call_count, 2)
+        self.assertIs(self.controller.window, self.previous)
 
     def test_settings_failure_releases_unused_window(self):
         self.save_profile.side_effect = OSError("private")

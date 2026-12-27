@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -18,13 +19,14 @@ try:
     from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 except ModuleNotFoundError as error:
     if error.name != "PySide6":
         raise
     raise unittest.SkipTest("未安装桌面依赖 PySide6") from error
 
 from deepseek_agent import Agent, RunStatus, ToolExecutionStatus
+from deepseek_agent.desktop import app as desktop_app
 from deepseek_agent.desktop.bridge import ApprovalBridge
 from deepseek_agent.desktop.viewer import ApprovalDialog, DetailDialog
 from deepseek_agent.desktop.widgets import ExitDialog
@@ -512,6 +514,79 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.model.requests[-1]["content"], source.strip())
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.assertEqual(len(self.agent.history()), 2)
+
+    def test_mode_change_conflict_saves_local_copy_without_switching_or_resending(self):
+        source = self.agent.session_id
+        peer = JsonSessionStore(next(self.win.directory.rglob(f"{source}.json")).parent)
+        changed = peer.load(source)
+        self.model.responses.append((TextDelta("本地回复"),))
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("只读")):
+            with self.assertLogs(level="WARNING"):
+                self.agent.chat("本地问题")
+        local = self.agent.history()
+        self.win.reload()
+        changed.messages.extend([
+            {"role": "user", "content": "另一窗口的问题"},
+            {"role": "assistant", "content": "另一窗口的回复"},
+        ])
+        peer.save(changed)
+
+        controller = desktop_app.Application(self.win.directory)
+        controller.window = self.win
+        profile = self.win.profile
+        settings = Mock(profile=replace(profile, mode="career"))
+        settings.exec.side_effect = [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected]
+        with (
+            patch.object(desktop_app, "SettingsDialog", return_value=settings),
+            patch.object(desktop_app, "build_window") as build,
+            patch.object(desktop_app, "save_profile") as save,
+            patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box,
+        ):
+            dialog = box.return_value
+            action, back = Mock(), Mock()
+            dialog.addButton.side_effect = [action, back]
+            dialog.clickedButton.return_value = action
+            self.assertFalse(controller.configure(profile, self.win))
+            dialog.exec.assert_called_once()
+            dialog.setWindowTitle.assert_called_once_with("设置未更改")
+            self.assertIn("模式与设置", dialog.setInformativeText.call_args.args[0])
+            self.assertEqual(dialog.addButton.call_args_list[0].args[0], "另存本地副本")
+            dialog.setDefaultButton.assert_called_once_with(back)
+            dialog.setEscapeButton.assert_called_once_with(back)
+        settings.exec.assert_called_once()
+        build.assert_not_called()
+        save.assert_not_called()
+        self.assertIs(controller.window, self.win)
+        self.assertIs(self.win.profile, profile)
+        self.assertTrue(self.win.isVisible())
+        self.assertNotEqual(self.agent.session_id, source)
+        self.assertEqual(peer.load(source), changed)
+        self.assertEqual(peer.load(self.agent.session_id).messages[1:], local)
+        self.assertIn("本地回复", self.win.log.toPlainText())
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_return_and_failed_copy_after_settings_conflict_keep_the_original_view(self):
+        source = self.agent.session_id
+        self.win.fill("保留输入")
+        for accept in (False, True):
+            with (
+                self.subTest(accept=accept),
+                patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box,
+                patch.object(self.agent, "save_session_copy", side_effect=OSError("私有路径")) as save,
+                patch.object(self.agent, "load_session") as load,
+            ):
+                dialog = box.return_value
+                action, back = Mock(), Mock()
+                dialog.addButton.side_effect = [action, back]
+                dialog.clickedButton.return_value = action if accept else back
+                self.win.resolve_settings_conflict(SessionConflictError(pending=True))
+                self.assertEqual(save.call_count, int(accept))
+                load.assert_not_called()
+                self.assertEqual(self.agent.session_id, source)
+                self.assertEqual(self.win.prompt.toPlainText(), "保留输入")
+                self.assertIn("已保留" if accept else "设置未更改", self.win.status.text())
+                self.assertNotIn("私有路径", self.win.status.text())
+                self.edit.assert_not_called()
 
     def test_conflict_after_tool_turn_keeps_both_drafts_and_waits_for_explicit_send(self):
         self.model.responses.extend([

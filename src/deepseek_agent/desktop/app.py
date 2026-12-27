@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 from ..desktop_profile import DesktopProfile, ProfileError, data_directory, read_profile, save_profile
 from ..desktop_secrets import SecretError, protect_key, unprotect_key
 from ..developer_config import DeveloperConfig
+from ..memory import SessionConflictError
 from ..observability import build_file_logger
 from .settings import SettingsDialog
 from .theme import apply_theme
@@ -140,6 +141,7 @@ class Application:
     def configure(self, profile: DesktopProfile, parent: "WorkspaceWindow | None") -> bool:
         version_text = app_version()
         dialog = SettingsDialog(parent, profile, version_text, lambda: check_updates(dialog, version_text))
+        conflict: SessionConflictError | None = None
         try:
             while dialog.exec() == QDialog.DialogCode.Accepted:
                 updated = dialog.profile
@@ -149,7 +151,12 @@ class Application:
                 try:
                     updated.settings(self.directory)
                     if parent is not None:
-                        parent.agent.save_session()
+                        try:
+                            parent.agent.save_session()
+                        except SessionConflictError as error:
+                            # 结束本次设置流程。处理冲突后也不能自动切换工作区。
+                            conflict = error
+                            break
                     replacement = build_window(updated, self.directory, self.edit)
                     save_profile(self.directory, updated)
                 except (ProfileError, SecretError) as error:
@@ -162,9 +169,11 @@ class Application:
                 if replacement is not None:
                     replacement.deleteLater()
                 QMessageBox.warning(parent, "设置未保存", message)
-            return False
         finally:
             dialog.deleteLater()
+        if conflict is not None and parent is not None:
+            parent.resolve_settings_conflict(conflict)
+        return False
 
 
 def main() -> int:

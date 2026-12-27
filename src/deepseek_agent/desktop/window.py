@@ -488,12 +488,24 @@ class WorkspaceWindow(QMainWindow):
             return "，原问题在“其他草稿”中。"
         return "，原问题已保留在输入框。"
 
-    def _resolve_conflict(self, error: SessionConflictError, title: str = "会话已变化") -> None:
+    def resolve_settings_conflict(self, error: SessionConflictError) -> None:
+        """切换设置前保存受阻，留在原工作区处理当前会话。"""
+        self.status.setText("设置未更改，仍在原工作区。")
+        self._resolve_conflict(
+            error, "设置未更改",
+            hint="当前模式和工作区已保留。核对会话后，如需切换，请重新打开“模式与设置”。",
+        )
+
+    def _resolve_conflict(
+        self, error: SessionConflictError, title: str = "会话已变化", *, hint: str = "",
+    ) -> None:
         """只在用户选择后重载或另存，不重复原来的操作。"""
         source_id = self.current_id
         dialog = QMessageBox(self)
         dialog.setWindowTitle(title)
         dialog.setText(str(error))
+        if hint:
+            dialog.setInformativeText(hint)
         action = dialog.addButton(
             "另存本地副本" if error.pending else "重新载入", QMessageBox.ButtonRole.AcceptRole
         )
@@ -511,7 +523,7 @@ class WorkspaceWindow(QMainWindow):
             if error.pending:
                 # 保留当前输入框中的草稿，原会话的其他草稿仍随原会话。
                 self.current_id = self.agent.save_session_copy().id
-                notice = "已另存本地副本，请核对工具结果。"
+                notice = "已另存本地副本，请核对会话和已执行的操作。"
             else:
                 self.agent.load_session(self.current_id)
                 notice = "已重新载入，请核对后再操作。"
