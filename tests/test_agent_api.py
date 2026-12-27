@@ -1,5 +1,6 @@
 """验证 Agent 公共接口、轮次状态和事务式会话操作。"""
 
+import json
 import tempfile
 import threading
 import unittest
@@ -22,6 +23,7 @@ from deepseek_agent import (
 )
 from deepseek_agent.config import Settings
 from deepseek_agent.conversation import Message
+from deepseek_agent.journal import RunJournal
 from deepseek_agent.memory import (
     JsonProjectStore,
     JsonSessionStore,
@@ -910,8 +912,9 @@ class AgentApiTests(unittest.TestCase):
         saved = path.read_bytes()
         events = []
 
-        with self.assertRaises(SessionConflictError):
+        with self.assertRaises(SessionConflictError) as raised:
             agent.chat("核对", on_event=events.append)
+        self.assertFalse(raised.exception.during_turn)
         self.assertEqual(events, [])
         self.assertEqual(len(model.calls), 2)
         self.assertIs(agent.last_turn_outcome, outcome)
@@ -956,6 +959,145 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.history(), previous)
         self.assertEqual(peer.load(changed.id), changed)
 
+    def test_turn_start_callback_can_invalidate_the_first_model_request(self) -> None:
+        model = CallbackModel([[TextDelta("不应调用")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(agent.session_id)
+        changed.messages.append({"role": "user", "content": "外部更新"})
+
+        def update(event):
+            if event.type is AgentEventType.TURN_STARTED:
+                peer.save(changed)
+
+        with self.assertRaises(SessionConflictError) as raised:
+            agent.chat("本轮问题", on_event=update)
+        self.assertTrue(raised.exception.during_turn)
+        self.assertFalse(raised.exception.pending)
+        self.assertEqual(model.calls, [])
+        self.assertEqual(agent.history(), [])
+        self.assertEqual(peer.load(changed.id), changed)
+
+    def test_conflict_after_approval_blocks_first_write_before_journal_start(self) -> None:
+        write = ToolCallRequest("w", "write_text_file", '{"path":"pending.txt","content":"x"}')
+        model = CallbackModel([[write], [TextDelta("不应调用")]])
+        journal = RunJournal(self.store.directory.parent / "runs")
+        confirmer = AllowAllConfirmer()
+        agent = Agent(self.settings, model=model, session_store=self.store,
+                      confirmer=confirmer, run_journal=journal)
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(agent.session_id)
+        changed.messages.append({"role": "user", "content": "外部更新"})
+
+        def approve(*_args):
+            self.assertEqual(agent.run_status, RunStatus.WAITING_APPROVAL)
+            peer.save(changed)
+            return True
+
+        with patch.object(confirmer, "confirm", side_effect=approve):
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.chat("写入")
+        self.assertTrue(raised.exception.during_turn)
+        self.assertFalse(raised.exception.pending)
+        self.assertFalse((self.settings.workspace_root / "pending.txt").exists())
+        self.assertEqual(len(model.calls), 1)
+        outcome = agent.last_turn_outcome
+        self.assertEqual(outcome.error_message, str(raised.exception))
+        self.assertEqual(outcome.status, RunStatus.FAILED)
+        self.assertFalse(outcome.history_preserved)
+        self.assertEqual(outcome.tool_records, ())
+        self.assertEqual(outcome.tool_calls_completed, 0)
+        self.assertEqual(agent.history(), [])
+        self.assertEqual(peer.load(changed.id), changed)
+        events = [json.loads(line)["event"] for line in journal.path.read_text("utf-8").splitlines()]
+        self.assertEqual(events, ["turn_started", "confirmation_requested", "turn_finished"])
+        self.assertEqual(journal.find_recovery_issues(), ())
+
+    def test_conflict_during_second_approval_keeps_first_write_and_skips_rest(self) -> None:
+        requests = [
+            ToolCallRequest(name, "write_text_file", json.dumps({"path": name, "content": name}))
+            for name in ("first.txt", "second.txt", "third.txt")
+        ]
+        model = CallbackModel([requests, [TextDelta("不应调用")]])
+        journal = RunJournal(self.store.directory.parent / "runs")
+        confirmer = AllowAllConfirmer()
+        agent = Agent(self.settings, model=model, session_store=self.store,
+                      confirmer=confirmer, run_journal=journal)
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(agent.session_id)
+        changed.messages.append({"role": "user", "content": "外部更新"})
+
+        def approve(_tool, arguments):
+            if json.loads(arguments)["path"] == "second.txt":
+                peer.save(changed)
+            return True
+
+        with patch.object(confirmer, "confirm", side_effect=approve) as confirm:
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.chat("依次写入")
+        self.assertEqual(confirm.call_count, 2)
+        self.assertTrue(raised.exception.pending)
+        self.assertEqual(len(model.calls), 1)
+        self.assertEqual((self.settings.workspace_root / "first.txt").read_text(), "first.txt")
+        for request in requests[1:]:
+            self.assertFalse((self.settings.workspace_root / request.id).exists())
+        outcome = agent.last_turn_outcome
+        self.assertTrue(outcome.history_preserved)
+        self.assertEqual(outcome.tool_calls_completed, 1)
+        first, blocked, last = outcome.tool_records
+        self.assertTrue(first.may_have_side_effect)
+        self.assertTrue(blocked.confirmation_granted)
+        self.assertFalse(last.confirmation_requested)
+        for record in (blocked, last):
+            self.assertEqual(record.status, ToolExecutionStatus.SKIPPED)
+            self.assertFalse(record.execution_started)
+        self.assertEqual(agent.history_page_with_statuses(8)[2],
+                         {2: "succeeded", 3: "skipped", 4: "skipped"})
+        self.assertIn("会话", agent.history()[-1]["content"])
+        self.assertIn("已跳过 2 项", agent.history()[-1]["content"])
+        self.assertEqual([(i.call_id, i.tool_status) for i in journal.find_recovery_issues()],
+                         [("first.txt", "succeeded")])
+        copy = agent.save_session_copy()
+        self.assertEqual(copy.messages[1:], agent.history())
+        self.assertEqual(peer.load(changed.id), changed)
+
+    def test_missing_session_after_approval_blocks_the_write_without_recreating_it(self) -> None:
+        write = ToolCallRequest("w", "write_text_file", '{"path":"pending.txt","content":"x"}')
+        model = CallbackModel([[write], [TextDelta("不应调用")]])
+        confirmer = AllowAllConfirmer()
+        agent = Agent(self.settings, model=model, session_store=self.store, confirmer=confirmer)
+        peer = JsonSessionStore(self.store.directory)
+
+        def approve(*_args):
+            peer.delete(agent.session_id)
+            return True
+
+        with patch.object(confirmer, "confirm", side_effect=approve):
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.chat("写入")
+        self.assertTrue(raised.exception.unavailable)
+        self.assertFalse(raised.exception.pending)
+        self.assertFalse(agent.save_session())
+        self.assertEqual(peer.list_sessions(), [])
+        self.assertEqual(len(model.calls), 1)
+        self.assertFalse((self.settings.workspace_root / "pending.txt").exists())
+
+    def test_approval_preserves_peer_rename_and_allows_the_write(self) -> None:
+        write = ToolCallRequest("w", "write_text_file", '{"path":"approved.txt","content":"ok"}')
+        model = CallbackModel([[write], [TextDelta("完成")]])
+        confirmer = AllowAllConfirmer()
+        agent = Agent(self.settings, model=model, session_store=self.store, confirmer=confirmer)
+        peer = JsonSessionStore(self.store.directory)
+
+        def approve(*_args):
+            peer.rename(agent.session_id, "仅改标题")
+            return True
+
+        with patch.object(confirmer, "confirm", side_effect=approve):
+            self.assertTrue(agent.chat("写入").succeeded)
+        self.assertEqual(peer.load(agent.session_id).title, "仅改标题")
+        self.assertEqual((self.settings.workspace_root / "approved.txt").read_text(), "ok")
+
     def test_external_change_during_tool_turn_never_replays_or_overwrites_on_retry(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
         model = CallbackModel([[calc], [TextDelta("42")]])
@@ -966,12 +1108,13 @@ class AgentApiTests(unittest.TestCase):
 
         with self.assertRaises(SessionConflictError) as raised:
             agent.chat("计算", on_tool_result=lambda *_: peer.save(new))
+        self.assertEqual(len(model.calls), 1)
         self.assertTrue(raised.exception.pending)
         self.assertTrue(agent.last_turn_history_preserved)
         self.assertEqual(agent.history_page_with_statuses(8)[2], {2: "succeeded"})
         with self.assertRaises(SessionStoreError):
             agent.chat("继续")
-        self.assertEqual(len(model.calls), 2)
+        self.assertEqual(len(model.calls), 1)
         copy = agent.save_session_copy()
         self.assertEqual(copy.messages[1:], agent.history())
         self.assertEqual(peer.load(copy.id), copy)

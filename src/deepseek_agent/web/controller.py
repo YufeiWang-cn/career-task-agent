@@ -264,7 +264,7 @@ class Workbench:
             except Exception as error:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
                 latest = self._agent.last_turn_outcome
-                if isinstance(error, SessionConflictError) and latest is previous:
+                if isinstance(error, SessionConflictError) and not error.during_turn:
                     preserved = False
                 elif latest is None:
                     # 补齐中断记录本身也可能失败。运行时已确认的工具结果仍须提醒核对。
@@ -282,11 +282,14 @@ class Workbench:
                     message = "本地对话尚未保存，问题未发送"
                     if preserved:
                         message = "本轮尚未保存，请先核对工具结果"
-                    elif latest is not previous:
+                    elif error.during_turn:
                         message = "会话在执行期间发生变化，本轮未保存"
                     return dict(type="error", history_preserved=preserved,
                                 message=message, copy_id=self._offer_copy()[1])
-                reason = "会话有变化或无法读取，问题未发送。" if latest is previous else "会话在执行期间发生变化。"
+                reason = (
+                    "会话在执行期间变化或无法读取。" if error.during_turn
+                    else "会话有变化或无法读取，问题未发送。"
+                )
                 return dict(type="error", history_preserved=preserved,
                             message=reason + "请核对记录后重新选择会话。")
             finally:

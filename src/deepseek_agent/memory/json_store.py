@@ -24,9 +24,12 @@ class SessionStoreError(RuntimeError):
 class SessionConflictError(SessionStoreError):
     """本地与磁盘上的会话已分叉，或无法确认磁盘版本。"""
 
-    def __init__(self, *, pending: bool, unavailable: bool = False) -> None:
+    def __init__(
+        self, *, pending: bool, unavailable: bool = False, during_turn: bool = False,
+    ) -> None:
         self.pending = pending
         self.unavailable = unavailable
+        self.during_turn = during_turn
         reason = "会话文件已删除或无法读取。" if unavailable else "其他窗口已修改这条会话。"
         action = (
             "本地还有未保存的内容，请先另存副本，勿重复执行工具。"

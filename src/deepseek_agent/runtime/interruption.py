@@ -22,9 +22,13 @@ def pending_requests(messages: Sequence[Message]) -> Iterator[ToolCallRequest]:
         return
 
 
-def interruption_message(status: RunStatus, records: Sequence[ToolExecutionRecord]) -> str:
+def interruption_message(
+    status: RunStatus, records: Sequence[ToolExecutionRecord], *, conflict: bool = False,
+) -> str:
     """只使用固定文案和计数，避免把工具输出、参数或异常提升为助手消息。"""
     reason = "本轮已停止。" if status is RunStatus.CANCELLED else "本轮因调用失败而中断。"
+    if conflict:
+        reason = "会话已变化或无法读取，本轮已中断。"
     counts = Counter(record.status for record in records)
     labels = {
         ToolExecutionStatus.RESULT_UNKNOWN: "待核对",

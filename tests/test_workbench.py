@@ -240,6 +240,43 @@ class WorkbenchTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_TEXT", str(self.api("history")))
         self.assertEqual(self.model.calls, 2)
 
+    def test_approval_after_peer_edit_restores_draft_and_invalidates_ticket(self):
+        self.start()
+        stream, ticket = self.pending_write()
+        peer = JsonSessionStore(self.root / "sessions")
+        changed = peer.load(self.agent.session_id)
+        changed.messages.append({"role": "user", "content": "PRIVATE_PEER"})
+        peer.save(changed)
+        decision = {"id": ticket, "allow": True}
+        self.assertTrue(self.api("confirm", decision)["ok"])
+        terminal, = [json.loads(line) for line in stream]
+        self.assertEqual(terminal["type"], "error")
+        self.assertFalse(terminal["history_preserved"])
+        self.assertNotIn("copy_id", terminal)
+        self.assertNotIn("未发送", terminal["message"])
+        self.assertNotIn("PRIVATE_", str(terminal))
+        self.api("confirm", decision, status=400)
+        self.assertFalse((self.root / "out.txt").exists())
+        self.assertEqual(self.model.calls, 1)
+        self.assertEqual(self.api("state")["messages"], [])
+        self.assertEqual(peer.load(changed.id), changed)
+
+    def test_declining_after_peer_edit_keeps_rejection_without_resuming_model(self):
+        self.start()
+        stream, ticket = self.pending_write()
+        peer = JsonSessionStore(self.root / "sessions")
+        changed = peer.load(self.agent.session_id)
+        changed.messages.append({"role": "user", "content": "PRIVATE_PEER"})
+        peer.save(changed)
+        self.api("confirm", {"id": ticket, "allow": False})
+        result, terminal = [json.loads(line) for line in stream]
+        self.assertEqual(result["status"], "rejected")
+        self.assertTrue(terminal["history_preserved"])
+        self.assertEqual(terminal["copy_id"], self.api("state")["copy_id"])
+        self.assertFalse((self.root / "out.txt").exists())
+        self.assertEqual(self.model.calls, 1)
+        self.assertEqual(peer.load(changed.id), changed)
+
     def test_cancel_unblocks_pending_approval_and_invalidates_ticket(self):
         self.start()
         stream, ticket = self.pending_write()
@@ -505,7 +542,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(tool, {**result, "status": None})
         self.assertNotIn("PRIVATE_", str((terminal, original, copied)))
         self.assertEqual(peer.load(changed.id), changed)
-        self.assertEqual(self.model.calls, 2)
+        self.assertEqual(self.model.calls, 1)
 
     def test_copy_cannot_repeat_if_response_fails_after_write(self):
         peer, changed = self._pending_local_turn()

@@ -584,7 +584,10 @@ class WorkspaceWindow(QMainWindow):
             if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
                 self.exiting = False
                 self.prompt.setReadOnly(False)
-                self.status.setText("问题未发送" + self._keep_prompt(original))
+                if value[0].during_turn:
+                    self.status.setText("本轮未完成" + self._restore_interrupted(original, value[1]))
+                else:
+                    self.status.setText("问题未发送" + self._keep_prompt(original))
                 self.reload(reset=False)
                 self.sidebar.refresh()
                 self._resolve_conflict(value[0])

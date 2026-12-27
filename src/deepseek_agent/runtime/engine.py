@@ -13,6 +13,7 @@ from ..context import ContextWindow
 from ..conversation import Message
 from ..journal import RecoveryIssue, RunJournalError
 from ..tool_execution import (
+    ToolExecutionBlocked,
     ToolExecutionRecord,
     ToolExecutionStart,
     ToolExecutionStatus,
@@ -160,11 +161,15 @@ class AgentRuntime:
             try:
                 return self._chat(prompt, callbacks)
             except SessionConflictError as error:
-                # 保存时遇到冲突，纯文本轮次可能已回滚，工具轮次则保留了执行记录。
-                raise SessionConflictError(
-                    pending=self._sessions.has_changes(self._current_plan),
-                    unavailable=error.unavailable,
-                ) from None
+                raise self._turn_conflict(error) from None
+
+    def _turn_conflict(self, error: SessionConflictError) -> SessionConflictError:
+        """按回滚后的实际内容决定提示重载还是另存。"""
+        return SessionConflictError(
+            pending=self._sessions.has_changes(self._current_plan),
+            unavailable=error.unavailable,
+            during_turn=True,
+        )
 
     @contextmanager
     def _exclusive_conversation(self) -> Iterator[None]:
@@ -203,6 +208,9 @@ class AgentRuntime:
             cancelled = AgentCancelledError("本轮对话已停止。")
             self._handle_cancelled_turn(cancelled, progress)
             raise cancelled from error
+        except ToolExecutionBlocked as blocked:
+            self._handle_failed_turn(blocked.reason, progress, blocked.record)
+            raise blocked.reason from None
         except Exception as error:
             self._handle_failed_turn(error, progress)
             raise
@@ -365,6 +373,8 @@ class AgentRuntime:
                 for schema in tool_schemas
                 if schema.get("function", {}).get("name") == "update_plan"
             ]
+        # 轮次开始事件、工具回调或用户拒绝审批后，磁盘版本都可能已经变化。
+        self._sessions.check_current(self._current_plan)
         # 重试层在读取、转发分片及退避等待期间检查停止信号。
         try:
             for event in self._model.stream(
@@ -491,7 +501,7 @@ class AgentRuntime:
         outcome, records_preserved = self._resolve_interrupted_turn(
             status=RunStatus.CANCELLED,
             progress=progress,
-            error_message=str(error),
+            error=error,
         )
         error.tool_records_preserved = records_preserved
         error.outcome = outcome
@@ -502,13 +512,16 @@ class AgentRuntime:
         self,
         error: Exception,
         progress: TurnProgress,
+        blocked: ToolExecutionRecord | None = None,
     ) -> None:
         outcome, records_preserved = self._resolve_interrupted_turn(
             status=RunStatus.FAILED,
             progress=progress,
-            error_message=str(error),
+            error=error,
+            blocked=blocked,
         )
-        if records_preserved:
+        # 冲突时保留本地记录，不能再次尝试写回原会话。
+        if records_preserved and not isinstance(error, SessionConflictError):
             self._persist_interrupted_records(outcome, progress)
 
     def _resolve_interrupted_turn(
@@ -516,25 +529,31 @@ class AgentRuntime:
         *,
         status: RunStatus,
         progress: TurnProgress,
-        error_message: str,
+        error: Exception,
+        blocked: ToolExecutionRecord | None = None,
     ) -> tuple[TurnOutcome, bool]:
         """按补齐前的记录计数，未进入调度的请求不计入已处理次数。"""
         completed_tool_calls = self._count_tool_results(progress.checkpoint)
         records_preserved = completed_tool_calls > 0
         self._last_turn_history_preserved = records_preserved
         if records_preserved:
-            self._close_interrupted_batch(progress.checkpoint, status)
+            self._close_interrupted_batch(
+                progress.checkpoint, status, conflict=isinstance(error, SessionConflictError),
+                blocked=blocked,
+            )
         else:
             # 没有工具完成时，本轮不存在已知外部副作用，可以安全截断历史。
             self._conversation.truncate(progress.checkpoint)
             self._current_plan = progress.plan_checkpoint
+        if isinstance(error, SessionConflictError):
+            error = self._turn_conflict(error)
         outcome = self._finish_turn_outcome(
             status=status,
             final_text=self._latest_assistant_text(progress.checkpoint),
             steps_completed=progress.steps_completed,
             checkpoint=progress.checkpoint,
             history_preserved=records_preserved,
-            error_message=error_message,
+            error_message=str(error),
             tool_calls_completed=completed_tool_calls,
         )
         return outcome, records_preserved
@@ -589,6 +608,8 @@ class AgentRuntime:
             # 工具一旦开始执行就应完整结束，避免强行中断写入造成半写状态。
             # 工具执行结束后的记录由统一的回滚策略处理。
             self._raise_if_cancelled(should_cancel)
+            # 不为已失效的请求弹出下一次审批。
+            self._sessions.check_current(self._current_plan)
             self._emit_event(
                 on_event,
                 AgentEvent.tool_call_started(request),
@@ -678,6 +699,11 @@ class AgentRuntime:
 
     def _record_tool_started(self, start: ToolExecutionStart) -> None:
         """在工具执行前记录开始事件，并保护可能产生副作用的操作。"""
+        # 在审批及工具请求回调返回后重新核对。尚未启动的工具不能留下悬空日志。
+        try:
+            self._sessions.check_current(self._current_plan)
+        except SessionConflictError as error:
+            raise ToolExecutionBlocked(error) from error
         turn_id = self._turn_state.id
         if turn_id is None:
             raise RunJournalError("当前工具调用缺少轮次标识。")
@@ -941,17 +967,26 @@ class AgentRuntime:
         if should_cancel is not None and should_cancel():
             raise AgentCancelledError("本轮对话已停止。")
 
-    def _close_interrupted_batch(self, checkpoint: int, status: RunStatus) -> None:
+    def _close_interrupted_batch(
+        self, checkpoint: int, status: RunStatus, *,
+        conflict: bool, blocked: ToolExecutionRecord | None,
+    ) -> None:
         """补齐模型协议要求的结果，不再请求审批、发送执行事件或调用工具。"""
-        reason = (
-            "用户停止了本轮任务，本工具未执行。"
-            if status is RunStatus.CANCELLED else "本轮因调用失败而中断，本工具未执行。"
-        )
+        if conflict:
+            reason = "会话已变化或无法读取，本工具未执行。"
+        elif status is RunStatus.CANCELLED:
+            reason = "用户停止了本轮任务，本工具未执行。"
+        else:
+            reason = "本轮因调用失败而中断，本工具未执行。"
         for request in pending_requests(self._conversation.messages[checkpoint:]):
-            record = self._tool_executor.skip(request, reason)
+            # 串行调度，仅未完成后缀的首项可能已经获得审批。
+            record = blocked or self._tool_executor.skip(request, reason)
+            blocked = None
             self._turn_state.add_tool_record(record)
             self._conversation.add_tool_result(record.call_id, record.tool_name, record.model_result)
-        self._conversation.add_assistant(interruption_message(status, self._turn_state.tool_records))
+        self._conversation.add_assistant(
+            interruption_message(status, self._turn_state.tool_records, conflict=conflict)
+        )
 
     def _save_completed_turn(self, checkpoint: int) -> None:
         """根据当前轮次是否包含工具结果选择严格或尽力保存。"""

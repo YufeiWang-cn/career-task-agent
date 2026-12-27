@@ -560,6 +560,75 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(len(self.model.requests), 3)
         self.assertEqual(self.model.requests[-1]["content"], original.strip())
 
+    def _conflict_at_approval(self, prompt, expected_action, *earlier):
+        source = self.agent.session_id
+        path = next(self.win.directory.rglob(f"{source}.json"))
+        peer = JsonSessionStore(path.parent)
+        changed = peer.load(source)
+        changed.messages.extend([
+            {"role": "user", "content": "补充"},
+            {"role": "assistant", "content": "审批期间的回复"},
+        ])
+        pending = ToolCallRequest(
+            "pending", "write_text_file", '{"path":"pending.txt","content":"不应写入"}'
+        )
+        self.model.responses.extend([(*earlier, pending), (TextDelta("不应继续"),)])
+        previews = []
+
+        def approve(dialog):
+            preview = json.loads(dialog.tabs.widget(0).toPlainText())
+            previews.append(preview)
+            if preview["path"] == "pending.txt":
+                peer.save(changed)
+            dialog.allow_button.click()
+
+        with (
+            patch.object(ApprovalDialog, "exec", approve),
+            patch("deepseek_agent.desktop.window.QMessageBox", wraps=QMessageBox) as box,
+        ):
+            dialog = box.return_value
+            action, back = Mock(), Mock()
+            dialog.addButton.side_effect = [action, back]
+            dialog.clickedButton.return_value = action
+            self.send(prompt)
+            self.finish(RunStatus.FAILED)
+            dialog.exec.assert_called_once()
+            self.assertEqual(dialog.addButton.call_count, 2)
+            self.assertEqual(dialog.addButton.call_args_list[0].args[0], expected_action)
+            dialog.setDefaultButton.assert_called_once_with(back)
+
+        self.assertEqual(previews, [json.loads(item.arguments) for item in (*earlier, pending)])
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertFalse((self.workspace / "pending.txt").exists())
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertEqual(peer.load(source), changed)
+
+    def test_conflict_at_first_approval_reloads_and_restores_exact_prompt(self):
+        source = self.agent.session_id
+        original = "  写入文件\n  保留缩进  "
+        self._conflict_at_approval(original, "重新载入")
+        self.assertEqual(self.agent.session_id, source)
+        self.assertIn("审批期间的回复", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertFalse(self.agent.last_turn_outcome.history_preserved)
+
+    def test_conflict_at_second_approval_offers_copy_without_replaying_first_write(self):
+        source = self.agent.session_id
+        first = ToolCallRequest("first", "write_text_file", '{"path":"first.txt","content":"已完成"}')
+        self._conflict_at_approval("写入两个文件", "另存本地副本", first)
+        self.assertNotEqual(self.agent.session_id, source)
+        self.assertEqual((self.workspace / "first.txt").read_text(encoding="utf-8"), "已完成")
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertNotIn("审批期间的回复", self.win.log.toPlainText())
+        records = self.agent.last_turn_outcome.tool_records
+        self.assertEqual([r.status for r in records], [
+            ToolExecutionStatus.SUCCEEDED, ToolExecutionStatus.SKIPPED,
+        ])
+        self.assertEqual(
+            [message["content"] for message in self.agent.history() if message["role"] == "tool"],
+            [r.model_result for r in records],
+        )
+
     def test_interrupted_prompt_and_new_draft_rotate_without_mixing(self):
         source = "失败的问题\n  示例"
         newer = "另一个问题\n\t尚未发送"

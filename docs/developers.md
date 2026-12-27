@@ -251,9 +251,20 @@ with TemporaryDirectory() as directory:
     try:
         reader.chat("继续核对")
     except SessionConflictError as error:
-        if not error.pending:
+        if error.during_turn:
+            outcome = reader.last_turn_outcome
+            if outcome is not None:
+                for record in outcome.tool_records:
+                    print(record.tool_name, record.status.value, record.execution_started)
+        else:
+            print("本次未启动，最近的结果仍属于上一轮。")
+        if error.pending:
+            print("请确认是否另存本地副本。")
+        elif not error.unavailable:
             reader.load_session(reader.session_id)
-        print("请核对记录，决定是否重发。")
+            print("请核对记录，决定是否重发。")
+        else:
+            print("无法读取原会话，请保留草稿并检查备份。")
 ```
 
 源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
@@ -263,7 +274,9 @@ with TemporaryDirectory() as directory:
 - 没有本地修改时，可以用 `load_session()` 和完整 ID 或唯一短 ID 重新读取。文件已被删除或损坏时，读取仍会抛出 `SessionStoreError`。
 - 本地有待保存内容时，征得用户同意后调用 `agent.save_session_copy()`。成功后返回新会话并切换到副本，原文件保持不变。不要把输入框草稿、上一会话的运行检查或工具状态标签当作副本的一部分。
 
-发送前被拒绝时，`last_turn_outcome` 仍指向上轮结果。如果发送途中其他实例修改了文件，保存前的再次检查也可能报冲突。此时模型或工具可能已经运行，请检查本轮结果，避免自动重试。检查与写入之间仍有时间差，请避免同时编辑。底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
+捕获 `Agent.chat()` 的冲突时，`during_turn` 表示本轮是否已经启动。每次调度工具、审批返回后准备执行工具、进入模型步骤和保存时都可能发现冲突。批准只表示用户同意，工具是否启动以 `execution_started` 为准。遇到冲突请勿自动重试。检查与执行或写入之间仍有时间差，请避免同时编辑。
+
+底层 `JsonSessionStore.list_sessions()` 返回共享对象，仅供读取。需要修改时，用 `load(session_id)` 单独读取。
 
 ## 换用真实模型
 

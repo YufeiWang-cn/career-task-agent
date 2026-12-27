@@ -105,6 +105,15 @@ ConfirmationStateCallback = Callable[[bool], None]
 BeforeExecutionCallback = Callable[[ToolExecutionStart], None]
 
 
+class ToolExecutionBlocked(RuntimeError):
+    """调度器撤回执行许可。中止整个批次，不把冲突当作可重试的工具错误。"""
+
+    def __init__(self, reason: Exception) -> None:
+        super().__init__(str(reason))
+        self.reason = reason
+        self.record: ToolExecutionRecord | None = None
+
+
 class ToolExecutionInterrupted(KeyboardInterrupt):
     """携带中断前的工具记录，让 Agent 能先保存再停止。"""
 
@@ -286,6 +295,15 @@ class ToolExecutor:
                 error_message=str(error),
             )
         except Exception as error:
+            if isinstance(error, ToolExecutionBlocked) and not execution_started:
+                # 若先前已有工具生效，运行时需要用真实的审批信息闭合本批消息。
+                error.record = self._record(
+                    request, tool=tool, effect=effect, arguments=arguments,
+                    status=ToolExecutionStatus.SKIPPED, model_result="执行条件已变化，本工具未执行。",
+                    started_at=started_at, confirmation_requested=confirmation_requested,
+                    confirmation_granted=confirmation_granted, execution_started=False,
+                )
+                raise
             # 未预期异常在这里被折叠成结构化记录，完整堆栈只能进日志，
             # 否则线上排障只能看到一行错误文案。
             logger.exception(

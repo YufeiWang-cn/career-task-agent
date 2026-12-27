@@ -24,7 +24,6 @@ class AgentChatRunner:
 
     def run(self, prompt: str) -> None:
         """执行一轮对话，并保证 GUI 总能收到明确的终止事件。"""
-        previous = self._agent.last_turn_outcome
         try:
             outcome = self._agent.chat(
                 prompt,
@@ -39,12 +38,15 @@ class AgentChatRunner:
                 else error.tool_records_preserved
             )
             self._put("cancelled", (str(error), history_preserved))
+        except SessionConflictError as error:
+            # 不把工作线程的异常链带到界面。发送前的冲突不能沿用上轮的工具记录。
+            conflict = SessionConflictError(
+                pending=error.pending, unavailable=error.unavailable, during_turn=error.during_turn,
+            )
+            preserved = error.during_turn and self._agent.last_turn_history_preserved
+            self._put("error", (conflict, preserved))
         except Exception as error:
             failed_outcome = self._agent.last_turn_outcome
-            if isinstance(error, SessionConflictError) and failed_outcome is previous:
-                # 发送前已被拒绝，上轮的工具记录与本次输入无关。
-                self._put("error", (error.with_traceback(None), False))
-                return
             history_preserved = (
                 failed_outcome.history_preserved
                 if failed_outcome is not None
