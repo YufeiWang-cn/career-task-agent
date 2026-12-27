@@ -749,6 +749,58 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.assertFalse(self.win.other_drafts.isVisible())
 
+    def test_delete_other_session_changed_during_confirmation_keeps_both_drafts(self):
+        first = self.agent.session_id
+        self.win.fill("甲的草稿")
+        self.win.new_session()
+        second = self.agent.session_id
+        self.win.fill("乙的草稿")
+        sidebar = self.win.sidebar
+        deleted = Mock()
+        sidebar.session_deleted.connect(deleted)
+        peer = JsonSessionStore(next(self.win.directory.rglob(f"{first}.json")).parent)
+        changed = peer.load(first)
+
+        def confirm(*_):
+            changed.messages.extend([
+                {"role": "user", "content": "续写"},
+                {"role": "assistant", "content": "甲的新回复"},
+            ])
+            peer.save(changed)
+            return True
+
+        with (
+            patch("deepseek_agent.desktop.sidebar._confirm", side_effect=confirm) as question,
+            patch.object(sidebar, "_failure") as failure,
+            patch.object(sidebar, "refresh", wraps=sidebar.refresh) as refresh,
+            patch.object(self.agent, "load_session") as load,
+            patch.object(self.agent, "save_session_copy") as save_copy,
+        ):
+            sidebar._delete_session(first, "会话甲", None)
+            question.assert_called_once()
+            failure.assert_called_once()
+            self.assertIn("会话未删除", str(failure.call_args.args[0]))
+            refresh.assert_called_once()
+            load.assert_not_called()
+            save_copy.assert_not_called()
+        deleted.assert_not_called()
+        self.assertEqual(peer.load(first), changed)
+        self.assertEqual(self.agent.session_id, second)
+        self.assertEqual(self.win.prompt.toPlainText(), "乙的草稿")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, first)
+        self.assertIn("甲的新回复", self.win.log.toPlainText())
+        self.assertEqual(self.win.prompt.toPlainText(), "甲的草稿")
+        self.win.other_drafts.click()
+        self.assertEqual(self.agent.session_id, second)
+        with patch("deepseek_agent.desktop.sidebar._confirm", return_value=True) as question:
+            sidebar._delete_session(first, "会话甲", None)
+            question.assert_called_once()
+        deleted.assert_called_once_with(first)
+        self.assertEqual([s.id for s in peer.list_sessions()], [second])
+        self.assertEqual(self.win.prompt.toPlainText(), "乙的草稿")
+        self.assertFalse(self.win.other_drafts.isVisible())
+
     def test_delete_conflict_allows_return_or_copy_without_replaying_the_tool(self):
         source = self.agent.session_id
         path = next(self.win.directory.rglob(f"{source}.json"))

@@ -5,7 +5,7 @@ from functools import partial
 from tkinter import messagebox, simpledialog, ttk
 from typing import Callable, Literal, Protocol
 
-from ..memory import Project, Session, SessionConflictError
+from ..memory import Project, Session, SessionConflictError, SessionListChangedError
 from .theme import SIDEBAR_BACKGROUND, SIDEBAR_TEXT, TEXT_SECONDARY
 
 
@@ -43,6 +43,8 @@ class NavigationAgent(Protocol):
         self,
         session_id: str,
         replacement_project_id: str | None = None,
+        *,
+        expected_session: Session | None = None,
     ) -> str: ...
 
 
@@ -79,6 +81,7 @@ class ProjectSessionSidebar(ttk.Frame):
         self._set_status = set_status
         self._projects: list[Project] = []
         self._sessions: list[Session] = []
+        self._menu_target: tuple[Session | None, str] | None = None
         self._filter_job: str | None = None
 
         self._build()
@@ -393,7 +396,7 @@ class ProjectSessionSidebar(ttk.Frame):
         self._session_menu.add_separator()
         self._session_menu.add_command(
             label="删除会话",
-            command=self._delete_selected_session,
+            command=lambda: self._delete_selected_session(self._menu_target),
         )
 
     def _show_project_menu(self, event: tk.Event) -> None:
@@ -423,7 +426,8 @@ class ProjectSessionSidebar(ttk.Frame):
         if item:
             self._session_tree.selection_set(item)
             self._session_tree.focus(item)
-        session = self._selected_session()
+        session = self._selected_session() if item else None
+        self._menu_target = session, self._agent.session_id
         state = "normal" if session is not None else "disabled"
         for label in ("打开会话", "重命名会话", "移动到项目", "删除会话"):
             self._session_menu.entryconfigure(label, state=state)
@@ -584,14 +588,17 @@ class ProjectSessionSidebar(ttk.Frame):
         self._update_header()
         self._set_status("会话已移动")
 
-    def _delete_selected_session(self) -> None:
+    def _delete_selected_session(self, menu_target: tuple[Session | None, str] | None = None) -> None:
         if self._is_busy():
             return
         session = self._selected_session()
+        active_id = self._agent.session_id
+        if menu_target is not None and (menu_target[0] is not session or menu_target[1] != active_id):
+            self._set_status("会话未删除，请重新选择。")
+            return
         if session is None:
             messagebox.showinfo("删除会话", "请先选择一个会话。", parent=self._root)
             return
-        active_id = self._agent.session_id
         if not messagebox.askyesno(
             "删除会话",
             f"确定永久删除会话“{session.title}”吗？\n此操作无法撤销。",
@@ -601,21 +608,22 @@ class ProjectSessionSidebar(ttk.Frame):
             return
         if self._is_busy() or self._agent.session_id != active_id:
             return
+        if self._selected_session() is not session:
+            self._set_status("会话未删除，请重新选择。")
+            return
         was_current = session.id == active_id
-        selected_project = self._selected_project_id()
         try:
-            has_selected_project = selected_project not in {
-                ALL_PROJECTS,
-                UNASSIGNED_PROJECT,
-            }
-            can_keep_selected_project = was_current and has_selected_project
-            replacement_project_id = (
-                selected_project if can_keep_selected_project else None
-            )
-            self._agent.delete_session(
-                session.id,
-                replacement_project_id=replacement_project_id,
-            )
+            if was_current:
+                project = self._selected_project_id()
+                replacement = None if project in {ALL_PROJECTS, UNASSIGNED_PROJECT} else project
+                self._agent.delete_session(session.id, replacement_project_id=replacement)
+            else:
+                self._agent.delete_session(session.id, expected_session=session)
+        except SessionListChangedError as error:
+            self._set_status("会话未删除")
+            messagebox.showwarning("会话未删除", str(error), parent=self._root)
+            self.refresh(select_session_id=self._agent.session_id)
+            return
         except SessionConflictError as error:
             self._recover_delete_conflict(active_id, error)
             return

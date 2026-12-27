@@ -127,6 +127,36 @@ class SidebarQtTests(unittest.TestCase):
         self.assertEqual(self.agent.session_id, self.start)
         self.changed.assert_called_once_with()
 
+    def test_menu_delete_cannot_adopt_a_fresh_row_or_a_different_active_session(self):
+        menu = self.bar._menu(self.find("Python"))
+        self.agent.rename_session(self.start, "最新笔记")
+        self.bar.refresh()
+        self.confirm.return_value = True
+        action(menu, "删除会话").trigger()
+        self.error.assert_called_once()
+        self.confirm.assert_not_called()
+        self.changed.assert_not_called()
+        menu = self.bar._menu(self.find("最新笔记"))
+        self.agent.load_session(self.start)
+        action(menu, "删除会话").trigger()
+        self.confirm.assert_not_called()
+        self.assertEqual(self.agent.session_id, self.start)
+        self.assertEqual({s.id for s in self.agent.list_sessions()}, {self.start, self.current})
+
+    def test_other_session_removed_before_confirmation_only_refreshes_list(self):
+        menu = self.bar._menu(self.find("Python"))
+        self.agent.delete_session(self.start)
+        self.confirm.return_value = True
+        action(menu, "删除会话").trigger()
+        self.error.assert_called_once()
+        self.assertIn("会话未删除", str(self.error.call_args.args[0]))
+        self.changed.assert_not_called()
+        self.assertEqual(self.agent.session_id, self.current)
+        self.assertEqual(self.tree.topLevelItemCount(), 2)
+        self.assertEqual(self.find("未分类").childCount(), 0)
+        self.assertEqual(self.find("实习").childCount(), 1)
+        self.assertEqual(self.tree.currentItem().text(0), "简历")
+
     def test_move_rename_and_delete_current_session(self):
         menu = self.bar._menu(self.find("Python"))
         move_action = action(menu, "移动到项目")

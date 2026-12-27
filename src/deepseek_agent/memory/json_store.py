@@ -1,5 +1,6 @@
 """使用独立 JSON 文件持久化会话，并支持短 ID 查找。"""
 
+import hashlib
 import json
 import logging
 import os
@@ -19,6 +20,13 @@ class SessionStoreError(RuntimeError):
     """表示会话文件的读取、写入或定位操作失败。"""
 
     pass
+
+
+class SessionListChangedError(SessionStoreError):
+    """列表中的删除目标已经过期，当前对话无需恢复。"""
+
+    def __init__(self) -> None:
+        super().__init__("会话未删除。目标会话已变化或无法核对，请在列表中重新选择并查看最新内容。")
 
 
 class SessionConflictError(SessionStoreError):
@@ -50,6 +58,13 @@ def _path_version(path: Path) -> FileVersion | None:
         return _file_version(path.stat())
     except OSError:
         return None
+
+
+def _record_version(session: Session, version: FileVersion | None, content: str) -> None:
+    session._file_version = version
+    session._content_digest = (
+        None if version is not None else hashlib.sha256(content.encode("utf-8")).digest()
+    )
 
 
 @dataclass(slots=True)
@@ -87,7 +102,7 @@ class JsonSessionStore:
             version = _file_version(temporary_path.stat())
             # 同一文件系统内的替换避免目标文件只写入一部分内容。
             temporary_path.replace(path)
-            session._file_version = version
+            _record_version(session, version, content)
             self._invalidate(session.id)
         except OSError:
             raise SessionStoreError("无法保存会话，请检查目录权限和可用空间。") from None
@@ -134,7 +149,7 @@ class JsonSessionStore:
             raise SessionStoreError("会话文件内容无效，请检查格式或从备份恢复。") from None
         if session.id != path.stem:
             raise SessionStoreError("会话文件名与内部 ID 不一致。")
-        session._file_version = version
+        _record_version(session, version, content)
         return session, version
 
     def list_sessions(self) -> list[Session]:
@@ -159,8 +174,30 @@ class JsonSessionStore:
         sessions = self.list_sessions()
         return sessions[0] if sessions else None
 
-    def delete(self, session_id: str) -> str:
-        resolved_id = self._resolve_id(session_id)
+    def _matches_list_entry(self, resolved_id: str, expected: Session) -> bool:
+        """只核对原条目，无文件标识时仅重读删除目标。"""
+        if resolved_id != expected.id:
+            return False
+        path = self._path_for(resolved_id)
+        if expected._file_version is not None:
+            return _path_version(path) == expected._file_version
+        if expected._content_digest is None:
+            return False
+        latest, _ = self._read_session(path)
+        return latest._content_digest == expected._content_digest
+
+    def delete(self, session_id: str, *, expected_session: Session | None = None) -> str:
+        if expected_session is None:
+            resolved_id = self._resolve_id(session_id)
+        else:
+            try:
+                resolved_id = self._resolve_id(session_id)
+                matches = self._matches_list_entry(resolved_id, expected_session)
+            except SessionStoreError:
+                # 缺失、损坏或短 ID 有歧义时都保留文件，不泄露会话详情。
+                raise SessionListChangedError() from None
+            if not matches:
+                raise SessionListChangedError()
         try:
             self._path_for(resolved_id).unlink()
         except OSError:

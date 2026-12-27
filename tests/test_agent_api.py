@@ -28,6 +28,7 @@ from deepseek_agent.memory import (
     JsonProjectStore,
     JsonSessionStore,
     SessionConflictError,
+    SessionListChangedError,
     SessionStoreError,
 )
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest, UsageUpdate
@@ -741,6 +742,34 @@ class AgentApiTests(unittest.TestCase):
         agent.delete_session(first)
         self.assertIsNone(agent.last_turn_outcome)
         self.assertEqual(agent.run_status, RunStatus.IDLE)
+
+    def test_list_delete_guards_other_session_without_changing_active_turn(self) -> None:
+        agent = Agent(self.settings, model=CallbackModel([[TextDelta("回答")]]), session_store=self.store)
+        first = agent.session_id
+        current = agent.start_new_session().id
+        outcome = agent.chat("当前会话")
+        before = agent.history()
+        listed = {s.id: s for s in agent.list_sessions(include_messages=False)}
+        self.assertEqual(listed[first].messages, [])
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(first)
+        changed.messages.append({"role": "user", "content": "另一窗口的新问题"})
+        peer.save(changed)
+        for key, row in (
+            (first, listed[first]), (first[:8], listed[first]),
+            (current, listed[first]), (current, listed[current]),
+        ):
+            with self.assertRaises(SessionListChangedError) as raised:
+                agent.delete_session(key, expected_session=row)
+            self.assertNotIn("另一窗口的新问题", str(raised.exception))
+            self.assertEqual(agent.session_id, current)
+            self.assertEqual(agent.history(), before)
+            self.assertIs(agent.last_turn_outcome, outcome)
+        self.assertEqual(peer.load(first), changed)
+        fresh = next(s for s in agent.list_sessions(include_messages=False) if s.id == first)
+        self.assertEqual(agent.delete_session(first[:8], expected_session=fresh), first)
+        self.assertEqual([s.id for s in peer.list_sessions()], [current])
+        self.assertIs(agent.last_turn_outcome, outcome)
 
     def test_stale_delete_requires_reload_and_another_explicit_delete(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')

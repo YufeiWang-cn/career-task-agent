@@ -66,6 +66,8 @@ class Session:
     plan: TaskPlan | None = None
     # 仅用于本机核对读到的文件，随 snapshot 保留，不进入 JSON 和会话内容比较。
     _file_version: FileVersion | None = field(default=None, repr=False, compare=False)
+    # 无文件标识时，轻量列表只保留原文摘要，无需持有全部消息。
+    _content_digest: bytes | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def create(

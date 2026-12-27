@@ -8,7 +8,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.memory import Project, Session, SessionConflictError
+from deepseek_agent.memory import Project, Session, SessionConflictError, SessionListChangedError
 from deepseek_agent.ui.sidebar import ProjectSessionSidebar
 
 
@@ -44,6 +44,40 @@ class FakeNavigationAgent:
 
 
 class ProjectSessionSidebarTests(unittest.TestCase):
+    def test_menu_delete_rejects_reselected_item_and_refreshes_only_the_list_on_conflict(self):
+        sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
+        sidebar._root = Mock()
+        sidebar._agent = Mock(session_id="active")
+        sidebar._is_busy = Mock(return_value=False)
+        sidebar._render_history = Mock()
+        sidebar._set_status = Mock()
+        sidebar.refresh = Mock()
+        selected = Session.create([], title="其他会话")
+        target = selected, "active"
+        sidebar._selected_session = Mock(return_value=selected.snapshot())
+        with patch("tkinter.messagebox.askyesno", return_value=True) as confirm:
+            sidebar._delete_selected_session(target)
+            confirm.assert_not_called()
+            sidebar._selected_session.side_effect = [selected, selected.snapshot()]
+            sidebar._delete_selected_session(target)
+            confirm.assert_called_once()
+            sidebar._agent.delete_session.assert_not_called()
+
+        sidebar._selected_session = Mock(return_value=selected)
+        sidebar._agent.delete_session.side_effect = SessionListChangedError()
+        with (
+            patch("tkinter.messagebox.askyesno", return_value=True) as confirm,
+            patch("tkinter.messagebox.showwarning") as warning,
+        ):
+            sidebar._delete_selected_session(target)
+            warning.assert_called_once()
+            confirm.assert_called_once()
+        sidebar._agent.delete_session.assert_called_once_with(selected.id, expected_session=selected)
+        sidebar._agent.load_session.assert_not_called()
+        sidebar._agent.save_session_copy.assert_not_called()
+        sidebar._render_history.assert_not_called()
+        sidebar.refresh.assert_called_once_with(select_session_id="active")
+
     def test_delete_conflict_only_recovers_after_consent_and_never_repeats_delete(self):
         for pending, accept in ((False, False), (False, True), (True, True)):
             with self.subTest(pending=pending, accept=accept):

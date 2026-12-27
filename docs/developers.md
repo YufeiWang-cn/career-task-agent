@@ -230,7 +230,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from deepseek_agent import Agent, Settings
-from deepseek_agent.memory import SessionConflictError
+from deepseek_agent.memory import SessionConflictError, SessionListChangedError
 from examples.developers.offline_agent import ScriptedModel
 
 with TemporaryDirectory() as directory:
@@ -277,13 +277,27 @@ with TemporaryDirectory() as directory:
         if not error.pending and not error.unavailable:
             reader.load_session(reader.session_id)
         print("会话未删除，请查看最新内容。")
+
+    # 切换到另一条会话，在列表中选择原会话。确认期间另一窗口继续写入。
+    active = reader.start_new_session()
+    rows = reader.list_sessions(include_messages=False)
+    selected = next(row for row in rows if row.id == writer.session_id)
+    writer.chat("补充面试点评")
+    try:
+        reader.delete_session(selected.id, expected_session=selected)
+    except SessionListChangedError:
+        rows = reader.list_sessions(include_messages=False)
+        assert reader.session_id == active.id
+        print("请重新选择目标会话。", [row.title for row in rows])
 ```
 
 源码版的 `agent.save_session()` 在写入成功后返回 `True`，本地消息和计划均未修改时返回 `False`，保存失败仍抛出异常。未修改时不会重建其他实例已删除的文件。新建或切换会话也遵守这一规则。
 
 `SessionConflictError` 继承 `SessionStoreError`。仅改名或移动项目不阻止发送。若对话、计划或文件可用性发生变化，请保留输入并根据本地状态处理。
 
-删除当前会话时，`delete_session()` 也可能抛出此异常。不要在异常处理里自动重试删除。原会话的工具记录仍可查看，成功删除才会切换到替代会话。对于当前未打开的会话，建议先加载完整内容，让用户核对后再决定是否删除。
+从列表删除**非当前会话**时，把展示给用户的那一行直接传给 `expected_session`。确认后重新取一份快照会丢失用户选择时的版本。目标已变化、丢失、切换为当前会话或无法核对时会抛出 `SessionListChangedError`。此时只刷新列表，让用户重新选择。旧调用方式仍可用，省略该参数时不会检查非当前会话的列表版本。
+
+删除**当前会话**时省略 `expected_session`，助手会按已经加载的对话和计划检查。遇到 `SessionConflictError` 时不要自动重试删除。原会话的工具记录仍可查看，成功删除才会切换到替代会话。
 
 - 没有本地修改时，可以用 `load_session()` 和完整 ID 或唯一短 ID 重新读取。文件已被删除或损坏时，读取仍会抛出 `SessionStoreError`。
 - 本地有待保存内容时，征得用户同意后调用 `agent.save_session_copy()`。成功后返回新会话并切换到副本，原文件保持不变。不要把输入框草稿、上一会话的运行检查或工具状态标签当作副本的一部分。

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ..conversation import Conversation, Message
 from ..planning import TaskPlan
-from .json_store import JsonSessionStore, SessionConflictError, SessionStoreError
+from .json_store import JsonSessionStore, SessionConflictError, SessionListChangedError, SessionStoreError
 from .project import Project
 from .project_store import JsonProjectStore, ProjectStoreError
 from .session import Session
@@ -132,10 +132,17 @@ class SessionCoordinator:
         replacement_project_id: str | None = None,
         *,
         current_plan: TaskPlan | None = None,
+        expected_session: Session | None = None,
     ) -> str:
         """删除会话，并为被删除的当前会话准备可用替代项。"""
         key = session_id.strip().lower()
         current_id = self.current_id
+        if expected_session is not None:
+            # 列表中的其他会话若已切换为当前会话，旧操作不能沿用新的删除语义。
+            if expected_session.id == current_id:
+                raise SessionListChangedError()
+            return self._session_store.delete(session_id, expected_session=expected_session)
+
         if not key or not current_id.startswith(key):
             target = self._session_store.load(session_id)
             return self._session_store.delete(target.id)

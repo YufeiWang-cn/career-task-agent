@@ -1132,11 +1132,15 @@ class AgentRuntime:
         self,
         session_id: str,
         replacement_project_id: str | None = None,
+        *,
+        expected_session: Session | None = None,
     ) -> str:
+        """删除非当前会话时可传入列表展示时的快照，以拒绝过期选择。"""
         with self._exclusive_conversation():
             current_session_id = self.session_id
             deleted_id = self._sessions.delete_session(
                 session_id, replacement_project_id, current_plan=self._current_plan,
+                expected_session=expected_session,
             )
             if deleted_id == current_session_id:
                 self._plan_runtime.restore(self._sessions.current_plan)

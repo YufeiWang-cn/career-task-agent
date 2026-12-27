@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..agent import Agent
-from ..memory import SessionConflictError
+from ..memory import Session, SessionConflictError, SessionListChangedError
 
 _ID = Qt.ItemDataRole.UserRole
 
@@ -40,7 +40,7 @@ class Sidebar(QWidget):
         super().__init__(parent)
         self._agent = agent
         self._projects: dict[str, str] = {}
-        self._groups: dict[str | None, list[tuple[str, str]]] = {}
+        self._groups: dict[str | None, dict[str, Session]] = {}
         self.setObjectName("sidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setMinimumWidth(204)
@@ -129,10 +129,10 @@ class Sidebar(QWidget):
             self._failure(error)
             return
         self._projects = projects
-        self._groups = {key: [] for key in [*projects, None]}
+        self._groups = {key: {} for key in [*projects, None]}
         for session in sessions:
             key = session.project_id if session.project_id in projects else None
-            self._groups[key].append((session.id, session.title))
+            self._groups[key][session.id] = session
         self._render()
 
     def _render(self) -> None:
@@ -143,7 +143,7 @@ class Sidebar(QWidget):
             for project_id, sessions in self._groups.items():
                 name = self._projects[project_id] if project_id else "未分类"
                 matches = query in name.casefold()
-                rows = [(sid, title) for sid, title in sessions if matches or query in title.casefold()]
+                rows = [s for s in sessions.values() if matches or query in s.title.casefold()]
                 if not rows and not matches:
                     continue
                 count += len(rows)
@@ -153,10 +153,10 @@ class Sidebar(QWidget):
                 font.setBold(True)
                 group.setFont(0, font)
                 group.setForeground(0, QColor("#43665D"))
-                for sid, title in rows:
-                    item = QTreeWidgetItem(group, [title])
-                    item.setData(0, _ID, sid)
-                    if sid == self._agent.session_id:
+                for session in rows:
+                    item = QTreeWidgetItem(group, [session.title])
+                    item.setData(0, _ID, session.id)
+                    if session.id == self._agent.session_id:
                         self.tree.setCurrentItem(item)
                         item.setFont(0, font)
                         item.setForeground(0, QColor("#106757"))
@@ -167,7 +167,7 @@ class Sidebar(QWidget):
 
     def _failure(self, error: Exception) -> None:
         box = QMessageBox(self)
-        box.setWindowTitle("项目或会话操作失败")
+        box.setWindowTitle("会话未删除" if isinstance(error, SessionListChangedError) else "项目或会话操作失败")
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(str(error))
         box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
@@ -181,6 +181,11 @@ class Sidebar(QWidget):
             return
         try:
             operation()
+        except SessionListChangedError as error:
+            # 只更新列表，不能对正在编辑的另一条会话执行重载或另存。
+            self.refresh()
+            self._failure(error)
+            return
         except SessionConflictError as error:
             # 由主窗口提供重载或另存。恢复操作成功也不能继续原来的删除或切换。
             self._render()
@@ -232,12 +237,27 @@ class Sidebar(QWidget):
         ):
             self._change(partial(self._agent.delete_project, key))
 
-    def _delete_session(self, key: str, name: str, project_id: str | None) -> None:
+    def _delete_session(
+        self, key: str, name: str, project_id: str | None,
+        *, menu_target: tuple[Session, str] | None = None,
+    ) -> None:
         active_id = self._agent.session_id
+        selected = self._groups.get(project_id, {}).get(key)
+        if not self.isEnabled():
+            return
+        if selected is None or (
+            menu_target is not None and (menu_target[0] is not selected or menu_target[1] != active_id)
+        ):
+            self._failure(SessionListChangedError())
+            return
 
         def delete() -> None:
-            replacement = project_id if key == active_id else None
-            deleted = self._agent.delete_session(key, replacement_project_id=replacement)
+            if self._groups.get(project_id, {}).get(key) is not selected:
+                raise SessionListChangedError()
+            if key == active_id:
+                deleted = self._agent.delete_session(key, replacement_project_id=project_id)
+            else:
+                deleted = self._agent.delete_session(key, expected_session=selected)
             self.session_deleted.emit(deleted)
 
         if not _confirm(self, "删除会话", f"永久删除会话「{name}」及其草稿？\n此操作无法撤销。"):
@@ -273,7 +293,9 @@ class Sidebar(QWidget):
             action = move.addAction(label.replace("&", "&&"), partial(self._change, change))
             action.setEnabled(target != project_id)
         menu.addSeparator()
-        menu.addAction("删除会话", partial(self._delete_session, key, name, project_id))
+        menu_target = self._groups[project_id][key], self._agent.session_id
+        delete = partial(self._delete_session, key, name, project_id, menu_target=menu_target)
+        menu.addAction("删除会话", delete)
         return menu
 
     def _context(self, point: QPoint) -> None:

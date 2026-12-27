@@ -11,7 +11,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.memory import JsonSessionStore, Session, SessionStoreError
+from deepseek_agent.memory import JsonSessionStore, Session, SessionListChangedError, SessionStoreError
 from deepseek_agent.memory import json_store
 
 
@@ -205,6 +205,55 @@ class JsonSessionStoreTests(unittest.TestCase):
             self.store.list_sessions()
         self.assertEqual(refreshed[0].title, "第二版")
         self.assertIs(self.store.list_sessions()[0], refreshed[0])
+
+    def test_list_delete_refuses_missing_ambiguous_and_retargeted_ids(self) -> None:
+        first = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(first)
+        listed, = self.store.list_sessions()
+        prefix = first.id[:8]
+        other = first.snapshot()
+        other.id = prefix + ("0" if first.id[8] != "0" else "1") + first.id[9:]
+        self.store.save(other)
+        with self.assertRaises(SessionListChangedError):
+            self.store.delete(prefix, expected_session=listed)
+        self.store.delete(first.id)
+        for key in (first.id, prefix):
+            with self.assertRaises(SessionListChangedError):
+                self.store.delete(key, expected_session=listed)
+        self.assertEqual(self.store.list_sessions(), [other])
+
+    def test_versioned_delete_needs_no_message_read_and_detects_replacement(self) -> None:
+        first = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(first)
+        row = self.store.list_sessions()[0].snapshot(include_messages=False)
+        changed = first.snapshot()
+        changed.messages[0]["content"] = "edited"
+        JsonSessionStore(self.directory).save(changed)
+        with self.assertRaises(SessionListChangedError):
+            self.store.delete(first.id, expected_session=row)
+        fresh = self.store.list_sessions()[0].snapshot(include_messages=False)
+        self.assertEqual(row, fresh)  # 列表可见的字段完全相同。
+        with patch.object(self.store, "_read_session", wraps=self.store._read_session) as read:
+            self.assertEqual(self.store.delete(first.id, expected_session=fresh), first.id)
+            self.assertEqual(read.call_count, int(fresh._file_version is None))
+
+    def test_list_delete_without_file_identity_checks_only_selected_content(self) -> None:
+        first = Session.create([{"role": "system", "content": "system"}])
+        self.store.save(first)
+        other = Session.create(first.messages)
+        self.store.save(other)
+        with patch.object(json_store, "_file_version", return_value=None):
+            rows = {s.id: s.snapshot(include_messages=False) for s in self.store.list_sessions()}
+            saved = rows[first.id]
+            self.assertNotIn("_content_digest", saved.to_dict())
+            first.messages[0]["content"] = "edited"
+            self.store.save(first)
+            with self.assertRaises(SessionListChangedError):
+                self.store.delete(first.id, expected_session=saved)
+            with patch.object(self.store, "_read_session", wraps=self.store._read_session) as read:
+                self.store.delete(other.id, expected_session=rows[other.id])
+                read.assert_called_once_with(self.directory / f"{other.id}.json")
+            self.assertEqual(self.store.list_sessions(), [first])
 
     def test_unavailable_file_identity_keeps_reads_working_without_caching(self) -> None:
         session = Session.create([{"role": "system", "content": "system"}])
