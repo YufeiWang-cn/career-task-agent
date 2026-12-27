@@ -106,6 +106,33 @@ except AgentCancelledError as error:
 
 例如，同批两个请求在第一个审批框被停止。第一个是 `rejected`，第二个由中断处理补记为 `skipped`。`tool_calls_completed` 是补记前已有的结果数，此例为 1。`tool_records` 含两条记录。统计成功次数可用 `sum(r.status.succeeded for r in outcome.tool_records)`，此例为 0。补记的请求不会触发 `on_tool_result`，也不会产生新的 `TOOL_RESULT` 事件。
 
+### 按页读取工具状态
+
+在仓库根目录运行下面的 Python 示例。离线模型两次使用相同的调用 ID，计算器各执行一次。翻页只读取历史，不会重新调用工具。
+
+```python
+from examples.developers.offline_agent import offline_agent
+
+with offline_agent() as agent:
+    agent.chat("每组 14 份，3 组共多少份？")
+    agent.chat("再算一次")
+    before = None
+    while True:
+        start, messages, statuses = agent.history_page_with_statuses(4, before)
+        for position, message in enumerate(messages, start):
+            if message["role"] == "tool":
+                print(position, message["name"], statuses.get(position, "无标签"))
+        if start == 0:
+            break
+        before = start
+```
+
+输出依次为 `6 calculator succeeded` 和 `2 calculator succeeded`。位置从 0 开始，跳过系统消息，但计入请求调用工具的助手消息。原有 `history_page()` 仍返回起点和消息列表。新方法额外返回本页的状态字典，键为绝对位置。
+
+请在一轮对话结束后读取。带状态的单次分页读取与对话、会话切换和写入互斥。重叠调用会立即抛出 `RuntimeError`。连续翻页时，请在调用方保持同一会话，切换会话后从最新页重新读取。
+
+每个实例合计保留最近 1,024 条工具状态，超出上限或重启后可能查不到标签。缺少标签时不要推断操作是否成功。历史消息可能含有模型推理、工具参数或文件内容，向界面展示时只选择需要的字段。
+
 ## 换用真实模型
 
 把 `DEEPSEEK_API_KEY` 放入当前进程环境。下面的示例会向 DeepSeek 发送问题并消耗模型额度。它使用临时目录，并通过空注册表关闭通用工具。

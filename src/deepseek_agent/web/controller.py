@@ -1,6 +1,5 @@
 """浏览器的操作与事件契约。HTTP 层不直接操作会话或执行业务命令。"""
 
-from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Event, Lock
@@ -10,14 +9,12 @@ from uuid import uuid4
 from ..agent import Agent, AgentCancelledError
 from ..career.commands import GetReview, RecallMemory
 from ..career.rendering import render_review
-from ..conversation import Message
-from ..runtime import AgentEvent, AgentEventType, TurnOutcome
+from ..runtime import AgentEvent, AgentEventType
 from ..tools import Tool
 
 Payload = dict[str, Any]
 Emit = Callable[[Payload], None]
 PAGE_SIZE = 60
-STATUS_LIMIT = 1024
 
 
 class BusyError(Exception):
@@ -108,8 +105,6 @@ class Workbench:
         self._agent = agent
         self._gate = gate
         self._lock = Lock()
-        # 只保存状态，使用消息位置区分模型在多轮中重复使用的工具 ID。
-        self._statuses: OrderedDict[tuple[str, int, str], str] = OrderedDict()
 
     def close(self) -> None:
         self._gate.cancel()
@@ -145,52 +140,10 @@ class Workbench:
                 return self._reports(data)
         raise ValueError("当前模式不支持此操作。")
 
-    def _latest_tools(self) -> Iterator[tuple[int, Message]]:
-        """从会话末端按页倒查，遇到本轮用户消息即停止。"""
-        before = None
-        while True:
-            try:
-                start, page = self._agent.history_page(PAGE_SIZE, before)
-            except ValueError:
-                # 分页位置失效时放弃本轮标签，仍向客户端返回原始终态。
-                return
-            for index in reversed(range(len(page))):
-                message = page[index]
-                if message["role"] == "user":
-                    return
-                if message["role"] == "tool":
-                    yield start + index, message
-            if not start:
-                return
-            before = start
-
-    def _remember_statuses(self, outcome: TurnOutcome) -> None:
-        # 中断时补齐的工具没有实时事件。只使用保留在当前会话的结构化结果。
-        if not outcome.history_preserved or outcome.session_id != self._agent.session_id:
-            return
-        records = outcome.tool_records[-STATUS_LIMIT:]
-        verified = []
-        for record, (position, message) in zip(reversed(records), self._latest_tools()):
-            if (
-                message.get("tool_call_id") != record.call_id
-                or message.get("name") != record.tool_name
-                or message.get("content") != record.model_result
-            ):
-                return
-            key = (outcome.session_id, position, record.call_id)
-            verified.append((key, record.status.value))
-        if len(verified) != len(records):
-            return
-        for key, status in reversed(verified):
-            self._statuses[key] = status
-            self._statuses.move_to_end(key)
-            if len(self._statuses) > STATUS_LIMIT:
-                self._statuses.popitem(last=False)
-
     def _history(self, before: object = None) -> Payload:
         if before is not None and type(before) is not int:
             raise ValueError("历史位置无效。")
-        start, history = self._agent.history_page(PAGE_SIZE, before)
+        start, history, statuses = self._agent.history_page_with_statuses(PAGE_SIZE, before)
         # 只投影可见字段，尤其不能发送 reasoning_content 和历史工具参数。
         messages = []
         for position, m in enumerate(history, start=start):
@@ -202,8 +155,7 @@ class Workbench:
                 continue
             row = dict(position=position, role=m["role"], content=content, name=m.get("name"))
             if m["role"] == "tool":
-                key = (self._agent.session_id, position, m.get("tool_call_id", ""))
-                row["status"] = self._statuses.get(key)
+                row["status"] = statuses.get(position)
             messages.append(row)
         return dict(before=start, messages=messages)
 
@@ -288,6 +240,3 @@ class Workbench:
                             message="本轮未完成，请核对历史记录和本地运行日志。")
             finally:
                 self._gate.finish()
-                latest = self._agent.last_turn_outcome
-                if latest is not None and latest is not previous and latest.tool_records:
-                    self._remember_statuses(latest)

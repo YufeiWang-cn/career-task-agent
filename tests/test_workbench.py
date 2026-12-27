@@ -3,7 +3,6 @@
 import json
 import tempfile
 import unittest
-from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread, current_thread
@@ -387,7 +386,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIsNone(self.agent.last_turn_outcome)
         self.assertTrue(events[-1]["history_preserved"])
         self.assertNotIn("PRIVATE_", str(events))
-        self.assertFalse(self.server.workbench._statuses)
+        self.assertEqual(self.agent.history_page_with_statuses(PAGE_SIZE)[2], {})
 
     def test_chat_start_failure_cannot_reuse_previous_retained_outcome(self):
         self.start()
@@ -397,14 +396,14 @@ class WorkbenchTests(unittest.TestCase):
         with patch.object(self.agent, "_save_completed_turn", side_effect=OSError("PRIVATE_LOG")):
             first = [json.loads(line) for line in self.chat()]
         self.assertTrue(first[-1]["history_preserved"])
-        workbench = self.server.workbench
         previous = self.api("history")
         with patch.object(self.agent, "chat", side_effect=RuntimeError("PRIVATE_PROVIDER")):
             events = [json.loads(line) for line in self.chat()]
         self.assertFalse(events[-1]["history_preserved"])
         self.assertEqual(self.api("history"), previous)
         self.assertIsNone(self.gate.emit)
-        self.assertEqual(len(workbench._statuses), 1)
+        self.assertEqual([m["status"] for m in previous["messages"] if m["role"] == "tool"],
+                         ["succeeded"])
 
     def test_interrupted_batch_keeps_only_the_latest_statuses_at_the_cache_limit(self):
         self.start()
@@ -417,9 +416,8 @@ class WorkbenchTests(unittest.TestCase):
             if event["type"] == "result":
                 workbench.request("cancel", {})
 
-        with patch("deepseek_agent.web.controller.STATUS_LIMIT", 3):
+        with patch("deepseek_agent.runtime.tool_history.STATUS_LIMIT", 3):
             workbench.chat({"prompt": "停止后续步骤"}, lambda: None, stop_after_first)
-        self.assertEqual(len(workbench._statuses), 3)
         messages = self.api("history")["messages"]
         self.assertEqual(
             [m["status"] for m in messages if m["role"] == "tool"],
@@ -434,39 +432,14 @@ class WorkbenchTests(unittest.TestCase):
             [ToolCallRequest("id", "calculator", "{}")], [TextDelta("失败")],
             [ToolCallRequest("id", "calculator", '{"expression":"1+1"}')], [TextDelta("2")],
         ]
-        with patch("deepseek_agent.web.controller.STATUS_LIMIT", 2):
+        with patch("deepseek_agent.runtime.tool_history.STATUS_LIMIT", 2):
             for expected in (["succeeded"], ["succeeded", "failed"], [None, "failed", "succeeded"]):
                 list(self.chat())
                 rows = [m for m in self.api("history")["messages"] if m["role"] == "tool"]
                 self.assertEqual([m["status"] for m in rows], expected)
                 self.assertEqual(rows[0]["content"], "")
 
-    def test_statuses_require_a_complete_match_with_the_latest_retained_turn(self):
-        self.start()
-        workbench = self.server.workbench
-        self.model.responses = [
-            [ToolCallRequest("a", "calculator", '{"expression":"2+2"}'),
-             ToolCallRequest("b", "calculator", '{"expression":"2+3"}')],
-            [TextDelta("完成")],
-        ]
-        list(self.chat())
-        outcome = self.agent.last_turn_outcome
-        first, last = outcome.tool_records
-        workbench._statuses.clear()
-        for invalid in (
-            replace(outcome, session_id="other"),
-            replace(outcome, history_preserved=False),
-            replace(outcome, tool_records=(replace(first, call_id="wrong"), last)),
-            replace(outcome, tool_records=(replace(first, tool_name="wrong"), last)),
-            replace(outcome, tool_records=(replace(first, model_result="wrong"), last)),
-        ):
-            workbench._remember_statuses(invalid)
-            self.assertFalse(workbench._statuses)
-        self.agent._conversation.add_user("下一轮")
-        workbench._remember_statuses(outcome)
-        self.assertFalse(workbench._statuses)
-
-    def test_page_change_during_status_lookup_does_not_replace_terminal_event(self):
+    def test_chat_does_not_need_a_second_history_page_read_to_record_statuses(self):
         self.start()
         self.model.responses = [
             [ToolCallRequest("id", "calculator", '{"expression":"1+1"}')], [TextDelta("2")]
@@ -474,7 +447,8 @@ class WorkbenchTests(unittest.TestCase):
         with patch.object(self.agent, "history_page", side_effect=ValueError("PRIVATE_PAGE")):
             result = self.server.workbench.chat({"prompt": "计算"}, lambda: None, lambda _: None)
         self.assertEqual(result, {"type": "done", "status": "completed"})
-        self.assertFalse(self.server.workbench._statuses)
+        rows = self.api("history")["messages"]
+        self.assertEqual([m["status"] for m in rows if m["role"] == "tool"], ["succeeded"])
 
     def test_denial_leaves_file_untouched_and_returns_result_to_model(self):
         self.start()

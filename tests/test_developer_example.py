@@ -47,6 +47,18 @@ class DeveloperExampleTests(unittest.TestCase):
         self.assertFalse(settings.workspace_root.exists())
         self.assertFalse(settings.storage_root.exists())
 
+    def test_offline_history_can_page_two_turns_with_the_same_call_id(self):
+        offline_agent = runpy.run_path(str(SCRIPT))["offline_agent"]
+        with offline_agent() as agent:
+            agent.chat("每组 14 份，3 组共多少份？")
+            agent.chat("再算一次")
+            start, rows, statuses = agent.history_page_with_statuses(4)
+            self.assertEqual(statuses, {6: "succeeded"})
+            self.assertEqual(rows[6 - start]["content"], "42")
+            _, earlier, previous = agent.history_page_with_statuses(4, before=start)
+            self.assertEqual(previous, {2: "succeeded"})
+            self.assertEqual(rows[2]["tool_call_id"], earlier[2]["tool_call_id"])
+
     def test_demo_can_stop_on_last_text_and_still_inspect_the_calculation(self):
         demo = runpy.run_path(str(SCRIPT))["run_demo"]
         stop = threading.Event()

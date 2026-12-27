@@ -25,6 +25,7 @@ from deepseek_agent.conversation import Message
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest
 from deepseek_agent.reliability import ModelBudget
+from deepseek_agent.runtime.tool_history import ToolHistory
 from deepseek_agent.tools import ToolRegistry, WriteTextFileTool
 from deepseek_agent.workspace import WorkspaceGuard
 
@@ -502,6 +503,136 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.last_turn_outcome.error_message, "disk full")
         self.assertEqual(agent.run_status, RunStatus.FAILED)
 
+    def test_history_statuses_require_the_same_complete_retained_batch(self) -> None:
+        model = CallbackModel([
+            [ToolCallRequest("a", "calculator", '{"expression":"2+2"}'),
+             ToolCallRequest("b", "calculator", '{"expression":"2+3"}')],
+            [TextDelta("完成")],
+        ])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        outcome = agent.chat("分别计算")
+        first, last = outcome.tool_records
+        messages = agent._conversation.messages
+        cache = ToolHistory()
+        for invalid in (
+            replace(outcome, session_id="other"),
+            replace(outcome, history_preserved=False),
+            replace(outcome, tool_records=(last,)),
+            replace(outcome, tool_records=(first, first, last)),
+            replace(outcome, tool_records=(replace(first, call_id="wrong"), last)),
+            replace(outcome, tool_records=(replace(first, tool_name="wrong"), last)),
+            replace(outcome, tool_records=(replace(first, model_result="wrong"), last)),
+        ):
+            cache.remember(agent.session_id, messages, 1, invalid)
+            self.assertEqual(cache.page(agent.session_id, 0, agent.history()), {})
+        cache.remember(agent.session_id, messages + [{"role": "user", "content": "下一轮"}], 1, outcome)
+        self.assertEqual(cache.page(agent.session_id, 0, agent.history()), {})
+        self.assertEqual(agent.history_page_with_statuses(2)[2], {3: "succeeded"})
+        self.assertEqual(agent.history_page_with_statuses(3, before=3)[2], {2: "succeeded"})
+        self.assertEqual(agent.history_page_with_statuses(3, before=0), (0, [], {}))
+        self.assertEqual(agent.history_page(4), agent.history_page_with_statuses(4)[:2])
+        self.assertNotIn("succeeded", str(self.store.load(agent.session_id).messages))
+
+    def test_status_page_keeps_session_until_messages_and_labels_are_read(self) -> None:
+        calc = ToolCallRequest("id", "calculator", '{"expression":"1+1"}')
+        model = CallbackModel([[calc], [TextDelta("2")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        other = agent.session_id
+        current = agent.start_new_session().id
+        agent.chat("计算")
+        read_page = agent.history_page
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            def read_while_switching(limit, before):
+                page = read_page(limit, before)
+                switch = pool.submit(agent.load_session, other)
+                with self.assertRaisesRegex(RuntimeError, "正在处理对话"):
+                    switch.result(timeout=5)
+                return page
+
+            with patch.object(agent, "history_page", side_effect=read_while_switching):
+                start, messages, statuses = agent.history_page_with_statuses(2)
+        self.assertEqual(agent.session_id, current)
+        self.assertEqual(messages[0]["content"], "2")
+        self.assertEqual(statuses, {start: "succeeded"})
+        agent.load_session(other)
+        self.assertEqual(agent.history_page_with_statuses(2), (0, [], {}))
+
+    def test_clear_and_delete_invalidate_older_statuses_only_after_success(self) -> None:
+        calc = ToolCallRequest("same", "calculator", '{"expression":"2+2"}')
+        model = CallbackModel([[calc], [TextDelta("4")]] * 2 + [[TextDelta("收到")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("第一份计算")
+        original = self.store.load(agent.session_id)
+        second = agent.start_new_session().id
+        agent.chat("第二份计算")
+        expected = {2: "succeeded"}
+        self.assertEqual(agent.history_page_with_statuses(5)[2], expected)
+        with patch.object(self.store, "delete", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                agent.delete_session(original.id)
+        agent.load_session(original.id)
+        with patch.object(self.store, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                agent.clear_conversation()
+        self.assertEqual(agent.history_page_with_statuses(5)[2], expected)
+        agent.clear_conversation()
+        agent.load_session(second)
+        self.assertEqual(agent.history_page_with_statuses(5)[2], expected)
+        # 重新导入完全相同的消息，也不能让已清空或删除的标签复活。
+        self.store.save(original)
+        agent.load_session(original.id)
+        self.assertEqual(agent.history_page_with_statuses(5)[2], {})
+        saved = self.store.load(second)
+        agent.chat("保留当前会话")
+        agent.delete_session(second)
+        self.store.save(saved)
+        agent.load_session(second)
+        self.assertEqual(agent.history_page_with_statuses(5)[2], {})
+
+    def test_reload_drops_stale_or_truncated_results_without_affecting_other_rows(self) -> None:
+        call = ToolCallRequest("id", "calculator", '{"expression":"1+1"}')
+        model = CallbackModel([[call], [TextDelta("2")]] * 3)
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        for _ in range(3):
+            agent.chat("计算")
+        saved = self.store.load(agent.session_id)
+        other = agent.start_new_session().id
+        changed = self.store.load(saved.id)
+        changed.messages[3]["content"] = "外部修改"
+        del changed.messages[9:]
+        self.store.save(changed)
+        agent.load_session(saved.id)
+        self.assertEqual(agent.history_page_with_statuses(20)[2], {6: "succeeded"})
+        agent.load_session(other)
+        self.store.save(saved)
+        agent.load_session(saved.id)
+        self.assertEqual(agent.history_page_with_statuses(20)[2], {6: "succeeded"})
+        # 新实例即使读到相同的会话 ID、位置和正文，也没有本次运行的标签。
+        fresh = Agent(self.settings, model=CallbackModel([]), session_store=self.store)
+        fresh.load_session(saved.id)
+        self.assertEqual(fresh.history_page_with_statuses(20)[2], {})
+
+    def test_same_history_in_another_workspace_or_career_profile_has_no_badges(self) -> None:
+        call = ToolCallRequest("id", "calculator", '{"expression":"1+1"}')
+        model = CallbackModel([[call], [TextDelta("2")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("计算")
+        saved = self.store.load(agent.session_id)
+        for mode in ("general", "career"):
+            root = Path(self.temporary_directory.name) / mode
+            root.mkdir()
+            settings = replace(
+                self.settings, workspace_root=root, storage_root=root, agent_mode=mode,
+                career_profile_id="other",
+            )
+            store = JsonSessionStore(root / "sessions")
+            store.save(saved)
+            other = Agent(settings, model=CallbackModel([]), session_store=store)
+            self.assertEqual(other.session_id, agent.session_id)
+            self.assertEqual(other.history_page_with_statuses(5)[2], {})
+        self.assertEqual(agent.history_page_with_statuses(5)[2], {2: "succeeded"})
+
     def test_failed_clear_keeps_memory_and_disk_unchanged(self) -> None:
         model = CallbackModel([[TextDelta("回答")]])
         agent = Agent(self.settings, model=model, session_store=self.store)
@@ -573,6 +704,7 @@ class AgentApiTests(unittest.TestCase):
                 (agent.start_new_session, ()), (agent.delete_session, (current,)),
                 (agent.save_session, ()), (agent.rename_session, (current, "重命名")),
                 (agent.move_session, (current, project.id)), (agent.delete_project, (project.id,)),
+                (agent.history_page_with_statuses, (5,)),
                 (agent.chat, ("不能插入新问题",)),
             ):
                 with self.subTest(operation=operation.__name__), self.assertRaisesRegex(

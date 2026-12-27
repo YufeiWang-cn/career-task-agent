@@ -38,6 +38,7 @@ from ..timekeeping import CHINA_TIMEZONE_NAME
 from .contracts import RunContext
 from .dependencies import RuntimeDependencies
 from .interruption import interruption_message, pending_requests
+from .tool_history import ToolHistory
 
 
 class AgentCancelledError(RuntimeError):
@@ -121,6 +122,7 @@ class AgentRuntime:
         self._plan_runtime.restore(self._sessions.current.plan)
         self._last_turn_history_preserved = False
         self._last_turn_outcome: TurnOutcome | None = None
+        self._tool_history = ToolHistory()
         self._run_status_lock = threading.Lock()
         self._conversation_lock = threading.Lock()
         self._run_status = RunStatus.IDLE
@@ -754,6 +756,7 @@ class AgentRuntime:
             session_id=self.session_id,
         )
         self._last_turn_outcome = outcome
+        self._tool_history.remember(self.session_id, self._conversation.messages, checkpoint, outcome)
         self._set_run_status(status)
         if not self._turn_state.has_side_effects or self._turn_state.side_effects_saved:
             self._record_turn_finished_safely(outcome)
@@ -1030,6 +1033,14 @@ class AgentRuntime:
     def history_page(self, limit: int, before: int | None = None) -> tuple[int, list[Message]]:
         return self._conversation.history_page(limit, before)
 
+    def history_page_with_statuses(
+        self, limit: int, before: int | None = None
+    ) -> tuple[int, list[Message], dict[int, str]]:
+        """空闲时读取同一会话的一页历史及工具状态。状态以消息绝对位置为键。"""
+        with self._exclusive_conversation():
+            start, messages = self.history_page(limit, before)
+            return start, messages, self._tool_history.page(self.session_id, start, messages)
+
     def list_sessions(self) -> list[Session]:
         return self._sessions.list_sessions()
 
@@ -1062,6 +1073,7 @@ class AgentRuntime:
     def load_session(self, session_id: str) -> Session:
         with self._exclusive_conversation():
             session = self._sessions.load_session(session_id, self._current_plan)
+            self._tool_history.reconcile(session.id, self._conversation.messages)
             self._plan_runtime.restore(session.plan)
             return session
 
@@ -1080,6 +1092,7 @@ class AgentRuntime:
 
     def _discard_session_outcome(self, session_id: str) -> None:
         """仅在所属会话成功清空或删除后释放轮次记录，不重置运行累计和批次额度。"""
+        self._tool_history.discard(session_id)
         if self._last_turn_outcome is None or self._last_turn_outcome.session_id != session_id:
             return
         self._last_turn_outcome = None

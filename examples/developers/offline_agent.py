@@ -1,7 +1,8 @@
 """从源码运行一轮离线对话。脚本模型提出请求，真实计算器返回结果。"""
 
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -32,12 +33,9 @@ class ScriptedModel:
             )
 
 
-def run_demo(
-    *,
-    on_event: Callable[[AgentEvent], None] | None = None,
-    on_text: Callable[[str], None] | None = None,
-    should_cancel: Callable[[], bool] | None = None,
-) -> TurnOutcome:
+@contextmanager
+def offline_agent() -> Iterator[Agent]:
+    """在临时工作区里复用同一个计算器 Agent，离开时清理会话和文件。"""
     with TemporaryDirectory() as directory:
         root = Path(directory)
         workspace = root / "workspace"
@@ -50,7 +48,16 @@ def run_demo(
             workspace_root=workspace,
             storage_root=root / "state",
         )
-        agent = Agent(settings, model=ScriptedModel(), tools=ToolRegistry([CalculatorTool()]))
+        yield Agent(settings, model=ScriptedModel(), tools=ToolRegistry([CalculatorTool()]))
+
+
+def run_demo(
+    *,
+    on_event: Callable[[AgentEvent], None] | None = None,
+    on_text: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> TurnOutcome:
+    with offline_agent() as agent:
         return agent.chat(
             "3 个小组，每组需要 14 份材料，一共要准备多少份？",
             on_event=on_event,

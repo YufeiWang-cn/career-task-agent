@@ -146,7 +146,7 @@ class Transcript(QTextBrowser):
         remaining = bar.maximum() - bar.value()
         if earlier:
             self.limit += self.page_size
-        self.start, messages = agent.history_page(self.limit)
+        self.start, messages, statuses = agent.history_page_with_statuses(self.limit)
         self.clear()
         self.streaming = False
         self.details.clear()
@@ -163,23 +163,6 @@ class Transcript(QTextBrowser):
                         for call in request.get("tool_calls") or ():
                             calls[call.get("id")] = call.get("function", {}).get("arguments", "")
                     break
-        last = agent.last_turn_outcome
-        statuses: dict[int, str] = {}
-        if last and last.tool_records and last.session_id == agent.session_id:
-            # 只将已核对的上轮状态附在本轮对应的位置，不按跨轮可重复的 ID 猜测。
-            positions = [i for i, m in enumerate(messages) if m["role"] == "user"]
-            end = positions[-1] if positions else 0
-            tools = [i for i in range(end, len(messages)) if messages[i]["role"] == "tool"]
-            # 最新一轮跨页时，可见工具是该轮记录的尾部。
-            records = last.tool_records
-            if not positions and tools:
-                records = records[-len(tools):]
-            if len(tools) == len(records):
-                for i, record in zip(tools, records):
-                    if (messages[i].get("name") == record.tool_name
-                            and messages[i].get("tool_call_id") == record.call_id
-                            and messages[i].get("content") == record.model_result):
-                        statuses[i] = record.status.value
         cursor = QTextCursor(self.document())
         cursor.beginEditBlock()
         for i, message in enumerate(messages):
@@ -202,7 +185,7 @@ class Transcript(QTextBrowser):
                 args = calls.pop(message.get("tool_call_id"), "")
                 name = str(message.get("name") or "工具")
                 badge = ""
-                if style := _TOOL_STATES.get(statuses.get(i, "")):
+                if style := _TOOL_STATES.get(statuses.get(self.start + i, "")):
                     state, color, background = style
                     badge = (
                         f' <span style="background-color:{background};color:{color};'

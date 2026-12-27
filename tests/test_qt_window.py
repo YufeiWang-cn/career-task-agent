@@ -846,6 +846,14 @@ class WorkspaceTests(WorkspaceCase):
 
     def test_same_tool_result_in_another_session_does_not_inherit_the_last_badge(self):
         calc = ToolCallRequest("same", "calculator", '{"expression":"6*7"}')
+        # 旧会话只有消息，没有本实例的执行记录。三次计算的调用 ID 和结果相同。
+        imported = self.agent.session_id
+        history = self.agent._conversation
+        history.add_user("已有的计算")
+        history.add_assistant_tool_calls([calc.as_message_dict()])
+        history.add_tool_result("same", "calculator", "42")
+        history.add_assistant("42")
+        self.win.new_session()
         self.model.responses.extend([(calc,), (TextDelta("42"),)] * 2)
         first = self.agent.session_id
         self.send("第一份计算")
@@ -857,6 +865,10 @@ class WorkspaceTests(WorkspaceCase):
         self.win.sidebar.open_session(first)
         self.win.load_earlier()
         self.assertIn("第一份计算", self.win.log.toPlainText())
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.assertIn("calculator 成功", self.win.log.toPlainText())
+        self.win.sidebar.open_session(imported)
+        self.assertIn("已有的计算", self.win.log.toPlainText())
         self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
         self.assertNotIn("calculator 成功", self.win.log.toPlainText())
 
