@@ -9,7 +9,7 @@ from uuid import uuid4
 from ..agent import Agent, AgentCancelledError
 from ..career.commands import GetReview, RecallMemory
 from ..career.rendering import render_review
-from ..memory import SessionConflictError
+from ..memory import ProjectStoreError, SessionConflictError, SessionStoreError
 from ..runtime import AgentEvent, AgentEventType
 from ..tools import Tool
 
@@ -116,10 +116,12 @@ class Workbench:
         self._gate = gate
         self._lock = Lock()
         self._pending_copy: tuple[str, str] | None = None
+        self._pending_save: tuple[str, str] | None = None
 
     def _offer_copy(self) -> tuple[str, str]:
         """同一份未保存内容共用一次机会，多个标签页只能成功另存一次。"""
         session_id = self._agent.session_id
+        self._pending_save = None
         if self._pending_copy is None or self._pending_copy[0] != session_id:
             self._pending_copy = session_id, uuid4().hex
         return self._pending_copy
@@ -182,9 +184,56 @@ class Workbench:
             messages.append(row)
         return dict(before=start, messages=messages)
 
+    def _save_state(self) -> Payload:
+        """只在工作台持锁且 Agent 已空闲时读取。多个标签页共用同一轮的保存标识。"""
+        if not self._agent.has_unsaved_changes:
+            self._pending_save = None
+            return {"unsaved": False}
+        source = self._agent.session_id
+        if self._pending_copy and self._pending_copy[0] == source:
+            return dict(unsaved=True, copy_id=self._pending_copy[1])
+        if not self._pending_save or self._pending_save[0] != source:
+            self._pending_save = source, uuid4().hex
+        return dict(unsaved=True, save_id=self._pending_save[1])
+
+    def _terminal(self, **event: Any) -> Payload:
+        # 正常落盘的轮次沿用原有终态。即使随后列表刷新失败，也要告知未保存状态。
+        status = self._save_state()
+        if status["unsaved"]:
+            event.update(status)
+        return event
+
+    def _sessions(self) -> list[Payload]:
+        projects = {p.id: p.name for p in self._agent.list_projects()}
+        return [
+            dict(id=s.id, title=s.title, project=projects.get(s.project_id or "", ""))
+            for s in self._agent.list_sessions(include_messages=False)
+        ]
+
+    def _save(self, data: Payload) -> Payload:
+        source = _required(data, "expected_session_id")
+        save_id = _required(data, "save_id")
+        if self._pending_save != (source, save_id):
+            raise BusyError("待保存的内容已变化，请重新核对当前会话。")
+        try:
+            saved = self._agent.save_session()
+        except OSError:
+            # 本地文件超时也要返回错误，不能被 HTTP 层误判为浏览器断开连接。
+            raise SessionStoreError("会话写入失败。") from None
+        self._pending_save = None
+        result: Payload = dict(session_id=source, title=self._agent.session_title, saved=saved, unsaved=False)
+        try:
+            result["sessions"] = self._sessions()
+        except (OSError, SessionStoreError, ProjectStoreError):
+            # 保存已经完成，列表独立刷新失败不应让用户再次写入。
+            pass
+        return result
+
     def _state(self, data: Payload) -> Payload:
         agent = self._agent
         action = data.get("action")
+        if action == "save":
+            return self._save(data)
         if action == "new":
             agent.start_new_session()
         elif action == "load":
@@ -202,20 +251,22 @@ class Workbench:
         if action in ("new", "load", "save-copy"):
             # 切换已提交。即使后续列表读取失败或响应丢失，旧操作也不能再用。
             self._pending_copy = None
-        projects = {p.id: p.name for p in agent.list_projects()}
-        sessions = [
-            dict(id=s.id, title=s.title, project=projects.get(s.project_id or "", ""))
-            for s in agent.list_sessions(include_messages=False)
-        ]
-        result = dict(
+            self._pending_save = None
+        save_state = self._save_state()
+        try:
+            sessions = self._sessions()
+        except (OSError, SessionStoreError, ProjectStoreError):
+            # 只读同步时，侧栏暂不可用也不能挡住当前对话和保存入口。
+            if action is not None or not save_state["unsaved"]:
+                raise
+            sessions = []
+            save_state["sessions_unavailable"] = True
+        return dict(
             session_id=agent.session_id, title=agent.session_title, sessions=sessions,
             model=agent.model_name, models=agent.available_models, career=agent.career_enabled,
             plan=agent.current_plan.to_dict() if agent.current_plan else None,
-            warnings=[issue.message for issue in agent.recovery_issues], **self._history(),
+            warnings=[issue.message for issue in agent.recovery_issues], **self._history(), **save_state,
         )
-        if self._pending_copy and self._pending_copy[0] == agent.session_id:
-            result["copy_id"] = self._pending_copy[1]
-        return result
 
     def _reports(self, data: Payload) -> Payload:
         app = self._agent.career_application
@@ -246,6 +297,7 @@ class Workbench:
             def forward(event: AgentEvent) -> None:
                 if event.type is AgentEventType.TURN_STARTED:
                     self._pending_copy = None
+                    self._pending_save = None
                 payload = _present_event(event)
                 if payload is not None:
                     send(payload)
@@ -257,10 +309,10 @@ class Workbench:
                 outcome = self._agent.chat(
                     prompt, on_event=forward, should_cancel=self._gate.cancelled.is_set
                 )
-                return dict(type="done", status=outcome.status.value)
+                return self._terminal(type="done", status=outcome.status.value)
             except AgentCancelledError as exc:
-                return dict(type="done", status="cancelled",
-                            history_preserved=exc.tool_records_preserved)
+                return self._terminal(type="done", status="cancelled",
+                                      history_preserved=exc.tool_records_preserved)
             except Exception as error:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
                 latest = self._agent.last_turn_outcome
@@ -276,21 +328,21 @@ class Workbench:
                         and latest.history_preserved
                     )
                 if not isinstance(error, SessionConflictError):
-                    return dict(type="error", history_preserved=preserved,
-                                message="本轮未完成，请核对历史记录和本地运行日志。")
+                    return self._terminal(type="error", history_preserved=preserved,
+                                          message="本轮未完成，请核对历史记录和本地运行日志。")
                 if error.pending:
                     message = "本地对话尚未保存，问题未发送"
                     if preserved:
                         message = "本轮尚未保存，请先核对工具结果"
                     elif error.during_turn:
                         message = "会话在执行期间发生变化，本轮未保存"
-                    return dict(type="error", history_preserved=preserved,
-                                message=message, copy_id=self._offer_copy()[1])
+                    self._offer_copy()
+                    return self._terminal(type="error", history_preserved=preserved, message=message)
                 reason = (
                     "会话在执行期间变化或无法读取。" if error.during_turn
                     else "会话有变化或无法读取，问题未发送。"
                 )
-                return dict(type="error", history_preserved=preserved,
-                            message=reason + "请核对记录后重新选择会话。")
+                return self._terminal(type="error", history_preserved=preserved,
+                                      message=reason + "请核对记录后重新选择会话。")
             finally:
                 self._gate.finish()

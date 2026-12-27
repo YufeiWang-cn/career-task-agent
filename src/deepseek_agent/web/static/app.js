@@ -9,6 +9,7 @@ const messages = $("messages");
 const field = $("prompt");
 const approval = $("approval");
 const library = $("library");
+const saveHint = $("save-hint").textContent;
 let state;
 let busy = false;
 let activeRequest = null;
@@ -51,6 +52,7 @@ $("notice").querySelector("button").onclick = () => notice();
 
 function offerCopy(id, title) {
   state.copy_id = id;
+  delete state.save_id;
   $("recovery-title").textContent = title;
   needsSelection = false;
   notice();
@@ -83,6 +85,14 @@ function actions() {
   $("new").disabled = locked;
   $("recovery").hidden = !state?.copy_id || needsSelection;
   $("save-copy").disabled = locked || $("recovery").hidden;
+  const hideRetry = !state?.save_id || Boolean(state.copy_id) || needsSelection;
+  if ($("unsaved").hidden !== hideRetry) {
+    const follow = atBottom();
+    $("unsaved").hidden = hideRetry;
+    if (follow && messages.childElementCount) bottom();
+    else viewport.onscroll();
+  }
+  $("retry-save").disabled = locked || hideRetry;
   for (const id of ["models", "reports", "earlier"]) $(id).disabled = locked || needsSelection;
   $("sessions").inert = locked;
   $("suggestions").inert = locked || needsSelection;
@@ -138,7 +148,8 @@ function renderSessions() {
     current.onclick = () => change();
     buttons.unshift(current);
   }
-  $("sessions").replaceChildren(...(buttons.length ? buttons : [el("p", query ? "没有匹配的会话" : "还没有历史会话")]));
+  const empty = state.sessions_unavailable ? "会话列表暂时无法刷新" : query ? "没有匹配的会话" : "还没有历史会话";
+  $("sessions").replaceChildren(...(buttons.length ? buttons : [el("p", empty)]));
 }
 $("filter").oninput = () => { if (state) renderSessions(); };
 
@@ -182,6 +193,7 @@ function render(next, keepHistory = false) {
   if (next.copy_id && next.copy_id !== state?.copy_id) {
     $("recovery-title").textContent = "本地对话尚未保存，请核对记录";
   }
+  if (next.save_id !== state?.save_id) $("save-hint").textContent = saveHint;
   state = next;
   $("title").textContent = state.title || "新建会话";
   $("models").replaceChildren(...state.models.map(name => new Option(name, name)));
@@ -240,20 +252,64 @@ async function checkCopyResult() {
   }
 }
 
+function savedMetadata(next) {
+  // 不重建对话、折叠工具或重新打开会话，保留翻页位置和输入框选区。
+  delete state.save_id;
+  state.unsaved = false;
+  state.title = next.title;
+  $("title").textContent = state.title || "新建会话";
+  if (next.sessions) {
+    state.sessions = next.sessions;
+    state.sessions_unavailable = false;
+  }
+  const current = state.sessions.find(item => item.id === state.session_id);
+  if (current) current.title = next.title;
+  $("workspace").textContent = current?.project || (state.career ? "求职工作区" : "本地工作区");
+  renderSessions();
+}
+
+async function checkSaveResult() {
+  // 写入后响应可能丢失。只读取状态，不自动重试或接受其他轮次的保存标识。
+  const current = await api("state").catch(() => null);
+  if (!current) {
+    $("save-hint").textContent = "暂时无法确认保存结果，请保留本机服务并核对会话。";
+  } else if (current.session_id !== state.session_id || current.save_id !== state.save_id) {
+    state.sessions = current.sessions;
+    requireSelection("保存状态已变化，请核对最新记录。");
+  } else {
+    $("save-hint").textContent = "请检查可用空间和目录权限后重试。";
+  }
+}
+
 async function change(action, value) {
   const copying = action === "save-copy";
+  const saving = action === "save";
   if (busy || (copying && (!state?.copy_id || needsSelection))) return;
+  if (saving && (!state?.save_id || state.copy_id || needsSelection)) return;
   const source = state?.session_id;
   const draft = field.value;
+  let feedback = "";
   busy = true;
-  notice();
+  if (saving) $("activity").textContent = "正在保存…";
+  else notice();
   actions();
   try {
     if (source) drafts.set(source, draft);
     const next = await api("state", {
       action, value, expected_session_id: action && !needsSelection ? source : undefined,
       copy_id: copying ? state.copy_id : undefined,
+      save_id: saving ? state.save_id : undefined,
     });
+    if (saving) {
+      if (next.session_id !== source) {
+        requireSelection("工作台已切换会话。");
+        return;
+      }
+      savedMetadata(next);
+      feedback = next.saved ? "会话已保存。" : "当前会话没有待保存的修改。";
+      if (!next.sessions) feedback += "会话列表暂时无法刷新。";
+      return;
+    }
     if (action === "model") {
       if (next.session_id !== state.session_id) {
         requireSelection("工作台已切换会话。");
@@ -280,9 +336,10 @@ async function change(action, value) {
     field.value = drafts.get(state.session_id) || "";
   } catch (error) {
     if (error.status === 409 && error.copyId && source && error.sessionId === source) {
-      offerCopy(error.copyId, "本地对话尚未保存，未切换会话");
+      offerCopy(error.copyId, saving ? "原会话已变化，未覆盖其他窗口的内容" : "本地对话尚未保存，未切换会话");
     } else if (copying) await checkCopyResult();
     else if (state && error.status === 409) requireSelection(error.message);
+    else if (saving) await checkSaveResult();
     else notice(error.message);
     if (state) $("models").value = state.model;
     else {
@@ -292,13 +349,14 @@ async function change(action, value) {
     }
   } finally {
     busy = false;
-    $("activity").textContent = !state ? "连接失败，请刷新页面重试" : needsSelection ? "请重新选择会话" : "";
+    $("activity").textContent = !state ? "连接失败，请刷新页面重试" : needsSelection ? "请重新选择会话" : feedback;
     actions();
     if (!state) $("sessions").inert = false;
-    if (action && !mobile.matches && !needsSelection) field.focus({ preventScroll: true });
+    if (action && !saving && !mobile.matches && !needsSelection) field.focus({ preventScroll: true });
   }
 }
 $("new").onclick = () => change("new");
+$("retry-save").onclick = () => change("save");
 $("save-copy").onclick = () => change("save-copy");
 $("models").onchange = () => change("model", $("models").value);
 $("earlier").onclick = async () => {
@@ -485,6 +543,9 @@ $("composer").onsubmit = async event => {
   bottom();
   try {
     const outcome = await stream(prompt, activeRequest);
+    state.unsaved = Boolean(outcome.unsaved);
+    state.save_id = outcome.save_id;
+    $("save-hint").textContent = saveHint;
     if (outcome.type === "error" || outcome.status === "cancelled") {
       if (outcome.history_preserved === false) field.value = prompt;
       if (outcome.copy_id) {
@@ -514,7 +575,8 @@ $("composer").onsubmit = async event => {
     try {
       if (admitted) await syncHistory();
     } catch (error) {
-      requireSelection("会话同步失败，请核对本轮结果。" + error.message);
+      const pending = state.unsaved ? "会话尚未保存，请保留本机服务。" : "";
+      requireSelection(pending + "会话同步失败，请核对本轮结果。" + error.message);
     }
     busy = false;
     $("activity").textContent = needsSelection ? "请重新选择会话" : "";

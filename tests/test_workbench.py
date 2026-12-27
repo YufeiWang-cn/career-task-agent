@@ -225,6 +225,8 @@ class WorkbenchTests(unittest.TestCase):
         stream, ticket = self.pending_write()
         self.api("chat", {"prompt": "并发"}, status=409)
         self.api("state", {"action": "new"}, status=409)
+        busy = dict(action="save", expected_session_id=self.agent.session_id, save_id="busy")
+        self.api("state", busy, status=409)
         self.api("confirm", {"id": "expired", "allow": True}, status=400)
         self.api("confirm", {"id": ticket, "allow": "yes"}, status=400)
         decision = {"id": ticket, "allow": True}
@@ -442,6 +444,125 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.model.calls, 1)
         self.assertEqual(peer.load(changed.id), changed)
 
+    def _unsaved_text(self, reply):
+        self.model.responses = [[TextDelta(reply)]]
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("PRIVATE_DISK")):
+            with self.assertLogs(level="WARNING"):
+                events = [json.loads(line) for line in self.chat()]
+        terminal = events[-1]
+        self.assertEqual((terminal["type"], terminal["status"]), ("done", "completed"))
+        self.assertTrue(terminal["unsaved"])
+        self.assertTrue(terminal["save_id"])
+        self.assertNotIn("PRIVATE_DISK", str(events))
+        state = self.api("state")
+        self.assertTrue(state["unsaved"])
+        self.assertEqual(state["save_id"], terminal["save_id"])
+        self.assertNotIn("copy_id", state)
+        return dict(action="save", expected_session_id=state["session_id"], save_id=state["save_id"])
+
+    def test_save_retry_requires_exact_session_and_ticket_without_returning_history(self):
+        self.start()
+        peer = JsonSessionStore(self.root / "sessions")
+        original = peer.load(self.agent.session_id)
+        initial = self.api("state")
+        self.assertFalse(initial["unsaved"])
+        self.assertNotIn("save_id", initial)
+        request = self._unsaved_text("PRIVATE_REPLY")
+        for field in ("save_id", "expected_session_id"):
+            self.api("state", {k: v for k, v in request.items() if k != field}, status=400)
+        self.api("state", dict(request, expected_session_id=original.id[:8]), status=409)
+        self.api("state", dict(request, save_id="wrong"), status=409)
+        self.assertEqual(peer.load(original.id), original)
+        with patch.object(
+            self.agent, "history_page_with_statuses", side_effect=AssertionError("不应重读消息")
+        ):
+            saved = self.api("state", request)
+        self.assertTrue(saved["saved"])
+        self.assertFalse(saved["unsaved"])
+        self.assertEqual(saved["session_id"], original.id)
+        self.assertEqual(saved["title"], self.agent.session_title)
+        self.assertEqual([s["id"] for s in saved["sessions"]], [original.id])
+        self.assertNotIn("messages", saved)
+        self.assertNotIn("PRIVATE_", str(saved))
+        self.assertEqual(peer.load(original.id).messages[1:], self.agent.history())
+        self.assertNotIn("save_id", self.api("state"))
+        self.api("state", request, status=409)
+        self.assertEqual(self.model.calls, 1)
+
+    def test_failed_write_keeps_ticket_but_failed_list_after_write_consumes_it(self):
+        self.start()
+        request = self._unsaved_text("本地回复")
+        for error in (OSError("PRIVATE_PATH"), TimeoutError("PRIVATE_TIMEOUT")):
+            with self.subTest(error=type(error).__name__), patch.object(JsonSessionStore, "save", side_effect=error):
+                failure = self.api("state", request, status=500)
+            self.assertNotIn("PRIVATE_", str(failure))
+            self.assertEqual(self.api("state")["save_id"], request["save_id"])
+        with patch.object(self.agent, "list_projects", side_effect=OSError("PRIVATE_PROJECTS")):
+            saved = self.api("state", request)
+        self.assertTrue(saved["saved"])
+        self.assertFalse(saved["unsaved"])
+        self.assertNotIn("sessions", saved)
+        self.assertNotIn("PRIVATE_", str(saved))
+        self.api("state", request, status=409)
+        peer = JsonSessionStore(self.root / "sessions")
+        self.assertEqual(peer.load(self.agent.session_id).messages[1:], self.agent.history())
+        self.assertEqual(self.model.calls, 1)
+
+    def test_unavailable_sidebar_does_not_hide_unsaved_reply_or_retry(self):
+        self.start()
+        request = self._unsaved_text("保留这条回答")
+        with patch.object(self.agent, "list_sessions", side_effect=OSError("PRIVATE_LIST")):
+            current = self.api("state")
+            self.assertTrue(current["sessions_unavailable"])
+            self.assertEqual(current["sessions"], [])
+            self.assertEqual(current["save_id"], request["save_id"])
+            self.assertEqual(current["messages"][-1]["content"], "保留这条回答")
+            result = self.api("state", request)
+        self.assertNotIn("PRIVATE_LIST", str((current, result)))
+        self.assertTrue(result["saved"])
+        self.assertFalse(self.api("state")["unsaved"])
+        self.assertEqual(self.model.calls, 1)
+
+    def test_old_save_ticket_cannot_save_a_later_turn_or_follow_a_session_switch(self):
+        self.start()
+        first = self._unsaved_text("第一条回复")
+        second = self._unsaved_text("第二条回复")
+        self.assertNotEqual(first["save_id"], second["save_id"])
+        self.api("state", first, status=409)
+        self.assertTrue(self.agent.has_unsaved_changes)
+        self.assertEqual(self.api("state")["save_id"], second["save_id"])
+        original = self.agent.session_id
+        other = self.api("state", {"action": "new"})
+        self.assertFalse(other["unsaved"])
+        self.api("state", second, status=409)
+        restored = self.api("state", {"action": "load", "value": original})
+        self.assertEqual(restored["messages"][-1]["content"], "第二条回复")
+        self.assertNotIn("save_id", restored)
+        self.api("state", second, status=409)
+        self.assertEqual(self.model.calls, 2)
+
+    def test_save_retry_after_tool_write_failure_does_not_repeat_tool_or_model(self):
+        self.start()
+        self.model.responses = [
+            [ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')], [TextDelta("42")],
+        ]
+        with patch.object(JsonSessionStore, "save", side_effect=OSError("PRIVATE_PATH")):
+            events = [json.loads(line) for line in self.chat()]
+        terminal = events[-1]
+        self.assertEqual(terminal["type"], "error")
+        self.assertTrue(terminal["history_preserved"])
+        self.assertTrue(terminal["unsaved"])
+        self.assertNotIn("PRIVATE_", str(events))
+        history = self.api("history")
+        statuses = [m["status"] for m in history["messages"] if m["role"] == "tool"]
+        self.assertEqual(statuses, ["succeeded"])
+        saved = self.api("state", dict(
+            action="save", expected_session_id=self.agent.session_id, save_id=terminal["save_id"],
+        ))
+        self.assertTrue(saved["saved"])
+        self.assertEqual(self.api("history"), history)
+        self.assertEqual(self.model.calls, 2)
+
     def _pending_local_turn(self):
         self.start()
         self.model.responses = [
@@ -460,6 +581,30 @@ class WorkbenchTests(unittest.TestCase):
         peer.save(changed)
         return peer, changed
 
+    def test_save_conflict_invalidates_retry_and_offers_one_copy_preserving_both_versions(self):
+        peer, changed = self._pending_local_turn()
+        local = self.agent.history()
+        save_id = self.api("state")["save_id"]
+        request = dict(action="save", expected_session_id=changed.id, save_id=save_id)
+        conflict = self.api("state", request, status=409)
+        self.assertNotIn("PRIVATE_", str(conflict))
+        self.assertEqual(conflict["session_id"], changed.id)
+        state = self.api("state")
+        self.assertTrue(state["unsaved"])
+        self.assertNotIn("save_id", state)
+        self.assertEqual(state["copy_id"], conflict["copy_id"])
+        self.api("state", request, status=409)
+        self.assertEqual(peer.list_sessions(), [changed])
+        copied = self.api("state", dict(
+            action="save-copy", expected_session_id=changed.id, copy_id=conflict["copy_id"],
+        ))
+        self.assertFalse(copied["unsaved"])
+        self.assertNotIn("save_id", copied)
+        self.assertEqual(peer.load(changed.id), changed)
+        self.assertEqual(peer.load(copied["session_id"]).messages[1:], local)
+        self.assertEqual(len(peer.list_sessions()), 2)
+        self.assertEqual(self.model.calls, 2)
+
     def test_pending_copy_is_bound_to_original_session_and_consumed_only_once(self):
         peer, changed = self._pending_local_turn()
         local = self.agent.history()
@@ -467,6 +612,8 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(terminal["type"], "error")
         self.assertFalse(terminal["history_preserved"])
         ticket = terminal["copy_id"]
+        self.assertTrue(terminal["unsaved"])
+        self.assertNotIn("save_id", terminal)
         self.assertIsInstance(ticket, str)
         self.assertTrue(ticket)
         self.assertEqual(self.api("state")["copy_id"], ticket)

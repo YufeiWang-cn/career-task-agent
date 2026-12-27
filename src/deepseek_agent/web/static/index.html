@@ -79,6 +79,13 @@
     <section id="dock">
       <button id="latest" class="icon" aria-label="回到最新消息" hidden><svg><use href="#down"/></svg></button>
       <div id="notice" role="alert" hidden><span></span><button class="icon" aria-label="关闭提示"><svg><use href="#close"/></svg></button></div>
+      <section id="unsaved" hidden aria-labelledby="save-title">
+        <div role="status">
+          <strong id="save-title">当前会话尚未保存</strong>
+          <p id="save-hint">请勿停止服务。重试不会重发问题。</p>
+        </div>
+        <button id="retry-save" type="button" class="secondary" disabled aria-describedby="save-hint">重试保存</button>
+      </section>
       <section id="recovery" hidden aria-labelledby="recovery-title">
         <div role="status">
           <strong id="recovery-title">本地对话尚未保存</strong>
