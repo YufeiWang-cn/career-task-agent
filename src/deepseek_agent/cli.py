@@ -1,6 +1,7 @@
 """实现 Agent 的交互式命令行界面和会话管理命令。"""
 
 import json
+import sys
 from dataclasses import replace
 
 from .agent import Agent, AgentCancelledError
@@ -38,33 +39,34 @@ class CliApplication:
         self._agent = agent
         self._running = True
 
-    def run(self) -> None:
+    def run(self) -> int:
+        """交互退出失败时保留命令循环。输入结束且无法保存时返回 1。"""
         self._print_welcome()
         self._print_recovery_issues()
 
         while self._running:
             try:
                 prompt = input("\n您：").strip()
-            except (EOFError, KeyboardInterrupt):
-                self._save_session_safely()
-                print("\n对话已结束。")
-                break
+            except KeyboardInterrupt:
+                print()
+                prompt = "/exit"
+            except EOFError:
+                print()
+                return 0 if self._request_exit(end_of_input=True) else 1
 
             if not prompt:
                 continue
             if self.handle_command(prompt):
                 continue
             self._chat(prompt)
+        return 0
 
     def handle_command(self, prompt: str) -> bool:
         """处理命令行命令；普通对话文本返回 ``False``。"""
         command = prompt.lower()
 
         if command in EXIT_COMMANDS:
-            if not self._save_session_safely():
-                return True
-            print("对话已结束。")
-            self._running = False
+            self._request_exit()
             return True
         if command == "/help":
             self._print_help()
@@ -83,8 +85,8 @@ class CliApplication:
         if command == "/save-copy":
             try:
                 session = self._agent.save_session_copy()
-            except (OSError, SessionStoreError) as error:
-                print(f"另存副本失败：{error}")
+            except (OSError, SessionStoreError):
+                print("另存副本失败，已保留当前会话。请检查存储空间和写入权限后重试 /save-copy。")
             else:
                 print(f"已切换到会话副本：{session.id[:8]}")
             return True
@@ -256,11 +258,29 @@ class CliApplication:
         else:
             print(f"已创建新会话：{session.id[:8]}")
 
-    def _save_session_safely(self, success_message: bool = False) -> bool:
+    def _request_exit(self, *, end_of_input: bool = False) -> bool:
+        if not self._save_session_safely(end_of_input=end_of_input):
+            return False
+        self._running = False
+        print("对话已结束。")
+        return True
+
+    def _save_session_safely(
+        self, *, success_message: bool = False, end_of_input: bool = False,
+    ) -> bool:
         try:
             saved = self._agent.save_session()
         except (OSError, SessionStoreError) as error:
-            print(f"会话保存失败：{error}")
+            if end_of_input:
+                # 输入已关闭，无法再接受恢复命令，也不能擅自另存副本。
+                reason = "会话版本冲突或无法核对原文件" if isinstance(error, SessionConflictError) else "会话写入失败"
+                print(f"输入已结束，{reason}。本地修改未保存，请核对已执行的操作。", file=sys.stderr)
+            elif isinstance(error, SessionConflictError):
+                print(f"会话保存失败。{error}")
+                if error.pending:
+                    print("使用 /save-copy 另存本地副本。")
+            else:
+                print("会话保存失败，仍在当前会话。请检查存储空间和写入权限后重试 /save。")
             return False
         if success_message:
             message = "会话已保存" if saved else "本地没有待保存的修改"
@@ -345,7 +365,7 @@ class CliApplication:
             "  /plan         查看当前任务计划\n"
             "  /model        查看当前模型\n"
             "  /tools        查看可用工具\n"
-            "  /exit         退出程序\n"
+            "  /exit         保存并退出，等待输入时按 Ctrl+C 效果相同。保存失败可继续操作\n"
             "求职模式：/resume [路径] 导入或粘贴简历；/jd [路径] 导入岗位描述\n"
             "  /diagnose 简历诊断；/match 岗位分析；/interview 模拟面试\n"
             "  /memory 查看长期记忆；/forget <事实 ID> 删除事实\n"
@@ -433,7 +453,7 @@ class CliApplication:
         return f"助手：{message.get('content') or ''}"
 
 
-def main(mode: str | None = None) -> None:
+def main(mode: str | None = None) -> int:
     """启动 DeepSeek Agent 命令行界面。"""
     settings = Settings.from_env()
     if mode is not None:
@@ -442,12 +462,12 @@ def main(mode: str | None = None) -> None:
         PROJECT_ROOT / "logs" / "agent.log",
         settings.log_level,
     )
-    CliApplication(Agent(settings, logger=logger)).run()
+    return CliApplication(Agent(settings, logger=logger)).run()
 
 
-def career_main() -> None:
-    main(mode="career")
+def career_main() -> int:
+    return main(mode="career")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

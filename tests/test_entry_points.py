@@ -17,6 +17,7 @@ class EntryPointTests(unittest.TestCase):
         logger = Mock()
         agent = Mock()
         application = Mock()
+        application.run.return_value = 1
 
         with (
             patch.object(cli.Settings, "from_env", return_value=settings),
@@ -28,11 +29,16 @@ class EntryPointTests(unittest.TestCase):
                 return_value=application,
             ) as application_class,
         ):
-            cli.main()
+            self.assertEqual(cli.main(), 1)
 
         agent_class.assert_called_once_with(settings, logger=logger)
         application_class.assert_called_once_with(agent)
         application.run.assert_called_once_with()
+
+    def test_career_cli_propagates_exit_status(self) -> None:
+        with patch.object(cli, "main", return_value=1) as main:
+            self.assertEqual(cli.career_main(), 1)
+        main.assert_called_once_with(mode="career")
 
     def test_gui_entry_point_builds_logger_and_starts_gui(self) -> None:
         settings = SimpleNamespace(log_level="DEBUG")

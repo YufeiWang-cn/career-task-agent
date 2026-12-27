@@ -91,7 +91,7 @@ python main.py
 | 入口 | 求职模式 | 通用模式 |
 | --- | --- | --- |
 | 原生桌面 | `python main.py` → 求职 | 同一窗口 → 模式与设置 → 通用 |
-| 命令行 | `python main.py cli --career` | `python main.py cli` |
+| [命令行](docs/usage.md#保存并退出命令行) | `python main.py cli --career` | `python main.py cli` |
 | 经典 Tk | `python main.py classic --career` | `python main.py classic` |
 | 可选 Web | `python main.py web --career` | `python main.py web` |
 

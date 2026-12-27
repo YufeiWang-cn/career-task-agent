@@ -40,9 +40,17 @@ def launch_agent(arguments: List[str]) -> int:
                                            str(interpreter.parent / "Scripts"),
                                            str(interpreter.parent / "Library" / "bin"),
                                            environment.get("PATH", "")])
-    return subprocess.call(
-        [str(interpreter), str(_ROOT / "main.py")] + arguments, cwd=str(_ROOT), env=environment,
-    )
+    command = [str(interpreter), str(_ROOT / "main.py")] + arguments
+    if arguments[:1] == ["cli"] and "--check" not in arguments:
+        # 同一控制台的 Ctrl+C 也可能中断父进程等待。由 CLI 处理退出和保存，
+        # 避免 subprocess.call 在此时终止仍在等待用户恢复会话的子进程。
+        with subprocess.Popen(command, cwd=str(_ROOT), env=environment) as child:
+            while True:
+                try:
+                    return child.wait()
+                except KeyboardInterrupt:
+                    continue
+    return subprocess.call(command, cwd=str(_ROOT), env=environment)
 
 
 def _check() -> int:
@@ -119,11 +127,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         from . import gui_app
 
         gui_app.main(mode=selected)
-    else:
-        from . import cli
+        return 0
 
-        cli.main(mode=selected)
-    return 0
+    from . import cli
+
+    return cli.main(mode=selected)
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--launch"]:

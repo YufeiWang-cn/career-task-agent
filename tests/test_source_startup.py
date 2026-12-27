@@ -112,6 +112,25 @@ class SourceStartupTests(unittest.TestCase):
                 call.call_args.args[0], [str(python), str(ENTRY), "eval", "my case.json"],
             )
 
+    def test_cli_launcher_waits_for_same_child_after_interrupts_and_preserves_its_status(self):
+        for args, result in ((["cli"], 0), (["cli", "--career"], 1)):
+            with (
+                self.subTest(args=args),
+                patch.dict(os.environ, {"CAREER_PYTHON": sys.executable}),
+                patch.object(launcher.subprocess, "Popen") as start,
+            ):
+                child = start.return_value.__enter__.return_value
+                child.wait.side_effect = [KeyboardInterrupt(), KeyboardInterrupt(), result]
+                try:
+                    self.assertEqual(launcher.launch_agent(args), result)
+                except KeyboardInterrupt:
+                    self.fail("父进程不应提前中断 CLI 的保存流程")
+                start.assert_called_once()
+                self.assertEqual(start.call_args.args[0], [sys.executable, str(ENTRY), *args])
+                self.assertEqual(child.wait.call_count, 3)
+                child.kill.assert_not_called()
+                child.terminate.assert_not_called()
+
     @unittest.skipUnless(sys.platform == "win32", "仅验证 Windows 启动器")
     def test_start_cmd_from_another_directory(self):
         self.check_from_elsewhere(
@@ -138,6 +157,7 @@ class SourceStartupTests(unittest.TestCase):
     def test_classic_and_cli_dispatch_optional_mode_and_reject_unknown_flags(self):
         for name, module in (("classic", "gui_app"), ("cli", "cli")):
             with patch.object(deepseek_agent, module, create=True) as entry:
+                entry.main.return_value = 0 if name == "cli" else None
                 self.assertEqual(launcher.main([name]), 0)
                 entry.main.assert_called_once_with(mode=None)
                 entry.main.reset_mock()
@@ -146,6 +166,12 @@ class SourceStartupTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     launcher.main([name, "--unknown"])
                 entry.main.assert_called_once_with(mode="career")
+
+    def test_cli_preserves_unsaved_exit_status_in_both_modes(self):
+        with patch.object(deepseek_agent, "cli", create=True) as entry:
+            entry.main.return_value = 1
+            self.assertEqual(launcher.main(["cli"]), 1)
+            self.assertEqual(launcher.main(["cli", "--career"]), 1)
 
     def test_web_preserves_browser_options_and_career_mode(self):
         settings = Settings(

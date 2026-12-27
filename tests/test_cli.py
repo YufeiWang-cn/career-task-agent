@@ -3,9 +3,9 @@
 import io
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from _path_setup import add_src_to_path
 
@@ -14,7 +14,7 @@ add_src_to_path()
 from deepseek_agent.agent import Agent
 from deepseek_agent.cli import CliApplication
 from deepseek_agent.config import Settings
-from deepseek_agent.memory import JsonSessionStore
+from deepseek_agent.memory import JsonSessionStore, Session, SessionStoreError
 from deepseek_agent.models import TextDelta
 from deepseek_agent.observability import RuntimeMetrics
 
@@ -147,7 +147,7 @@ class CliApplicationTests(unittest.TestCase):
         self.assertEqual(agent.history(), before)
         self.assertEqual(self.store.list_sessions(), [changed])
 
-    def test_exit_refuses_conflict_until_user_saves_a_separate_copy(self) -> None:
+    def pending_conflict(self) -> tuple[Agent, CliApplication, Session]:
         agent, application = self.build_application()
         original = agent.session_id
         with patch.object(self.store, "save", side_effect=OSError("disk full")):
@@ -156,16 +156,111 @@ class CliApplicationTests(unittest.TestCase):
         peer = self.store.load(original)
         peer.messages.append({"role": "user", "content": "另一窗口的问题"})
         self.store.save(peer)
+        return agent, application, peer
+
+    def test_exit_refuses_conflict_until_user_saves_a_separate_copy(self) -> None:
+        agent, application, peer = self.pending_conflict()
+        original = agent.session_id
         with (
             patch("builtins.input", side_effect=["/exit", "/save-copy", "/exit"]),
             redirect_stdout(io.StringIO()) as output,
         ):
-            application.run()
+            self.assertEqual(application.run(), 0)
         self.assertIn("另存副本", output.getvalue())
+        self.assertIn("/save-copy", output.getvalue())
         self.assertIn("已切换到会话副本", output.getvalue())
         self.assertNotEqual(agent.session_id, original)
         self.assertEqual(self.store.load(original), peer)
         self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
+    def test_ctrl_c_keeps_conflicting_turn_until_explicit_copy_without_resending(self) -> None:
+        agent, application, peer = self.pending_conflict()
+        local = agent.history()
+        with (
+            patch("builtins.input", side_effect=[KeyboardInterrupt(), "/save-copy", "/exit"]) as read,
+            patch.object(agent, "chat") as chat,
+            patch.object(agent, "save_session_copy", wraps=agent.save_session_copy) as copy,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(application.run(), 0)
+        self.assertEqual(read.call_count, 3)
+        chat.assert_not_called()
+        copy.assert_called_once_with()
+        self.assertIn("/save-copy", output.getvalue())
+        self.assertEqual(output.getvalue().count("对话已结束"), 1)
+        self.assertEqual(self.store.load(peer.id), peer)
+        self.assertNotEqual(agent.session_id, peer.id)
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], local)
+
+    def test_ctrl_c_disk_error_allows_manual_retry_and_hides_private_details(self) -> None:
+        agent, application = self.build_application()
+        with patch.object(self.store, "save", side_effect=OSError("私有路径")):
+            with self.assertLogs(level="WARNING"):
+                agent.chat("未保存内容")
+        with (
+            patch("builtins.input", side_effect=[KeyboardInterrupt(), "/save-copy", "/save", "/exit"]),
+            patch.object(
+                self.store, "save", wraps=self.store.save,
+                side_effect=[OSError("私有路径"), SessionStoreError("私有内容"), DEFAULT],
+            ) as save,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(application.run(), 0)
+        self.assertEqual(save.call_count, 3)
+        self.assertIn("/save", output.getvalue())
+        self.assertIn("另存副本失败", output.getvalue())
+        self.assertIn("会话已保存", output.getvalue())
+        self.assertNotIn("私有", output.getvalue())
+        self.assertEqual(self.store.load(agent.session_id).messages[1:], agent.history())
+
+    def test_eof_conflict_exits_once_with_failure_without_overwrite_or_copy(self) -> None:
+        agent, application, peer = self.pending_conflict()
+        local = agent.history()
+        with (
+            patch("builtins.input", side_effect=[EOFError()]) as read,
+            patch.object(agent, "save_session", wraps=agent.save_session) as save,
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(application.run(), 1)
+        read.assert_called_once()
+        save.assert_called_once_with()
+        self.assertEqual(agent.history(), local)
+        self.assertEqual(self.store.list_sessions(), [peer])
+        self.assertNotIn("对话已结束", output.getvalue())
+        self.assertIn("未保存", errors.getvalue())
+        self.assertIn("冲突", errors.getvalue())
+        for item in ("/save-copy", "待保存的问题", "另一窗口的问题"):
+            self.assertNotIn(item, errors.getvalue() + output.getvalue())
+
+    def test_eof_disk_failure_is_redacted_and_does_not_prompt_for_commands(self) -> None:
+        agent, application = self.build_application()
+        with (
+            patch("builtins.input", side_effect=[EOFError()]),
+            patch.object(agent, "save_session", side_effect=OSError("私有目录")),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(application.run(), 1)
+        self.assertIn("未保存", errors.getvalue())
+        self.assertNotIn("私有目录", output.getvalue() + errors.getvalue())
+        self.assertNotIn("/save", errors.getvalue())
+        self.assertNotIn("对话已结束", output.getvalue())
+
+    def test_clean_ctrl_c_and_eof_exit_successfully_without_recreating_deleted_session(self) -> None:
+        for signal in (KeyboardInterrupt(), EOFError()):
+            agent, application = self.build_application()
+            self.store.delete(agent.session_id)
+            with (
+                self.subTest(signal=type(signal).__name__),
+                patch("builtins.input", side_effect=[signal]),
+                redirect_stdout(io.StringIO()) as output,
+                redirect_stderr(io.StringIO()) as errors,
+            ):
+                self.assertEqual(application.run(), 0)
+                self.assertEqual(output.getvalue().count("对话已结束"), 1)
+                self.assertEqual(errors.getvalue(), "")
+                self.assertEqual(self.store.list_sessions(), [])
 
     def test_stats_command_prints_runtime_metrics(self) -> None:
         metrics = RuntimeMetrics(
