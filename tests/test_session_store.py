@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from _path_setup import add_src_to_path
+from _session_test_support import during_session_write
 
 add_src_to_path()
 
@@ -196,8 +197,8 @@ class JsonSessionStoreTests(unittest.TestCase):
         def finish_new_scan_before_publish(path):
             version = version_of(path)
             if not refreshed:
-                writer.rename(original.id, "第二版")
                 with patch.object(json_store, "_path_version", version_of):
+                    writer.rename(original.id, "第二版")
                     refreshed.extend(self.store.list_sessions())
             return version
 
@@ -213,18 +214,9 @@ class JsonSessionStoreTests(unittest.TestCase):
         candidate = expected.snapshot()
         candidate.move_to_project(None)
         peer = JsonSessionStore(self.directory)
-        write = Path.write_text
-        edited = False
-
-        def intervene(path, *args, **kwargs):
-            nonlocal edited
-            result = write(path, *args, **kwargs)
-            if not edited:
-                edited = True
-                peer.move_to_project(original.id, "second")
-            return result
-
-        with patch.object(Path, "write_text", new=intervene):
+        with during_session_write(
+            self.directory, original.id, lambda: peer.move_to_project(original.id, "second"),
+        ):
             with self.assertRaisesRegex(SessionStoreError, "未覆盖"):
                 self.store.save(candidate, expected_session=expected)
         self.assertEqual(self.store.load(original.id).project_id, "second")

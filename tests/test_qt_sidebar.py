@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from _path_setup import add_src_to_path
+from _session_test_support import during_session_write
 
 add_src_to_path()
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -187,6 +188,49 @@ class SidebarQtTests(unittest.TestCase):
         self.assertEqual(self.find("未分类").childCount(), 0)
         self.assertEqual(self.find("实习").childCount(), 1)
         self.assertEqual(self.tree.currentItem().text(0), "简历")
+
+    def test_move_conflict_refreshes_the_other_row_without_loading_or_copying(self):
+        conflict = Mock()
+        self.bar.session_conflict.connect(conflict)
+        menu = self.bar._menu(self.find("Python"))
+        move_action = action(menu, "移动到项目")
+        move = move_action.menu()
+        self.assertIsNotNone(move)
+        with (
+            during_session_write(
+                self.peer.directory, self.start, lambda: self.peer.rename(self.start, "另一窗口的新标题"),
+            ),
+            patch.object(self.agent, "load_session") as load,
+            patch.object(self.agent, "save_session_copy") as copy,
+        ):
+            action(move, "实习计划").trigger()
+        self.error.assert_called_once()
+        self.assertIn("未覆盖", str(self.error.call_args.args[0]))
+        conflict.assert_not_called()
+        self.changed.assert_not_called()
+        load.assert_not_called()
+        copy.assert_not_called()
+        self.assertEqual(self.agent.session_id, self.current)
+        self.assertIsNone(self.peer.load(self.start).project_id)
+        self.assertIn("未分类", self.find("另一窗口的新标题").parent().text(0))
+
+    def test_rename_conflict_on_current_row_routes_to_recovery_without_retry(self):
+        self.text.return_value = ("本地标题", True)
+        conflict = Mock()
+        self.bar.session_conflict.connect(conflict)
+        menu = self.bar._menu(self.find("简历"))
+        with during_session_write(
+            self.peer.directory, self.current, lambda: self.peer.rename(self.current, "其他窗口的标题"),
+        ):
+            action(menu, "重命名会话").trigger()
+        conflict.assert_called_once()
+        error, title = conflict.call_args.args
+        self.assertEqual(title, "会话未重命名")
+        self.assertFalse(error.pending)
+        self.assertFalse(error.unavailable)
+        self.error.assert_not_called()
+        self.changed.assert_not_called()
+        self.assertEqual(self.peer.load(self.current).title, "其他窗口的标题")
 
     def test_move_rename_and_delete_current_session(self):
         menu = self.bar._menu(self.find("Python"))

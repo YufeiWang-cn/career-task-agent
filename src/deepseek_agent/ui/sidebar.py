@@ -5,7 +5,13 @@ from functools import partial
 from tkinter import messagebox, simpledialog, ttk
 from typing import Callable, Literal, Protocol
 
-from ..memory import Project, Session, SessionConflictError, SessionListChangedError
+from ..memory import (
+    Project,
+    Session,
+    SessionConflictError,
+    SessionListChangedError,
+    SessionWriteConflictError,
+)
 from .theme import SIDEBAR_BACKGROUND, SIDEBAR_TEXT, TEXT_SECONDARY
 
 
@@ -564,16 +570,23 @@ class ProjectSessionSidebar(ttk.Frame):
         if session is None:
             messagebox.showinfo("重命名会话", "请先选择一个会话。", parent=self._root)
             return
+        active_id = self._agent.session_id
         title = simpledialog.askstring(
             "重命名会话",
             "新的会话名称：",
             initialvalue=session.title,
             parent=self._root,
         )
-        if title is None:
+        if title is None or self._is_busy() or self._agent.session_id != active_id:
             return
         try:
             renamed = self._agent.rename_session(session.id, title)
+        except SessionConflictError as error:
+            self._recover_session_conflict(active_id, error, "会话未重命名")
+            return
+        except SessionWriteConflictError as error:
+            self._show_list_conflict("会话未重命名", error)
+            return
         except Exception as error:
             messagebox.showerror("重命名失败", str(error), parent=self._root)
             return
@@ -587,8 +600,15 @@ class ProjectSessionSidebar(ttk.Frame):
         session = self._selected_session()
         if session is None or project_id == session.project_id:
             return
+        active_id = self._agent.session_id
         try:
             moved = self._agent.move_session(session.id, project_id)
+        except SessionConflictError as error:
+            self._recover_session_conflict(active_id, error, "会话未移动")
+            return
+        except SessionWriteConflictError as error:
+            self._show_list_conflict("会话未移动", error)
+            return
         except Exception as error:
             messagebox.showerror("移动失败", str(error), parent=self._root)
             return
@@ -628,12 +648,10 @@ class ProjectSessionSidebar(ttk.Frame):
             else:
                 self._agent.delete_session(session.id, expected_session=session)
         except SessionListChangedError as error:
-            self._set_status("会话未删除")
-            messagebox.showwarning("会话未删除", str(error), parent=self._root)
-            self.refresh(select_session_id=self._agent.session_id)
+            self._show_list_conflict("会话未删除", error)
             return
         except SessionConflictError as error:
-            self._recover_delete_conflict(active_id, error)
+            self._recover_session_conflict(active_id, error, "会话未删除")
             return
         except Exception as error:
             messagebox.showerror("删除失败", str(error), parent=self._root)
@@ -644,12 +662,21 @@ class ProjectSessionSidebar(ttk.Frame):
         self._update_header()
         self._set_status("会话已删除")
 
-    def _recover_delete_conflict(self, source_id: str, error: SessionConflictError) -> None:
-        """只恢复对话，删除操作必须由用户重新选择。"""
-        self._set_status("会话未删除")
+    def _show_list_conflict(self, title: str, error: Exception) -> None:
+        self._set_status(title)
+        notice = str(error)
+        try:
+            self.refresh(select_session_id=self._agent.session_id)
+        except Exception:
+            notice += "\n列表未能刷新，请检查项目数据后再操作。"
+        messagebox.showwarning(title, notice, parent=self._root)
+
+    def _recover_session_conflict(self, source_id: str, error: SessionConflictError, title: str) -> None:
+        """只恢复对话，不自动重试原操作。"""
+        self._set_status(title)
         action = "另存本地副本" if error.pending else "重新载入"
         if not messagebox.askyesno(
-            "会话未删除", f"{error}\n现在{action}吗？",
+            title, f"{error}\n现在{action}吗？",
             parent=self._root, default=messagebox.NO,
         ):
             return

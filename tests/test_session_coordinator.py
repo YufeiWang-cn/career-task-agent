@@ -1,12 +1,14 @@
 """验证会话协调器的持久化、切换和补偿事务。"""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import DEFAULT, patch
 
 from _path_setup import add_src_to_path
+from _session_test_support import during_session_write
 
 add_src_to_path()
 
@@ -19,6 +21,7 @@ from deepseek_agent.memory import (
     SessionCoordinator,
     SessionConflictError,
     SessionStoreError,
+    SessionWriteConflictError,
 )
 from deepseek_agent.planning import TaskPlan
 
@@ -117,6 +120,78 @@ class SessionCoordinatorTests(unittest.TestCase):
         self.assertEqual(saved.plan, plan)
         self.assertEqual(saved.messages, original.messages)
         self.assertFalse(self.coordinator.save_current(None))
+
+    def test_next_save_uses_rechecked_version_after_file_timestamps_change(self) -> None:
+        self.conversation.add_user("第一轮")
+        self.coordinator.save_current(None)
+        sid = self.coordinator.current_id
+        path = self.session_store.directory / f"{sid}.json"
+        # 模拟替换后文件时间与原临时文件不同，但正文没有改动。
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns - 2_000_000_000))
+        self.conversation.add_user("第二轮")
+        self.assertTrue(self.coordinator.save_current(None))
+        self.assertEqual(self.session_store.load(sid).messages, self.conversation.messages)
+        self.assertFalse(self.coordinator.save_current(None))
+
+    def test_unavailable_session_during_save_keeps_local_plan_and_does_not_recreate(self) -> None:
+        sid = self.coordinator.current_id
+        path = self.session_store.directory / f"{sid}.json"
+        self.conversation.add_user("本地问题")
+        plan = TaskPlan.create([
+            {"step": "准备", "status": "in_progress"},
+            {"step": "核对", "status": "pending"},
+        ])
+        with during_session_write(path.parent, sid, path.unlink):
+            with self.assertRaises(SessionConflictError) as raised:
+                self.coordinator.save_current(plan)
+        self.assertTrue(raised.exception.pending)
+        self.assertTrue(raised.exception.unavailable)
+        self.assertFalse(path.exists())
+        copy = self.coordinator.save_copy(plan)
+        self.assertEqual(copy.plan, plan)
+        self.assertEqual(copy.messages[-1]["content"], "本地问题")
+        self.assertEqual(self.session_store.list_sessions(), [copy])
+
+    def test_corruption_during_clear_with_no_file_identity_leaves_both_versions_intact(self) -> None:
+        self.conversation.add_user("保留这条消息")
+        self.coordinator.save_current(None)
+        original = self.coordinator.current
+        path = self.session_store.directory / f"{original.id}.json"
+        with (
+            patch("deepseek_agent.memory.json_store._file_version", return_value=None),
+            during_session_write(path.parent, original.id, lambda: path.write_bytes(b"PRIVATE_DATA")),
+        ):
+            with self.assertRaises(SessionConflictError) as raised:
+                self.coordinator.clear_conversation()
+        self.assertFalse(raised.exception.pending)
+        self.assertTrue(raised.exception.unavailable)
+        self.assertNotIn("PRIVATE_DATA", str(raised.exception))
+        self.assertEqual(path.read_bytes(), b"PRIVATE_DATA")
+        self.assertEqual(self.coordinator.current, original)
+        self.assertEqual(self.conversation.messages, original.messages)
+
+    def test_metadata_writes_report_only_the_affected_session_with_no_file_identity(self) -> None:
+        project = self.coordinator.create_project("秋招")
+        other = self.coordinator.current_id
+        current = self.coordinator.start_new_session(None)
+        peer = JsonSessionStore(self.session_store.directory)
+        with patch("deepseek_agent.memory.json_store._file_version", return_value=None):
+            for sid in (current.id, other):
+                for action in ("rename", "move"):
+                    with self.subTest(current=sid == current.id, action=action):
+                        changed = peer.load(sid)
+                        changed.messages.append({"role": "user", "content": "另一窗口的问题"})
+                        conflict = SessionConflictError if sid == current.id else SessionWriteConflictError
+                        with during_session_write(peer.directory, sid, lambda: peer.save(changed)):
+                            with self.assertRaises(conflict) as raised:
+                                if action == "rename":
+                                    self.coordinator.rename_session(sid[:8], "新名称", None)
+                                else:
+                                    self.coordinator.move_session(sid[:8], project.id, None)
+                        self.assertFalse(raised.exception.unavailable)
+                        self.assertEqual(peer.load(sid), changed)
+                        self.assertEqual(self.coordinator.current, current)
 
     def test_external_plan_edit_blocks_pending_writes_until_local_copy_is_saved(self) -> None:
         original = self.coordinator.current

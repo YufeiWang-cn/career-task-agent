@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..agent import Agent
-from ..memory import Session, SessionConflictError, SessionListChangedError
+from ..memory import Session, SessionConflictError, SessionListChangedError, SessionWriteConflictError
 
 _ID = Qt.ItemDataRole.UserRole
 
@@ -195,8 +195,8 @@ class Sidebar(QWidget):
             self.session_conflict.emit(error, conflict_title)
             return
         except Exception as error:
-            if refresh_on_failure:
-                # 部分移动可能已经落盘。只更新列表，不切换会话或重置输入框。
+            if refresh_on_failure or isinstance(error, SessionWriteConflictError):
+                # 只更新列表，不切换会话或重置当前输入框。
                 if not self.refresh(show_error=False):
                     error = RuntimeError(f"{error}\n列表未能刷新，请检查项目数据后再操作。")
             else:
@@ -235,7 +235,7 @@ class Sidebar(QWidget):
         value, ok = QInputDialog.getText(self, "重命名" + kind, kind + "名称", text=name)
         if ok and value.strip() and value.strip() != name:
             rename = self._agent.rename_project if project else self._agent.rename_session
-            self._change(partial(rename, key, value.strip()))
+            self._change(partial(rename, key, value.strip()), conflict_title=f"{kind}未重命名")
 
     def _delete_project(self, key: str) -> None:
         count = len(self._groups[key])
@@ -298,7 +298,8 @@ class Sidebar(QWidget):
         for target in self._groups:
             label = self._projects[target] if target else "未分类"
             change = partial(self._agent.move_session, key, target)
-            action = move.addAction(label.replace("&", "&&"), partial(self._change, change))
+            callback = partial(self._change, change, conflict_title="会话未移动")
+            action = move.addAction(label.replace("&", "&&"), callback)
             action.setEnabled(target != project_id)
         menu.addSeparator()
         menu_target = self._groups[project_id][key], self._agent.session_id

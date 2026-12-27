@@ -8,7 +8,13 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.memory import Project, Session, SessionConflictError, SessionListChangedError
+from deepseek_agent.memory import (
+    Project,
+    Session,
+    SessionConflictError,
+    SessionListChangedError,
+    SessionWriteConflictError,
+)
 from deepseek_agent.ui.sidebar import ProjectSessionSidebar
 
 
@@ -44,6 +50,33 @@ class FakeNavigationAgent:
 
 
 class ProjectSessionSidebarTests(unittest.TestCase):
+    def test_move_and_rename_conflicts_offer_recovery_only_for_the_active_session(self):
+        sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
+        sidebar._root = Mock()
+        sidebar._agent = Mock(session_id="active")
+        sidebar._is_busy = Mock(return_value=False)
+        sidebar._selected_session = Mock(return_value=Mock(id="other", project_id=None))
+        sidebar._set_status = Mock()
+        sidebar.refresh = Mock()
+        sidebar._agent.move_session.side_effect = SessionWriteConflictError("other")
+        with patch("tkinter.messagebox.showwarning") as notice:
+            sidebar._move_session_to_project("target")
+        notice.assert_called_once()
+        sidebar.refresh.assert_called_once_with(select_session_id="active")
+        sidebar._agent.load_session.assert_not_called()
+        sidebar._agent.save_session_copy.assert_not_called()
+        sidebar._selected_session.return_value = Mock(id="active", title="当前")
+        sidebar._agent.rename_session.side_effect = SessionConflictError(pending=False)
+        with (
+            patch("tkinter.simpledialog.askstring", return_value="新标题"),
+            patch("tkinter.messagebox.askyesno", return_value=False) as confirm,
+        ):
+            sidebar._rename_selected_session()
+        self.assertEqual(confirm.call_args.args[0], "会话未重命名")
+        self.assertEqual(confirm.call_args.kwargs["default"], "no")
+        sidebar._agent.rename_session.assert_called_once_with("active", "新标题")
+        sidebar._agent.load_session.assert_not_called()
+
     def test_project_delete_failure_refreshes_only_the_sidebar_and_preserves_original_error(self):
         sidebar = ProjectSessionSidebar.__new__(ProjectSessionSidebar)
         sidebar._root = Mock()

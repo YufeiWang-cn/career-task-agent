@@ -26,6 +26,16 @@ class _SessionFileMissing(SessionStoreError):
     """精确路径已消失，区别于无法读取或内容损坏。"""
 
 
+class SessionWriteConflictError(SessionStoreError):
+    """临时文件写入期间，原会话已变化或无法核对。"""
+
+    def __init__(self, session_id: str, *, unavailable: bool = False) -> None:
+        self.session_id = session_id
+        self.unavailable = unavailable
+        reason = "会话已删除或无法读取" if unavailable else "会话已变化"
+        super().__init__(f"{reason}，未覆盖最新内容。请核对会话后再操作。")
+
+
 class SessionListChangedError(SessionStoreError):
     """列表中的删除目标已经过期，当前对话无需恢复。"""
 
@@ -104,11 +114,8 @@ class JsonSessionStore:
             temporary_path.write_text(content, encoding="utf-8")
             # 只记自己写入的文件。发布后路径可能已经指向另一个实例的版本。
             version = _file_version(temporary_path.stat())
-            # 项目移动和补偿都基于特定版本，写临时文件期间也可能有其他窗口更新。
-            if expected_session is not None and not self._matches_version(
-                session.id, expected_session,
-            ):
-                raise SessionStoreError("会话已变化，未覆盖最新内容。请核对项目归属。")
+            if expected_session is not None:
+                self._check_write_version(session.id, expected_session)
             # 同一文件系统内的替换避免目标文件只写入一部分内容。
             temporary_path.replace(path)
             _record_version(session, version, content)
@@ -205,6 +212,18 @@ class JsonSessionStore:
         latest, _ = self._read_session(path)
         return latest._content_digest == expected._content_digest
 
+    def _check_write_version(self, session_id: str, expected: Session) -> None:
+        """发布前核对版本。只有读到有效的新版本时，才建议用户重新载入。"""
+        try:
+            if self._matches_version(session_id, expected):
+                return
+            # 摘要比较已读取正文。文件标识变化时还需区分可读取、已删除和已损坏。
+            if expected._file_version is not None:
+                self._read_session(self._path_for(session_id))
+        except SessionStoreError:
+            raise SessionWriteConflictError(session_id, unavailable=True) from None
+        raise SessionWriteConflictError(session_id)
+
     def delete(self, session_id: str, *, expected_session: Session | None = None) -> str:
         if expected_session is None:
             resolved_id = self._resolve_id(session_id)
@@ -226,11 +245,12 @@ class JsonSessionStore:
 
     def rename(self, session_id: str, title: str) -> Session:
         session = self.load(session_id)
+        expected = session.snapshot(include_messages=False)
         try:
             session.rename(title)
         except ValueError as error:
             raise SessionStoreError(str(error)) from error
-        self.save(session)
+        self.save(session, expected_session=expected)
         return session
 
     def move_to_project(
@@ -239,8 +259,9 @@ class JsonSessionStore:
         project_id: str | None,
     ) -> Session:
         session = self.load(session_id)
+        expected = session.snapshot(include_messages=False)
         session.move_to_project(project_id)
-        self.save(session)
+        self.save(session, expected_session=expected)
         return session
 
     def _invalidate(self, session_id: str) -> None:

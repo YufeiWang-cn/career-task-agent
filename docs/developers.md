@@ -194,6 +194,7 @@ with offline_agent() as agent:
 `start_new_session()`、`load_session()`、`rename_session()` 和 `move_session()` 返回的 `Session` 可以在本地直接修改。这些修改只影响返回值。要保存新标题或项目归属，请显式调用改名或移动接口。
 
 ```python
+from deepseek_agent.memory import SessionConflictError, SessionWriteConflictError
 from examples.developers.offline_agent import offline_agent
 
 with offline_agent() as agent:
@@ -202,9 +203,17 @@ with offline_agent() as agent:
     loaded = agent.load_session(item.id)
     loaded.title = "临时展示标题"
     print(agent.session_title)  # 核对材料数量
-    agent.rename_session(item.id, "材料清单")
-    print(agent.session_title)  # 材料清单
+    try:
+        agent.rename_session(item.id, "材料清单")
+    except SessionConflictError as error:
+        print("请另存本地副本。" if error.pending else "请核对当前会话。")
+    except SessionWriteConflictError:
+        print("请刷新列表并核对所选会话。")
+    else:
+        print(agent.session_title)  # 材料清单
 ```
+
+保存、清空、改名和移动会在替换目标文件前核对版本。修改当前会话发生冲突时，按 `SessionConflictError.pending` 和 `unavailable` 决定是否提示另存或重新载入。若改名或移动的目标是另一条会话，目标写入冲突会抛出 `SessionWriteConflictError`，只需刷新列表。两者都继承 `SessionStoreError`。不要对冲突操作自动重试。
 
 只想查看其他会话的消息时，可以用默认的 `list_sessions()` 读取副本，无需切换当前会话。列表会跳过无法读取的会话文件。`load_session()` 先检查目标，通过后才保存当前对话的本地修改。目标文件损坏时可以捕获 `SessionStoreError` 并留在当前会话。
 

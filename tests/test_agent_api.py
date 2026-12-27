@@ -5,11 +5,13 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from _path_setup import add_src_to_path
+from _session_test_support import during_session_write
 
 add_src_to_path()
 
@@ -880,11 +882,11 @@ class AgentApiTests(unittest.TestCase):
         saving, release = threading.Event(), threading.Event()
         save = self.store.save
 
-        def delayed_save(session):
+        def delayed_save(session, **kwargs):
             saving.set()
             if not release.wait(5):
                 raise TimeoutError("等待中断记录写入超时")
-            save(session)
+            save(session, **kwargs)
 
         def stop(*_):
             raise KeyboardInterrupt()
@@ -1274,6 +1276,66 @@ class AgentApiTests(unittest.TestCase):
             self.assertTrue(agent.chat("写入").succeeded)
         self.assertEqual(peer.load(agent.session_id).title, "仅改标题")
         self.assertEqual((self.settings.workspace_root / "approved.txt").read_text(), "ok")
+
+    @contextmanager
+    def _peer_reply_after_temporary_write(self, session_id: str):
+        peer = JsonSessionStore(self.store.directory)
+        changed = peer.load(session_id)
+        changed.messages.extend([
+            {"role": "user", "content": "另一窗口的问题"},
+            {"role": "assistant", "content": "另一窗口的新回复"},
+        ])
+        with during_session_write(peer.directory, session_id, lambda: peer.save(changed)):
+            yield
+        self.assertEqual(peer.load(session_id), changed)
+        self.assertEqual(list(peer.directory.glob("*.tmp")), [])
+
+    def test_text_conflict_after_temporary_write_is_not_reported_as_success(self) -> None:
+        model = CallbackModel([[TextDelta("初稿")], [TextDelta("修改")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        agent.chat("整理")
+        previous = agent.history()
+        with self._peer_reply_after_temporary_write(agent.session_id):
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.chat("再修改")
+        self.assertTrue(raised.exception.during_turn)
+        self.assertFalse(raised.exception.pending)
+        self.assertFalse(agent.last_turn_history_preserved)
+        self.assertEqual(agent.history(), previous)
+        self.assertEqual(len(model.calls), 2)
+
+    def test_tool_save_conflict_after_temporary_write_preserves_results_for_copy(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        original = agent.session_id
+        with self._peer_reply_after_temporary_write(original):
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.chat("计算")
+            self.assertTrue(raised.exception.during_turn)
+            self.assertTrue(raised.exception.pending)
+            self.assertTrue(agent.last_turn_history_preserved)
+            self.assertEqual(agent.last_turn_outcome.tool_records[0].model_result, "42")
+            self.assertEqual(agent.history_page_with_statuses(8)[2], {2: "succeeded"})
+            history = agent.history()
+            copy = agent.save_session_copy()
+            self.assertNotEqual(copy.id, original)
+            self.assertEqual(self.store.load(copy.id).messages[1:], history)
+            self.assertEqual(len(model.calls), 2)
+
+    def test_clear_conflict_after_temporary_write_keeps_previous_turn(self) -> None:
+        calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')
+        model = CallbackModel([[calc], [TextDelta("42")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        outcome = agent.chat("计算")
+        previous = agent.history_page_with_statuses(8)
+        with self._peer_reply_after_temporary_write(agent.session_id):
+            with self.assertRaises(SessionConflictError) as raised:
+                agent.clear_conversation()
+            self.assertFalse(raised.exception.during_turn)
+            self.assertFalse(raised.exception.pending)
+            self.assertIs(agent.last_turn_outcome, outcome)
+            self.assertEqual(agent.history_page_with_statuses(8), previous)
 
     def test_external_change_during_tool_turn_never_replays_or_overwrites_on_retry(self) -> None:
         calc = ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')

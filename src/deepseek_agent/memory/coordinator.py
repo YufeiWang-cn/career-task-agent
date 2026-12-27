@@ -1,11 +1,19 @@
 """协调对话内存、会话持久化和项目归属变更。"""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 
 from ..conversation import Conversation, Message
 from ..planning import TaskPlan
-from .json_store import JsonSessionStore, SessionConflictError, SessionListChangedError, SessionStoreError
+from .json_store import (
+    JsonSessionStore,
+    SessionConflictError,
+    SessionListChangedError,
+    SessionStoreError,
+    SessionWriteConflictError,
+)
 from .project import Project
 from .project_store import JsonProjectStore, ProjectStoreError
 from .session import Session
@@ -117,7 +125,8 @@ class SessionCoordinator:
         candidate = self._current.snapshot(include_messages=False)
         candidate.update_messages(cleared_messages)
         candidate.update_plan(None)
-        self._session_store.save(candidate)
+        with self._guard_current_write(plan):
+            self._session_store.save(candidate, expected_session=self._saved_session)
         self._restore_session(candidate)
         return candidate.snapshot()
 
@@ -191,7 +200,8 @@ class SessionCoordinator:
         current_plan: TaskPlan | None,
     ) -> Session:
         self.save_current(current_plan)
-        session = self._session_store.rename(session_id, title)
+        with self._guard_current_write(current_plan):
+            session = self._session_store.rename(session_id, title)
         return self._apply_session_update(session)
 
     def move_session(
@@ -202,11 +212,21 @@ class SessionCoordinator:
     ) -> Session:
         self.save_current(current_plan)
         resolved_project_id = self._resolve_project_id(project_id)
-        session = self._session_store.move_to_project(
-            session_id,
-            resolved_project_id,
-        )
+        with self._guard_current_write(current_plan):
+            session = self._session_store.move_to_project(session_id, resolved_project_id)
         return self._apply_session_update(session)
+
+    @contextmanager
+    def _guard_current_write(self, plan: TaskPlan | None) -> Iterator[None]:
+        """只为正在编辑的会话提供重载或另存。其他条目冲突只需刷新列表。"""
+        try:
+            yield
+        except SessionWriteConflictError as error:
+            if error.session_id != self.current_id:
+                raise
+            raise SessionConflictError(
+                pending=self.has_changes(plan), unavailable=error.unavailable,
+            ) from None
 
     def _apply_session_update(self, session: Session) -> Session:
         """只保留当前会话。其他会话的独占对象可以直接交给调用方。"""
@@ -292,7 +312,8 @@ class SessionCoordinator:
                 compact_title = " ".join(str(first_user_message).split())
                 candidate.title = compact_title[:30]
         candidate.update_plan(plan)
-        self._session_store.save(candidate)
+        with self._guard_current_write(plan):
+            self._session_store.save(candidate, expected_session=self._saved_session)
         self._record_saved(candidate)
         return True
 
