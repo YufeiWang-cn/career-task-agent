@@ -16,6 +16,8 @@
 
 任务结束后点击 **运行检查**。桌面源码版在窄窗口中会把放不下的按钮收进[“更多”菜单](windows.md#小窗口中的快捷操作)。检查器只展示状态、计数和工具参数结构。要查看具体参数和结果，请回到该条对话，点击对应的“全屏查看”。
 
+排查工具输入输出时，使用对话记录或全屏详情中的[复制原文](windows.md#查看和复制工具原文)。例如 `2.5000`、`1e+20` 和 `\u4e2d` 会保留原始写法。参数可能包含文件路径或个人信息，分享前请先核对。
+
 | 区域 | 统计范围 |
 | --- | --- |
 | 当前会话上一轮 | 本次运行最近结束的一轮属于当前会话时，显示状态、步数、单轮调用额度及工具记录。 |
@@ -70,6 +72,20 @@ for record in result.tool_records:
 - `on_event` 接收 `AgentEvent`，可按 `turn_id` 和 `sequence` 排序。它也包含文本增量，同时订阅 `on_text` 时只渲染一次。
 - `result.succeeded` 表示本轮已完成。需要判断某次工具是否成功时，读取对应的 `record.status.succeeded`。遇到 `result_unknown` 时先核对外部结果，避免重复执行写操作。
 - `should_cancel` 接收无参数函数，例如 `threading.Event().is_set`。取消会抛出 `AgentCancelledError`，已执行的操作可能保留。模型或存储异常也可能直接抛给调用方。
+
+### 核对工具原文
+
+在仓库根目录运行这个离线示例，查看桌面工具记录中“参数”和“结果”对应的文本。需要逐字符比较时，可以用 `repr()` 检查换行和转义。
+
+```python
+from examples.developers.offline_agent import run_demo
+
+record = run_demo().tool_records[0]
+print(repr(record.raw_arguments))
+print(repr(record.model_result))
+```
+
+计算器的结果是字符串 `'42'`。对于返回 JSON 的工具，直接使用 `model_result` 可以保留重复键和数字的原始写法。真实项目中请避免把包含个人资料的输入和输出写入日志。
 
 ### 离线体验停止
 

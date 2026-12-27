@@ -833,7 +833,7 @@ class WorkspaceTests(WorkspaceCase):
         self.assertIn("已跳过 1", text)
         self.assertNotIn("已完成", text)
         self.assertIn("均未执行", self.win.status.text())
-        self.assertIn(("calculator · 参数", '{\n  "expression": "6*7"\n}', "json"), self.win.log.details)
+        self.assertIn(("calculator · 参数", pending.arguments, "json"), self.win.log.details)
         self.assertFalse(any(value == "42" for _, value, _ in self.win.log.details))
         original = self.agent.session_id
         self.win.new_session()

@@ -1,6 +1,5 @@
 """使用 Qt 的本地富文本控件。模型文本只经受限 Markdown 解析，不加载任何嵌入资源。"""
 
-import json
 from html import escape
 from typing import TYPE_CHECKING
 
@@ -36,16 +35,6 @@ def inline(text: str) -> str:
     return "".join(pieces)
 
 
-def pretty(content: str) -> str:
-    try:
-        data = json.loads(content)
-        if isinstance(data, (dict, list)):
-            return json.dumps(data, ensure_ascii=False, indent=2)
-    except (ValueError, RecursionError):
-        pass
-    return content
-
-
 class Transcript(QTextBrowser):
     """单文档按页显示，滚动与查找交给 Qt。流式阶段只追加新到达的文本。"""
 
@@ -68,6 +57,7 @@ class Transcript(QTextBrowser):
             th, td { padding: 6px; }
         """)
         self.details: list[tuple[str, str, str]] = []
+        self._tool_details: set[int] = set()
         self.turns: list[int] = []
         self.streaming = False
         self.limit = self.page_size
@@ -76,23 +66,34 @@ class Transcript(QTextBrowser):
     def loadResource(self, kind: int, url: QUrl | str) -> None:
         return None
 
-    def _action_links(self, title: str, content: str, language: str = "") -> str:
+    def _action_links(
+        self, title: str, content: str, language: str = "", *, tool: bool = False
+    ) -> str:
         index = len(self.details)
         self.details.append((title, content, language))
-        return f'<a href="view:{index}">全屏查看</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="copy:{index}">复制</a>'
+        if tool:
+            self._tool_details.add(index)
+        label = "复制原文" if tool else "复制"
+        return (
+            f'<a href="view:{index}">全屏查看</a>&nbsp;&nbsp;·&nbsp;&nbsp;'
+            f'<a href="copy:{index}">{label}</a>'
+        )
 
     def activate(self, url: QUrl) -> None:
         if url.scheme() in {"view", "copy"}:
             key = url.path()
             if not key.isdecimal() or len(key) > 9 or int(key) >= len(self.details):
                 return
-            title, value, language = self.details[int(key)]
+            index = int(key)
+            title, value, language = self.details[index]
             if url.scheme() == "copy":
                 QApplication.clipboard().setText(value)
                 self.notice.emit("已复制到剪贴板")
                 return
             position = self.verticalScrollBar().value()
-            dialog = DetailDialog(self, title, value, language=language)
+            dialog = DetailDialog(
+                self, title, value, language=language, tool=index in self._tool_details
+            )
             dialog.showFullScreen()
             dialog.exec()
             dialog.deleteLater()
@@ -150,6 +151,7 @@ class Transcript(QTextBrowser):
         self.clear()
         self.streaming = False
         self.details.clear()
+        self._tool_details.clear()
         self.turns.clear()
         calls: dict[str | None, str] = {}
         # 分页可能从并行工具组中间开始。只取紧邻该组的请求参数，不跨越用户轮次。
@@ -191,9 +193,11 @@ class Transcript(QTextBrowser):
                         f' <span style="background-color:{background};color:{color};'
                         f'font-weight:600">{state}</span>'
                     )
-                links = self._action_links(f"{name} · 结果", pretty(text))
+                links = self._action_links(f"{name} · 结果", text, tool=True)
                 if args:
-                    links += " &nbsp;&nbsp; | &nbsp;&nbsp; 参数 " + self._action_links(f"{name} · 参数", pretty(args), "json")
+                    links += " &nbsp;&nbsp; | &nbsp;&nbsp; 参数 " + self._action_links(
+                        f"{name} · 参数", args, "json", tool=True
+                    )
                 cursor.insertHtml(
                     f"<p><b>工具　{escape(name)}</b>{badge}<br>结果 {links}</p>"
                 )

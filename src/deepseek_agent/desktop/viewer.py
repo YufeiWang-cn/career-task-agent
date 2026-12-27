@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..presentation.json_preview import json_preview
 from ..tools import Tool
 
 
@@ -130,7 +131,9 @@ class _Viewer(QDialog):
         self._actions.addWidget(button)
         return button
 
-    def _add_text(self, title: str, source: str, *, diff: bool = False) -> None:
+    def _add_text(
+        self, title: str, source: str, *, diff: bool = False, preview: str | None = None
+    ) -> None:
         editor = QPlainTextEdit()
         editor.setReadOnly(True)
         editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -145,7 +148,7 @@ class _Viewer(QDialog):
         if diff:
             title = _show_diff(editor, source)
         else:
-            editor.setPlainText(source)
+            editor.setPlainText(source if preview is None else preview)
         self._sources.append(source)
         for bar in (editor.horizontalScrollBar(), editor.verticalScrollBar()):
             bar.valueChanged.connect(self._scroll_moved)
@@ -199,10 +202,17 @@ class DetailDialog(_Viewer):
     """完整保留输入文本供复制，包括 Qt 控件会归一化的换行符。"""
 
     def __init__(
-        self, parent: QWidget | None, title: str, content: str, *, language: str = ""
+        self, parent: QWidget | None, title: str, content: str, *,
+        language: str = "", tool: bool = False,
     ) -> None:
         super().__init__(parent, title)
-        self._add_text(language.upper() or "原文", content, diff=language.lower() == "diff")
+        if tool:
+            preview = json_preview(content)
+            if preview is not None:
+                self._add_text("JSON 预览", content, preview=preview)
+            self._add_text("原文", content)
+        else:
+            self._add_text(language.upper() or "原文", content, diff=language.lower() == "diff")
         self._button("关闭  Esc").clicked.connect(self.reject)
 
 
