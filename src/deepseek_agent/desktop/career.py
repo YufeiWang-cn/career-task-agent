@@ -296,6 +296,7 @@ class CareerReportDialog(_ArchiveDialog):
 
     def _empty(self, message: str = "") -> None:
         self._review = None
+        self._notice.clear()
         self._heading.setText("报告正文")
         self._body.setPlainText(message or "暂无报告。可在对话中请助手生成简历修改报告。")
         self._evidence.clear()
@@ -311,6 +312,9 @@ class CareerReportDialog(_ArchiveDialog):
         except CareerDataError as error:
             self._empty(str(error))
             return
+        # 切换报告或刷新出新的审阅状态、证据版本时，旧提示已不适用于当前内容。
+        if review != self._review:
+            self._notice.clear()
         self._review = review
         self._heading.setText(f"{review_status(review)}  ·  {review['created_at'][:10]}")
         self._body.markdown(render_review(review, []) + review["markdown"])
@@ -372,5 +376,7 @@ class CareerReportDialog(_ArchiveDialog):
                 action = "已核对并复用原导出" if result["reused"] else "已导出报告"
                 self._notice.setText(f"{action} · {result['path']}")
             else:
+                # 接受或拒绝会更新报告本身，自动刷新时应与操作返回的报告核对。
+                self._review = result
                 self._notice.setText(f"求职报告{STATUS[result['status']]}")
         self.refresh()

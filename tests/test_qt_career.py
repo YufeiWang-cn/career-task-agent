@@ -139,6 +139,65 @@ class CareerQtTests(unittest.TestCase):
         dialog._reject.click()
         self.assertEqual(self.store.review(report["id"])["status"], "rejected")
 
+    def test_export_notice_does_not_follow_selection_between_identical_titles(self):
+        self.save_review("同名建议")
+        self.save_review("同名建议")
+        dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
+        first = dialog._selected()
+        target = self.workspace / "第一份建议.md"
+        self.save_file.return_value = str(target), ""
+        self.confirm.return_value = True
+        dialog._export.click()
+        self.assertIn(target.name, dialog._notice.text())
+        dialog.refresh()
+        self.assertEqual(dialog._selected(), first)
+        self.assertIn(target.name, dialog._notice.text())
+        dialog._list.setCurrentItem(dialog._list.topLevelItem(1))
+        self.assertNotEqual(dialog._selected(), first)
+        self.assertEqual(dialog._notice.text(), "")
+        self.assertEqual(self.store.review(dialog._selected())["status"], "draft")
+        dialog._accept.click()
+        self.assertIn("已接受", dialog._notice.text())
+        dialog._list.setCurrentItem(dialog._list.topLevelItem(0))
+        self.assertEqual(dialog._selected(), first)
+        self.assertEqual(dialog._notice.text(), "")
+        self.assertEqual(self.store.review(first)["status"], "draft")
+        self.assertEqual(len(self.store.list_exports()), 1)
+
+    def test_refresh_clears_old_decision_and_export_after_report_changes(self):
+        report = self.save_review()
+        dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
+        self.confirm.return_value = True
+        dialog._accept.click()
+        dialog.refresh()
+        self.assertIn("已接受", dialog._notice.text())
+        self.store.decide_review(report["id"], "rejected")
+        dialog.refresh()
+        self.assertIn("已拒绝", dialog._heading.text())
+        self.assertEqual(dialog._notice.text(), "")
+        target = self.workspace / "审阅版本.md"
+        self.save_file.return_value = str(target), ""
+        dialog._export.click()
+        self.assertIn(target.name, dialog._notice.text())
+        self.save_fact("完成测试。")
+        dialog.refresh()
+        self.assertIn("已过期", dialog._heading.text())
+        self.assertEqual(dialog._notice.text(), "")
+        self.assertFalse(dialog._export.isEnabled())
+        self.assertTrue(target.exists())
+
+    def test_failed_report_refresh_clears_last_action_notice(self):
+        self.save_review()
+        dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
+        self.confirm.return_value = True
+        dialog._reject.click()
+        self.assertIn("已拒绝", dialog._notice.text())
+        with patch.object(self.app, "execute", side_effect=CareerDataError("合成错误")):
+            dialog.refresh()
+        self.assertIn("合成错误", dialog._body.toPlainText())
+        self.assertFalse(dialog._accept.isEnabled())
+        self.assertEqual(dialog._notice.text(), "")
+
     def test_stale_evidence_rechecked_after_confirmation(self):
         report = self.save_review()
         dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
