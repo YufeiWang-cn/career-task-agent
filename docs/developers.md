@@ -136,6 +136,32 @@ except AgentCancelledError as error:
 
 例如，同批两个请求在第一个审批框被停止。第一个是 `rejected`，第二个由中断处理补记为 `skipped`。`tool_calls_completed` 是补记前已有的结果数，此例为 1。`tool_records` 含两条记录。统计成功次数可用 `sum(r.status.succeeded for r in outcome.tool_records)`，此例为 0。补记的请求不会触发 `on_tool_result`，也不会产生新的 `TOOL_RESULT` 事件。
 
+### 判断初始化是否失败
+
+工具初始化或求职档案绑定抛出异常时，`chat()` 会把异常传给调用方。本轮结果为 `failed`，已完成步数为零，工具记录为空，问题已撤回。若会话版本检查在初始化前就拒绝请求，`last_turn_outcome` 可能仍是上次的结果。展示前可与发送前保存的对象比较。
+
+下面用临时会话模拟工具初始化失败。首次计算成功，第二次没有发给模型，历史仍与首次计算后相同。示例输出 `failed 0 False`。
+
+```python
+from unittest.mock import patch
+from examples.developers.offline_agent import offline_agent
+from deepseek_agent.tools import ToolRegistry
+
+with offline_agent() as agent:
+    agent.chat("每组 14 份，3 组共多少份？")
+    previous = agent.last_turn_outcome
+    history = agent.history()
+    with patch.object(ToolRegistry, "begin_turn", side_effect=RuntimeError("工具未就绪")):
+        try:
+            agent.chat("再核对一次")
+        except RuntimeError:
+            result = agent.last_turn_outcome
+            if result is None or result is previous:
+                raise
+            assert not result.tool_records and agent.history() == history
+            print(result.status.value, result.steps_completed, result.history_preserved)
+```
+
 ### 上限提示发送失败时核对结果
 
 当 `step_limit_reached` 或 `budget_exhausted` 的提示触发回调时，运行时已经确定本轮状态。即使接收端抛出异常，也可以查看 `agent.last_turn_outcome` 核对工具结果。任务可能还有未完成的部分，请勿自动重发原请求。

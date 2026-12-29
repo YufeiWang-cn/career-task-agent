@@ -35,7 +35,9 @@ from deepseek_agent.memory import (
 )
 from deepseek_agent.models import StreamEvent, TextDelta, ToolCallRequest, UsageUpdate
 from deepseek_agent.planning import TaskPlan
-from deepseek_agent.reliability import ModelBudget, RetryableModelError, RetryPolicy
+from deepseek_agent.reliability import (
+    ModelBudget, ModelBudgetExceeded, RetryableModelError, RetryPolicy,
+)
 from deepseek_agent.runtime.tool_history import ToolHistory
 from deepseek_agent.tools import ToolRegistry, WriteTextFileTool
 from deepseek_agent.workspace import WorkspaceGuard
@@ -929,6 +931,77 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(agent.session_id, current)
         self.assertEqual(len(agent.list_sessions()), 2)
         self.assertEqual(agent.load_session(previous).id, previous)
+
+    def test_failed_tool_setup_has_its_own_empty_outcome_and_journal(self) -> None:
+        model = CallbackModel([
+            [ToolCallRequest("calc", "calculator", '{"expression":"6*7"}')],
+            [TextDelta("计算完毕")], [TextDelta("下一轮正常")],
+        ])
+        journal = RunJournal(self.store.directory.parent / "runs")
+        agent = Agent(
+            self.settings, model=model, session_store=self.store,
+            run_journal=journal, model_budget=ModelBudget(3),
+        )
+        previous = agent.chat("先计算")
+        history = agent.history_page_with_statuses(8)
+        with patch.object(agent._tools, "begin_turn", side_effect=RuntimeError("工具未就绪")):
+            with self.assertRaisesRegex(RuntimeError, "工具未就绪"):
+                agent.chat("未发送的问题")
+
+        outcome = agent.last_turn_outcome
+        self.assertEqual(agent.run_status, RunStatus.FAILED)
+        self.assertEqual(outcome.status, RunStatus.FAILED)
+        self.assertEqual((outcome.steps_completed, outcome.tool_calls_completed), (0, 0))
+        self.assertFalse(outcome.history_preserved)
+        self.assertEqual(outcome.tool_records, ())
+        self.assertEqual(previous.tool_records[0].model_result, "42")
+        self.assertEqual(agent.history_page_with_statuses(8), history)
+        self.assertEqual(agent.model_budget_snapshot["turn"]["used"], 0)
+        self.assertEqual(agent.model_budget_snapshot["batch"]["used"], 2)
+        entries = [json.loads(line) for line in journal.path.read_text("utf-8").splitlines()]
+        self.assertEqual([row["event"] for row in entries[-2:]], ["turn_started", "turn_finished"])
+        self.assertEqual(entries[-1]["status"], "failed")
+        self.assertEqual(entries[-1]["turn_id"], entries[-2]["turn_id"])
+        self.assertNotEqual(entries[-1]["turn_id"], entries[0]["turn_id"])
+        self.assertEqual(agent.chat("继续").final_text, "下一轮正常")
+        self.assertEqual(len(model.calls), 3)
+
+    def test_failed_career_binding_rolls_back_prompt_and_allows_next_chat(self) -> None:
+        model = CallbackModel([[TextDelta("可以开始")]])
+        agent = Agent(replace(self.settings, agent_mode="career"), model=model)
+        with patch.object(agent._career, "bind_turn", side_effect=RuntimeError("档案暂不可用")):
+            with self.assertRaisesRegex(RuntimeError, "档案暂不可用"):
+                agent.chat("本轮原话")
+        self.assertEqual(agent.run_status, RunStatus.FAILED)
+        self.assertFalse(agent.has_unsaved_changes)
+        self.assertEqual(agent.history(), [])
+        self.assertEqual(model.calls, [])
+        self.assertEqual(agent.chat("重新开始").status, RunStatus.COMPLETED)
+        self.assertEqual(agent._career.current_user, "重新开始")
+        self.assertNotIn("本轮原话", str(model.calls))
+
+    def test_interrupt_during_model_setup_releases_the_turn(self) -> None:
+        model = CallbackModel([[TextDelta("正常回答")]])
+        agent = Agent(self.settings, model=model, session_store=self.store)
+        with patch.object(agent._model, "begin_turn", side_effect=KeyboardInterrupt):
+            with self.assertRaises(AgentCancelledError) as caught:
+                agent.chat("中断")
+        self.assertEqual(agent.run_status, RunStatus.CANCELLED)
+        self.assertIs(caught.exception.outcome, agent.last_turn_outcome)
+        self.assertFalse(caught.exception.tool_records_preserved)
+        self.assertEqual(agent.history(), [])
+        self.assertTrue(agent.chat("继续").succeeded)
+        self.assertEqual(len(model.calls), 1)
+
+    def test_setup_budget_exception_does_not_add_an_orphan_assistant_message(self) -> None:
+        tools = RecordingRegistry()
+        agent = Agent(self.settings, model=CallbackModel([]), tools=tools, session_store=self.store)
+        with patch.object(tools, "begin_turn", side_effect=ModelBudgetExceeded("turn", 1, 1)):
+            with self.assertRaises(ModelBudgetExceeded):
+                agent.chat("未开始")
+        self.assertEqual(agent.run_status, RunStatus.FAILED)
+        self.assertEqual(agent.history(), [])
+        self.assertFalse(agent.has_unsaved_changes)
 
     def test_tool_initialization_does_not_block_status_observers(self) -> None:
         tools = RecordingRegistry()

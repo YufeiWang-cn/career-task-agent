@@ -182,22 +182,18 @@ class AgentRuntime:
             self._conversation_lock.release()
 
     def _chat(self, prompt: str, callbacks: TurnCallbacks) -> TurnOutcome:
-        progress = self._start_turn(prompt)
+        if self.run_status.active:
+            raise RuntimeError("当前 Agent 已经有一轮任务正在执行。")
+        # 在调用扩展前隔离本轮记录，初始化失败也只能回滚到本轮的起点。
+        progress = TurnProgress(
+            checkpoint=len(self._conversation),
+            plan_checkpoint=self._current_plan,
+        )
+        turn_id = uuid4().hex
+        self._turn_state.begin(turn_id)
         try:
-            outcome = self._run_turn_loop(progress, callbacks)
-        except ModelBudgetExceeded as error:
-            message = str(error)
-            self._conversation.add_assistant(message)
-            try:
-                self._save_completed_turn(progress.checkpoint)
-            except Exception as save_error:
-                self._handle_failed_turn(save_error, progress)
-                raise
-            outcome = self._finish_turn_outcome(
-                status=RunStatus.BUDGET_EXHAUSTED, final_text=message,
-                steps_completed=progress.steps_completed, checkpoint=progress.checkpoint,
-                history_preserved=True, error_message=error.scope,
-            )
+            self._start_turn(prompt, turn_id)
+            outcome = self._run_with_budget(progress, callbacks)
         except AgentCancelledError as error:
             self._handle_cancelled_turn(error, progress)
             raise
@@ -222,20 +218,17 @@ class AgentRuntime:
     def model_budget_snapshot(self) -> dict[str, object]:
         return self._model.budget_snapshot()
 
-    def _start_turn(self, prompt: str) -> TurnProgress:
-        """建立回滚检查点，并初始化本轮运行状态。"""
-        progress = TurnProgress(
-            checkpoint=len(self._conversation),
-            plan_checkpoint=self._current_plan,
-        )
-        self._begin_turn()
-        self._model.begin_turn()
-        turn_id = uuid4().hex
-        self._turn_state.begin(turn_id)
+    def _start_turn(self, prompt: str, turn_id: str) -> None:
+        """重置单轮额度和工具，随后绑定本次用户输入。"""
         self._event_sequence = 0
-        self._record_turn_started_safely(turn_id)
         self._last_turn_history_preserved = False
         self._last_turn_outcome = None
+        self._record_turn_started_safely(turn_id)
+        self._model.begin_turn()
+        # 会话锁已阻止重入，扩展工具初始化时仍可读取原有运行状态。
+        self._tools.begin_turn()
+        self._set_run_status(RunStatus.RUNNING)
+        self._plan_runtime.begin_turn()
         self._conversation.add_user(prompt)
         if self._business is not None:
             self._business.bind_turn(
@@ -247,7 +240,22 @@ class AgentRuntime:
                     user_message=prompt,
                 )
             )
-        return progress
+
+    def _run_with_budget(
+        self, progress: TurnProgress, callbacks: TurnCallbacks
+    ) -> TurnOutcome:
+        """只在用户输入已就绪的执行阶段生成额度耗尽提示。"""
+        try:
+            return self._run_turn_loop(progress, callbacks)
+        except ModelBudgetExceeded as error:
+            message = str(error)
+            self._conversation.add_assistant(message)
+            self._save_completed_turn(progress.checkpoint)
+            return self._finish_turn_outcome(
+                status=RunStatus.BUDGET_EXHAUSTED, final_text=message,
+                steps_completed=progress.steps_completed, checkpoint=progress.checkpoint,
+                history_preserved=True, error_message=error.scope,
+            )
 
     def _run_turn_loop(
         self,
@@ -829,14 +837,6 @@ class AgentRuntime:
         except RunJournalError as error:
             self._logger.warning("无法扫描待恢复的工具调用：%s", error)
             return ()
-
-    def _begin_turn(self) -> None:
-        """会话锁已阻止并发调用，扩展工具初始化时仍可读取运行状态。"""
-        if self.run_status.active:
-            raise RuntimeError("当前 Agent 已经有一轮任务正在执行。")
-        self._tools.begin_turn()
-        self._set_run_status(RunStatus.RUNNING)
-        self._plan_runtime.begin_turn()
 
     def _commit_plan(
         self,
