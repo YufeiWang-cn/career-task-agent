@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from ..presentation.json_preview import json_preview
 from ..tools import Tool
+from .viewer_search import ViewerSearch
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +113,20 @@ class _Viewer(QDialog):
         heading.setText(title)
         heading.setWordWrap(True)
         heading.setStyleSheet("font-size: 17px; font-weight: 600; color: #172E2C")
-        layout.addWidget(heading)
         self.tabs = QTabWidget()
+        self.find_bar = ViewerSearch(self, self.tabs)
+        header = QHBoxLayout()
+        header.addWidget(heading, 1)
+        self.find_button = QPushButton("查找")
+        self.find_button.setAutoDefault(False)
+        find_key = QKeySequence(QKeySequence.StandardKey.Find)
+        self.find_button.setToolTip(
+            "查找当前页  " + find_key.toString(QKeySequence.SequenceFormat.NativeText)
+        )
+        self.find_button.clicked.connect(self.find_bar.open_search)
+        header.addWidget(self.find_button)
+        layout.addLayout(header)
+        layout.addWidget(self.find_bar)
         layout.addWidget(self.tabs, 1)
         self._actions = QHBoxLayout()
         layout.addLayout(self._actions)
@@ -129,6 +142,15 @@ class _Viewer(QDialog):
         button = QPushButton(label)
         button.setAutoDefault(False)
         self._actions.addWidget(button)
+        return button
+
+    def _reject_button(self, label: str) -> QPushButton:
+        hint = f"{label}  Esc"
+        button = self._button(hint)
+        button.clicked.connect(self.reject)
+        self.find_bar.active_changed.connect(
+            lambda active: button.setText(label if active else hint)
+        )
         return button
 
     def _add_text(
@@ -213,7 +235,7 @@ class DetailDialog(_Viewer):
             self._add_text("原文", content)
         else:
             self._add_text(language.upper() or "原文", content, diff=language.lower() == "diff")
-        self._button("关闭  Esc").clicked.connect(self.reject)
+        self._reject_button("关闭")
 
 
 class ApprovalDialog(_Viewer):
@@ -244,8 +266,7 @@ class ApprovalDialog(_Viewer):
 
         self.stop_button = self._button("停止本轮")
         self.stop_button.clicked.connect(self._stop)
-        self.deny_button = self._button("拒绝  Esc")
-        self.deny_button.clicked.connect(self.reject)
+        self.deny_button = self._reject_button("拒绝")
         self.deny_button.setDefault(True)
         self.deny_button.setFocus()
         self.allow_button = self._button("同意执行")
