@@ -495,7 +495,8 @@ class WorkspaceWindow(QMainWindow):
 
     def _restore_interrupted(self, original: str, preserved: bool) -> str:
         """只在运行时撤回问题后恢复草稿，绝不重新调用模型或工具。"""
-        if self.exiting or not original or self.current_id != self.agent.session_id:
+        # 确认停止后仍可能因保存失败或冲突而留在工作台，先按普通停止处理草稿。
+        if not original or self.current_id != self.agent.session_id:
             return ""
         outcome = self.agent.last_turn_outcome
         if outcome is None or outcome.succeeded:

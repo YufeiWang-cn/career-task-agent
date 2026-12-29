@@ -158,6 +158,14 @@ class WorkspaceCase(unittest.TestCase):
         self.win.timer.stop()
         self.wait_for(lambda: len(self.model.requests) == target)
 
+    def confirm_exit_and_wait_for_worker(self):
+        self.question.return_value = True
+        self.assertFalse(self.win.close())
+        self.assertTrue(self.bridge.cancel.is_set())
+        self.model.release.set()
+        self.win.worker.join(5)
+        self.assertFalse(self.win.worker.is_alive())
+
     def stop_after_last_text(self, prompt):
         # 让最后一次读取只返回流结束，停止后不会再有一个文本分片触发检查。
         self.model.responses.append((TextDelta("最后一段"), self.model.release))
@@ -465,6 +473,32 @@ class SaveNoticeTests(WorkspaceCase):
         self.assertEqual(saved.messages[1:], self.agent.history())
         self.assertEqual(self.win.title.toolTip(), saved.title)
         self.assertEqual(len(self.model.requests), 1)
+
+    def test_exit_conflict_after_stopping_restores_exact_prompt_on_return(self):
+        store = self.unsaved_reply()
+        local = self.agent.history()
+        original = "  整理材料\n保留缩进  "
+        self.model.responses.append((TextDelta("运行中"), self.model.release))
+        self.send(original)
+        self.wait_for(lambda: "运行中" in self.win.log.toPlainText())
+        self.confirm_exit_and_wait_for_worker()
+        peer = store.load(self.agent.session_id)
+        peer.messages.append({"role": "user", "content": "另一窗口的问题"})
+        store.save(peer)
+        # 选择默认的“返回工作台”，不覆盖另一窗口，也不自动另存。
+        self.win.drain()
+        self.errors.assert_called_once()
+        self.errors.reset_mock()
+        self.finish(RunStatus.CANCELLED)
+        self.assertTrue(self.win.isVisible())
+        self.assertFalse(self.win.prompt.isReadOnly())
+        self.assertEqual(self.win.prompt.toPlainText(), original)
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertTrue(self.win.save_notice.isVisible())
+        self.assertEqual(self.agent.history(), local)
+        self.assertEqual(store.load(peer.id), peer)
+        self.assertEqual(len(store.list_sessions()), 1)
+        self.assertEqual(len(self.model.requests), 2)
 
     def test_retry_on_conflict_only_creates_copy_after_explicit_choice(self):
         store = self.unsaved_reply()
@@ -1681,11 +1715,7 @@ class WorkspaceTests(WorkspaceCase):
 
     def test_save_error_after_stopping_keeps_draft_editable_and_rearms_confirmation(self):
         draft = self._start_turn_with_draft()
-        self.question.return_value = True
-        self.assertFalse(self.win.close())
-        self.model.release.set()
-        self.win.worker.join(5)
-        self.assertFalse(self.win.worker.is_alive())
+        self.confirm_exit_and_wait_for_worker()
         with patch.object(self.agent, "save_session", side_effect=OSError("disk full")):
             self.win.drain()
         self.warning.assert_called_once()
@@ -1693,10 +1723,31 @@ class WorkspaceTests(WorkspaceCase):
         self.assertTrue(self.win.isVisible())
         self.assertFalse(self.win.prompt.isReadOnly())
         self.assertEqual(self.win.prompt.toPlainText(), draft)
+        self.assertTrue(self.win.other_drafts.isVisible())
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), "继续工作")
+        self.win.other_drafts.click()
+        self.assertEqual(self.win.prompt.toPlainText(), draft)
+        self.assertEqual(len(self.model.requests), 1)
         self.question.reset_mock()
         self.question.return_value = False
         self.assertFalse(self.win.close())
-        self.assert_draft_question(draft)
+        self.assert_draft_question(draft, "继续工作")
+
+    def test_failed_exit_after_tool_keeps_result_without_a_replay_draft(self):
+        self.queue_tool_progress(ToolCallRequest("calc", "calculator", '{"expression":"6*7"}'))
+        self.confirm_exit_and_wait_for_worker()
+        with patch.object(self.agent, "save_session", side_effect=OSError("disk full")):
+            self.win.drain()
+        self.warning.assert_called_once()
+        self.warning.reset_mock()
+        self.finish(RunStatus.CANCELLED)
+        self.assertTrue(self.win.isVisible())
+        self.assertTrue(self.agent.last_turn_outcome.history_preserved)
+        self.assertIn(("calculator · 结果", "42", ""), self.win.log.details)
+        self.assertEqual(self.win.prompt.toPlainText(), "")
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertEqual(len(self.model.requests), 2)
 
     def test_running_without_draft_still_requires_stop_confirmation(self):
         self._start_turn_with_draft()
