@@ -519,6 +519,35 @@ class PlanningAgentTests(unittest.TestCase):
             agent.current_plan,
         )
 
+    def test_step_limit_text_error_keeps_saved_continuation_in_memory(self) -> None:
+        model = QueueModel([
+            [self._update_request("plan_1", _plan_items())],
+            [TextDelta("继续核对项目")],
+        ])
+        agent = Agent(
+            replace(self.settings, max_agent_steps=1, max_finalization_steps=0),
+            model=model, session_store=self.store,
+        )
+        agent.chat("开始任务")
+        plan = agent.current_plan
+        chunks = []
+
+        def receive(text):
+            chunks.append(text)
+            if "最大执行步数" in text:
+                raise RuntimeError("无法显示提示")
+
+        with self.assertRaisesRegex(RuntimeError, "无法显示提示"):
+            agent.chat("继续", on_text=receive)
+        saved = self.store.load(agent.session_id)
+        self.assertEqual(agent.history(), saved.messages[1:])
+        self.assertEqual(agent.current_plan, plan)
+        self.assertEqual(saved.plan, plan)
+        self.assertFalse(agent.has_unsaved_changes)
+        self.assertEqual(agent.run_status, RunStatus.STEP_LIMIT_REACHED)
+        self.assertEqual(agent.last_turn_outcome.tool_calls_completed, 0)
+        self.assertEqual(chunks, ["继续核对项目", saved.messages[-1]["content"]])
+
     def test_finalization_can_close_plan_and_return_final_answer(self) -> None:
         model = QueueModel(
             [

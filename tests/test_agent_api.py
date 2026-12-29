@@ -251,6 +251,40 @@ class AgentApiTests(unittest.TestCase):
         self.assertIn("最大执行步数", outcome.final_text)
         self.assertIs(agent.last_turn_outcome, outcome)
 
+    def test_step_limit_event_error_does_not_rewrite_saved_tool_turn(self) -> None:
+        journal = RunJournal(self.store.directory.parent / "runs")
+        model = CallbackModel([
+            [ToolCallRequest("calc", "calculator", '{"expression":"5+2"}')],
+            [TextDelta("下一轮正常")],
+        ])
+        agent = Agent(
+            replace(self.settings, max_agent_steps=1, max_finalization_steps=0),
+            model=model, session_store=self.store, run_journal=journal,
+        )
+        observed = []
+
+        def disconnected(event):
+            if event.type is AgentEventType.TEXT_DELTA:
+                observed.append((event.content, agent.run_status, agent.last_turn_outcome))
+                raise BrokenPipeError("接收端已关闭")
+
+        with self.assertRaisesRegex(BrokenPipeError, "接收端已关闭"):
+            agent.chat("计算", on_event=disconnected)
+        outcome = agent.last_turn_outcome
+        self.assertEqual(outcome.status, RunStatus.STEP_LIMIT_REACHED)
+        self.assertEqual(observed, [(outcome.final_text, outcome.status, outcome)])
+        self.assertEqual(outcome.tool_records[0].model_result, "7")
+        self.assertEqual(outcome.tool_calls_completed, 1)
+        history = self.store.load(agent.session_id).messages[1:]
+        self.assertEqual(history, agent.history())
+        self.assertEqual([m["role"] for m in history], ["user", "assistant", "tool", "assistant"])
+        self.assertEqual(history[-1]["content"], outcome.final_text)
+        entries = [json.loads(line) for line in journal.path.read_text("utf-8").splitlines()]
+        finished = [item["status"] for item in entries if item["event"] == "turn_finished"]
+        self.assertEqual(finished, ["step_limit_reached"])
+        self.assertEqual(agent.chat("继续").final_text, "下一轮正常")
+        self.assertEqual(len(model.calls), 2)
+
     def test_finalization_does_not_execute_regular_tools(self) -> None:
         requests = [
             [

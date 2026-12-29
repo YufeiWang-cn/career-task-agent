@@ -184,7 +184,7 @@ class AgentRuntime:
     def _chat(self, prompt: str, callbacks: TurnCallbacks) -> TurnOutcome:
         progress = self._start_turn(prompt)
         try:
-            return self._run_turn_loop(progress, callbacks)
+            outcome = self._run_turn_loop(progress, callbacks)
         except ModelBudgetExceeded as error:
             message = str(error)
             self._conversation.add_assistant(message)
@@ -193,14 +193,11 @@ class AgentRuntime:
             except Exception as save_error:
                 self._handle_failed_turn(save_error, progress)
                 raise
-            # 历史已经保存。先提交终态，以免额度通知回调异常导致实例一直处于运行中。
             outcome = self._finish_turn_outcome(
                 status=RunStatus.BUDGET_EXHAUSTED, final_text=message,
                 steps_completed=progress.steps_completed, checkpoint=progress.checkpoint,
                 history_preserved=True, error_message=error.scope,
             )
-            self._emit_text(message, callbacks)
-            return outcome
         except AgentCancelledError as error:
             self._handle_cancelled_turn(error, progress)
             raise
@@ -214,6 +211,12 @@ class AgentRuntime:
         except Exception as error:
             self._handle_failed_turn(error, progress)
             raise
+
+        # 这两条提示由运行时生成。回调异常仍交给调用方，但不能再回滚已结束的轮次。
+        if outcome.status in (RunStatus.STEP_LIMIT_REACHED, RunStatus.BUDGET_EXHAUSTED):
+            assert outcome.final_text is not None
+            self._emit_text(outcome.final_text, callbacks)
+        return outcome
 
     @property
     def model_budget_snapshot(self) -> dict[str, object]:
@@ -469,15 +472,7 @@ class AgentRuntime:
             f"{self._max_finalization_steps} 的上限，任务已停止。"
         )
         self._conversation.add_assistant(message)
-        self._save_completed_turn(progress.checkpoint)
-        self._emit_text(message, callbacks)
-        return self._finish_turn_outcome(
-            status=RunStatus.STEP_LIMIT_REACHED,
-            final_text=message,
-            steps_completed=progress.steps_completed,
-            checkpoint=progress.checkpoint,
-            history_preserved=True,
-        )
+        return self._complete_turn(RunStatus.STEP_LIMIT_REACHED, message, progress)
 
     def _complete_turn(
         self,

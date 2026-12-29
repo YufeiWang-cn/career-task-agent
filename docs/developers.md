@@ -136,6 +136,39 @@ except AgentCancelledError as error:
 
 例如，同批两个请求在第一个审批框被停止。第一个是 `rejected`，第二个由中断处理补记为 `skipped`。`tool_calls_completed` 是补记前已有的结果数，此例为 1。`tool_records` 含两条记录。统计成功次数可用 `sum(r.status.succeeded for r in outcome.tool_records)`，此例为 0。补记的请求不会触发 `on_tool_result`，也不会产生新的 `TOOL_RESULT` 事件。
 
+### 上限提示发送失败时核对结果
+
+当 `step_limit_reached` 或 `budget_exhausted` 的提示触发回调时，运行时已经确定本轮状态。即使接收端抛出异常，也可以查看 `agent.last_turn_outcome` 核对工具结果。任务可能还有未完成的部分，请勿自动重发原请求。
+
+下面的离线示例只允许一步。计算器算出 42 后，脚本模拟显示上限提示时接收端断开。异常仍会传给调用方，输出为 `step_limit_reached 42`。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from deepseek_agent import Agent, RunStatus, Settings
+from examples.developers.offline_agent import ScriptedModel
+
+def disconnected(text):
+    raise BrokenPipeError("接收端已关闭")
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    settings = Settings(
+        api_key="", base_url="https://example.invalid", model=ScriptedModel.model_name,
+        system_prompt="示例", workspace_root=root, storage_root=root / "state",
+        max_agent_steps=1, max_finalization_steps=0,
+    )
+    agent = Agent(settings, model=ScriptedModel())
+    try:
+        agent.chat("每组 14 份，3 组共多少份？", on_text=disconnected)
+    except BrokenPipeError:
+        result = agent.last_turn_outcome
+        if result is None or result.status != RunStatus.STEP_LIMIT_REACHED:
+            raise
+        print(result.status.value, result.tool_records[0].model_result)
+```
+
 ### 按页读取工具状态
 
 在仓库根目录运行下面的 Python 示例。离线模型两次使用相同的调用 ID，计算器各执行一次。翻页只读取历史，不会重新调用工具。
