@@ -8,6 +8,7 @@ Use --arch x86_64 on an Intel Mac. No Developer ID or notarization is provided.
 """
 
 import argparse
+import errno
 import hashlib
 import os
 import platform
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -227,6 +229,21 @@ def verify_image(mount: Path, release: str, arch: str, stage: Path) -> None:
     )
 
 
+def detach_image(mount: Path) -> None:
+    # The system may still have the just-launched application open. Never force
+    # unmount or remove the mount point after a failed detach.
+    for attempt in range(4):
+        try:
+            subprocess.run(["hdiutil", "detach", mount], check=True)
+            return
+        except subprocess.CalledProcessError as error:
+            if error.returncode != errno.EBUSY or attempt == 3:
+                raise
+            delay = 2 ** attempt
+            print(f"DMG still busy after verification, retrying detach in {delay}s", flush=True)
+            time.sleep(delay)
+
+
 @contextmanager
 def mounted_image(dmg: Path) -> Iterator[Path]:
     # A failed detach must never leave a mounted volume under recursive cleanup.
@@ -241,7 +258,7 @@ def mounted_image(dmg: Path) -> Iterator[Path]:
         yield mount
     finally:
         if mount.is_mount():
-            subprocess.run(["hdiutil", "detach", mount], check=True)
+            detach_image(mount)
         if mount.exists():
             mount.rmdir()
 

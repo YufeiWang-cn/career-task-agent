@@ -1,12 +1,13 @@
 """Exercise deployment checks without macOS tools or a signing identity."""
 
+import errno
 import importlib.util
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 spec = importlib.util.spec_from_file_location("macos_build", Path(__file__).with_name("build.py"))
 assert spec is not None and spec.loader is not None
@@ -35,6 +36,37 @@ Load command 1
 
 
 class InstallationTests(unittest.TestCase):
+    def test_detach_waits_for_a_busy_volume_without_forcing_it(self):
+        mount = Path("temporary mount")
+        command = ["hdiutil", "detach", mount]
+        busy = build.subprocess.CalledProcessError(errno.EBUSY, command)
+        with (
+            patch.object(build.subprocess, "run", side_effect=[busy, busy, None]) as run,
+            patch.object(build.time, "sleep") as sleep,
+        ):
+            build.detach_image(mount)
+        self.assertEqual(run.call_args_list, [call(command, check=True)] * 3)
+        self.assertEqual(sleep.call_args_list, [call(1), call(2)])
+
+    def test_detach_propagates_persistent_busy_and_other_errors_without_cleanup(self):
+        for code, count in ((errno.EBUSY, 4), (errno.EACCES, 1)):
+            error = build.subprocess.CalledProcessError(code, "hdiutil")
+            with (
+                self.subTest(code=code),
+                tempfile.TemporaryDirectory() as test,
+                patch.object(build.tempfile, "mkdtemp", return_value=test),
+                patch.object(type(Path()), "is_mount", return_value=True),
+                patch.object(build.subprocess, "run", side_effect=[None] + [error] * count) as run,
+                patch.object(build.time, "sleep") as sleep,
+            ):
+                with self.assertRaises(build.subprocess.CalledProcessError) as raised:
+                    with build.mounted_image(Path("test.dmg")):
+                        pass
+                self.assertEqual(raised.exception.returncode, code)
+                self.assertEqual(run.call_count, count + 1)
+                self.assertEqual(sleep.call_count, count - 1)
+                self.assertTrue(Path(test).is_dir())
+
     def test_detaches_readonly_image_when_validation_fails(self):
         with (
             tempfile.TemporaryDirectory() as test,
