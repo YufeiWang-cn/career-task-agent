@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from ..context import ContextWindow
 from ..conversation import Message
-from ..journal import RecoveryIssue, RunJournalError
+from ..journal import RecoveryIssue
 from ..tool_execution import (
     ToolExecutionBlocked,
     ToolExecutionRecord,
@@ -29,18 +29,14 @@ from ..memory import (
 from ..models import ReasoningDelta, TextDelta, ToolCallRequest
 from ..observability import RuntimeMetrics
 from ..plan_runtime import PlanRuntime
-from ..planning import (
-    PlanExecutionScope,
-    PlanKind,
-    TaskPlan,
-)
+from ..planning import TaskPlan
 from ..reliability import ModelCancelledError, ModelBudgetExceeded
 from ..runtime import AgentEvent, RunStatus, TurnOutcome, TurnRuntimeState
-from ..tools import ToolEffect
 from ..timekeeping import CHINA_TIMEZONE_NAME
 from .contracts import RunContext
 from .dependencies import RuntimeDependencies
 from .interruption import interruption_message, pending_requests
+from .recording import RunRecorder
 from .tool_history import ToolHistory
 
 
@@ -114,14 +110,13 @@ class AgentRuntime:
         self._max_agent_steps = dependencies.max_steps
         self._max_finalization_steps = dependencies.max_finalization_steps
         self._conversation = dependencies.conversation
-        self._run_journal = dependencies.journal
-        self._recovery_issues = self._load_recovery_issues()
+        self._recorder = RunRecorder(dependencies.journal, dependencies.logger)
+        self._recovery_issues = self._recorder.recovery_issues()
         self._sessions = dependencies.sessions
         self._context_manager = dependencies.context_manager
-        self._confirmer = dependencies.confirmer
         self._business = dependencies.business
         self._tools = dependencies.build_tools(self._commit_plan)
-        self._tool_executor = ToolExecutor(self._tools, self._confirmer)
+        self._tool_executor = ToolExecutor(self._tools, dependencies.confirmer)
         self._plan_runtime.restore(self._sessions.current_plan)
         self._last_turn_history_preserved = False
         self._last_turn_outcome: TurnOutcome | None = None
@@ -223,7 +218,7 @@ class AgentRuntime:
         self._event_sequence = 0
         self._last_turn_history_preserved = False
         self._last_turn_outcome = None
-        self._record_turn_started_safely(turn_id)
+        self._recorder.start_turn(turn_id, self.session_id)
         self._model.begin_turn()
         # 会话锁已阻止重入，扩展工具初始化时仍可读取原有运行状态。
         self._tools.begin_turn()
@@ -235,7 +230,7 @@ class AgentRuntime:
                 RunContext(
                     profile_id=self._profile_id,
                     session_id=self.session_id,
-                    run_id=self._run_journal.run_id,
+                    run_id=self._recorder.run_id,
                     turn_id=turn_id,
                     user_message=prompt,
                 )
@@ -262,110 +257,59 @@ class AgentRuntime:
         progress: TurnProgress,
         callbacks: TurnCallbacks,
     ) -> TurnOutcome:
-        """持续执行模型和工具，直到得到明确的轮次终止状态。"""
+        """常规执行和收尾共用同一条执行路径，分别限制步数和可用工具。"""
         self._emit_event(callbacks.on_event, AgentEvent.turn_started())
-        for _step in range(self._max_agent_steps):
-            answer_parts, tool_requests = self._stream_model_step(
-                progress,
-                callbacks,
-            )
-            progress.steps_completed += 1
-
-            if tool_requests and (
-                self._single_step_boundary_reached() or progress.plan_pause_reached
-            ):
-                return self._finish_single_step_boundary(
-                    answer_parts,
-                    progress,
-                    callbacks,
-                )
-
-            if not tool_requests:
-                outcome = self._handle_text_response(
-                    answer_parts,
-                    progress,
-                    callbacks,
-                )
+        phases = ((False, self._max_agent_steps), (True, self._max_finalization_steps))
+        for finalization, limit in phases:
+            for _ in range(limit):
+                outcome = self._run_step(progress, callbacks, finalization=finalization)
                 if outcome is not None:
                     return outcome
-                continue
+        return self._finish_step_limit(progress, callbacks)
 
-            self._conversation.add_assistant_tool_calls(
-                [request.as_message_dict() for request in tool_requests],
-                content="".join(answer_parts) or None,
-                reasoning_content=progress.reasoning_content,
-            )
-            self._execute_tools(
-                tool_requests,
-                on_tool_call=callbacks.on_tool_call,
-                on_tool_result=callbacks.on_tool_result,
-                on_event=callbacks.on_event,
-                should_cancel=callbacks.should_cancel,
-            )
-            progress.force_plan_continuation = False
-            progress.plan_pause_reached = (
-                self._current_plan is not None and self._current_plan.waiting_for_user
-            )
-
-        return self._run_finalization_loop(progress, callbacks)
-
-    def _run_finalization_loop(
+    def _run_step(
         self,
         progress: TurnProgress,
         callbacks: TurnCallbacks,
-    ) -> TurnOutcome:
-        """在常规预算耗尽后，只允许闭合计划和生成最终回答。"""
-        for _step in range(self._max_finalization_steps):
-            answer_parts, tool_requests = self._stream_model_step(
-                progress,
-                callbacks,
-                finalization=True,
-            )
-            progress.steps_completed += 1
+        *,
+        finalization: bool,
+    ) -> TurnOutcome | None:
+        answer_parts, requests = self._stream_model_step(
+            progress, callbacks, finalization=finalization,
+        )
+        progress.steps_completed += 1
+        if not requests:
+            return self._handle_text_response(answer_parts, progress, callbacks)
+        if self._plan_runtime.single_step_finished or progress.plan_pause_reached:
+            return self._finish_single_step_boundary(answer_parts, progress, callbacks)
+        # 收尾时即使模型忽略了工具清单，也要在写入历史或执行任何一项前拒绝整个越界批次。
+        if finalization and any(request.name != "update_plan" for request in requests):
+            return self._finish_step_limit(progress, callbacks)
 
-            if tool_requests and (
-                self._single_step_boundary_reached() or progress.plan_pause_reached
-            ):
-                return self._finish_single_step_boundary(answer_parts, progress, callbacks)
-
-            if any(request.name != "update_plan" for request in tool_requests):
-                return self._finish_step_limit(progress, callbacks)
-
-            if tool_requests:
-                self._conversation.add_assistant_tool_calls(
-                    [request.as_message_dict() for request in tool_requests],
-                    content="".join(answer_parts) or None,
-                    reasoning_content=progress.reasoning_content,
-                )
-                self._execute_tools(
-                    tool_requests,
-                    on_tool_call=callbacks.on_tool_call,
-                    on_tool_result=callbacks.on_tool_result,
-                    on_event=callbacks.on_event,
-                    should_cancel=callbacks.should_cancel,
-                )
-                progress.force_plan_continuation = False
-                progress.plan_pause_reached = (
-                    self._current_plan is not None and self._current_plan.waiting_for_user
-                )
-                continue
-
-            outcome = self._handle_text_response(
-                answer_parts,
-                progress,
-                callbacks,
-            )
-            if outcome is not None:
-                return outcome
-
-        return self._finish_step_limit(progress, callbacks)
+        self._conversation.add_assistant_tool_calls(
+            [request.as_message_dict() for request in requests],
+            content="".join(answer_parts) or None,
+            reasoning_content=progress.reasoning_content,
+        )
+        self._execute_tools(
+            requests,
+            on_tool_call=callbacks.on_tool_call,
+            on_tool_result=callbacks.on_tool_result,
+            on_event=callbacks.on_event,
+            should_cancel=callbacks.should_cancel,
+        )
+        progress.force_plan_continuation = False
+        progress.plan_pause_reached = (
+            self._current_plan is not None and self._current_plan.waiting_for_user
+        )
+        return None
 
     def _stream_model_step(
         self,
         progress: TurnProgress,
         callbacks: TurnCallbacks,
         *,
-        finalization: bool = False,
+        finalization: bool,
     ) -> tuple[list[str], list[ToolCallRequest]]:
         """收集一次模型响应，并立即转发文本增量事件。"""
         self._raise_if_cancelled(callbacks.should_cancel)
@@ -431,7 +375,7 @@ class AgentRuntime:
         """处理没有工具请求的模型响应，并判断计划是否需要继续。"""
         answer = self._record_answer(answer_parts, progress, callbacks, "（模型未返回内容）")
 
-        if self._has_active_execution_plan():
+        if self._plan_runtime.has_active_execution_plan:
             current_plan = self._current_plan
             assert current_plan is not None
             if current_plan.waiting_for_user:
@@ -440,7 +384,7 @@ class AgentRuntime:
                     answer,
                     progress,
                 )
-            if self._single_step_boundary_reached():
+            if self._plan_runtime.single_step_finished:
                 return self._complete_turn(
                     RunStatus.COMPLETED,
                     answer,
@@ -571,7 +515,7 @@ class AgentRuntime:
         try:
             self._save_session()
             self._turn_state.side_effects_saved = True
-            self._record_turn_finished_safely(outcome)
+            self._recorder.finish_turn(self._turn_state, outcome)
         except Exception as save_error:
             self._finish_turn_outcome(
                 status=RunStatus.FAILED,
@@ -604,9 +548,9 @@ class AgentRuntime:
             self._tools.begin_turn()
             turn_id = uuid4().hex
             self._turn_state.begin(turn_id)
-            self._record_turn_started_safely(turn_id)
+            self._recorder.start_turn(turn_id, self.session_id)
         records: list[ToolExecutionRecord] = []
-        pause_reached = self._single_step_boundary_reached()
+        pause_reached = self._plan_runtime.single_step_finished
         for request in requests:
             # 工具开始前需要检查停止信号。
             # 工具一旦开始执行就应完整结束，避免强行中断写入造成半写状态。
@@ -646,21 +590,13 @@ class AgentRuntime:
                 name=record.tool_name,
                 content=record.model_result,
             )
-            self._record_tool_finished(record)
-            self._emit_event(
-                on_event,
-                AgentEvent.tool_call_completed(request, record),
-            )
+            self._record_tool_finished(request, record, on_event)
             if request.name == "update_plan" and record.status.succeeded:
-                pause_reached = self._single_step_boundary_reached() or (
+                pause_reached = self._plan_runtime.single_step_finished or (
                     self._current_plan is not None and self._current_plan.waiting_for_user
                 )
-                # 计划事件必须在工具结果入历史后发送，确保回调失败时仍可恢复。
-                self._record_plan_updated_safely()
-                self._emit_event(
-                    on_event,
-                    AgentEvent.plan_updated(self._current_plan),
-                )
+                self._recorder.plan_updated(self._turn_state.id, self._current_plan)
+                self._emit_event(on_event, AgentEvent.plan_updated(self._current_plan))
             # 界面回调发生异常时，已写入的工具结果仍可避免误回滚。
             if on_tool_result is not None:
                 on_tool_result(request, record.model_result, record.status)
@@ -675,31 +611,11 @@ class AgentRuntime:
         """为当前工具请求创建带静态类型的确认状态回调。"""
 
         def handle(waiting: bool) -> None:
-            self._handle_confirmation_state_for_request(request, waiting)
+            self._set_run_status(RunStatus.WAITING_APPROVAL if waiting else RunStatus.RUNNING)
+            if waiting:
+                self._recorder.confirmation_requested(self._turn_state.id, request)
 
         return handle
-
-    def _handle_confirmation_state(self, waiting: bool) -> None:
-        """根据工具确认阶段更新 Agent 的实时运行状态。"""
-        self._set_run_status(RunStatus.WAITING_APPROVAL if waiting else RunStatus.RUNNING)
-
-    def _handle_confirmation_state_for_request(
-        self,
-        request: ToolCallRequest,
-        waiting: bool,
-    ) -> None:
-        """更新确认状态，并尽力记录工具已进入等待确认阶段。"""
-        self._handle_confirmation_state(waiting)
-        turn_id = self._turn_state.id
-        if not waiting or turn_id is None:
-            return
-        try:
-            self._run_journal.record_confirmation_requested(
-                turn_id,
-                request,
-            )
-        except RunJournalError as error:
-            self._logger.warning("无法记录工具确认请求：%s", error)
 
     def _record_tool_started(self, start: ToolExecutionStart) -> None:
         """在工具执行前记录开始事件，并保护可能产生副作用的操作。"""
@@ -708,50 +624,17 @@ class AgentRuntime:
             self._sessions.check_current(self._current_plan)
         except SessionConflictError as error:
             raise ToolExecutionBlocked(error) from error
-        turn_id = self._turn_state.id
-        if turn_id is None:
-            raise RunJournalError("当前工具调用缺少轮次标识。")
-        try:
-            self._run_journal.record_tool_started(
-                turn_id,
-                start,
-            )
-        except RunJournalError:
-            # 只读工具不会改变外部状态，因此日志失败时仍可安全执行。
-            if start.effect is ToolEffect.READ_ONLY:
-                self._logger.warning("只读工具开始事件未能写入运行日志。")
-                return
-            # 写入类工具必须先留下开始记录，否则崩溃后无法判断它是否已经执行。
-            raise
+        self._recorder.start_tool(self._turn_state.id, start)
 
-    def _record_tool_finished(self, record: ToolExecutionRecord) -> None:
-        """记录工具结束事件，并对可能存在副作用的结果执行严格检查。"""
-        turn_id = self._turn_state.id
-        if turn_id is None:
-            raise RunJournalError("当前工具结果缺少轮次标识。")
-        try:
-            self._run_journal.record_tool_finished(
-                turn_id,
-                record,
-            )
-        except RunJournalError:
-            # 已成功或结果未知的副作用工具调用必须写入可靠的结束记录。
-            if record.may_have_side_effect:
-                raise
-            self._logger.warning("工具结束事件未能写入运行日志。")
-
-    def _record_plan_updated_safely(self) -> None:
-        """尽力记录不含步骤正文的计划状态变化。"""
-        turn_id = self._turn_state.id
-        if turn_id is None or self._current_plan is None:
-            return
-        try:
-            self._run_journal.record_plan_updated(
-                turn_id,
-                self._current_plan,
-            )
-        except RunJournalError as error:
-            self._logger.warning("无法记录计划更新事件：%s", error)
+    def _record_tool_finished(
+        self,
+        request: ToolCallRequest,
+        record: ToolExecutionRecord,
+        on_event: AgentEventCallback | None,
+    ) -> None:
+        """工具结果先入历史，再记日志，最后通知界面。"""
+        self._recorder.finish_tool(self._turn_state.id, record)
+        self._emit_event(on_event, AgentEvent.tool_call_completed(request, record))
 
     def _emit_event(
         self,
@@ -764,7 +647,7 @@ class AgentRuntime:
             callback(
                 replace(
                     event,
-                    run_id=self._run_journal.run_id,
+                    run_id=self._recorder.run_id,
                     turn_id=self._turn_state.id,
                     sequence=self._event_sequence,
                 )
@@ -799,44 +682,8 @@ class AgentRuntime:
         self._last_turn_outcome = outcome
         self._tool_history.remember(self.session_id, self._conversation.messages, checkpoint, outcome)
         self._set_run_status(status)
-        if not self._turn_state.has_side_effects or self._turn_state.side_effects_saved:
-            self._record_turn_finished_safely(outcome)
+        self._recorder.finish_turn(self._turn_state, outcome)
         return outcome
-
-    def _record_turn_started_safely(self, turn_id: str) -> None:
-        """尽力记录轮次开始事件，且不因审计失败阻止纯文本对话。"""
-        try:
-            self._run_journal.record_turn_started(turn_id, self.session_id)
-        except RunJournalError as error:
-            self._logger.warning("无法记录轮次开始事件：%s", error)
-
-    def _record_turn_finished_safely(self, outcome: TurnOutcome) -> None:
-        """尽力记录轮次终止事件，且不覆盖原本的业务结果。"""
-        turn_id = self._turn_state.id
-        if turn_id is None or self._turn_state.finish_recorded:
-            return
-        try:
-            self._run_journal.record_turn_finished(
-                turn_id,
-                status=outcome.status.value,
-                steps_completed=outcome.steps_completed,
-                tool_calls_completed=outcome.tool_calls_completed,
-                history_preserved=outcome.history_preserved,
-                error_present=outcome.error_message is not None,
-            )
-            # 同一轮可能经过“生成结果、保存记录、保存失败处理”等多个收尾路径。
-            # 只有首次成功写入才关闭日志边界，避免重复的 turn_finished 事件。
-            self._turn_state.finish_recorded = True
-        except RunJournalError as error:
-            self._logger.warning("无法记录轮次结束事件：%s", error)
-
-    def _load_recovery_issues(self) -> tuple[RecoveryIssue, ...]:
-        """读取上次运行留下的悬空工具调用，并在失败时允许程序启动。"""
-        try:
-            return self._run_journal.find_recovery_issues()
-        except RunJournalError as error:
-            self._logger.warning("无法扫描待恢复的工具调用：%s", error)
-            return ()
 
     def _commit_plan(
         self,
@@ -846,7 +693,7 @@ class AgentRuntime:
         """把模型提交的计划交给独立计划运行时处理。"""
         return self._plan_runtime.commit(plan, replace_current)
 
-    # 这些兼容属性保留既有内部扩展和测试入口，状态仍由 PlanRuntime 统一维护。
+    # 兼容直接恢复计划的已有调用。单步目标和执行范围只由 PlanRuntime 管理。
     @property
     def _current_plan(self) -> TaskPlan | None:
         return self._plan_runtime.current
@@ -854,33 +701,6 @@ class AgentRuntime:
     @_current_plan.setter
     def _current_plan(self, plan: TaskPlan | None) -> None:
         self._plan_runtime.restore(plan)
-
-    @property
-    def _current_turn_step_target(self) -> str | None:
-        return self._plan_runtime.target
-
-    @_current_turn_step_target.setter
-    def _current_turn_step_target(self, target: str | None) -> None:
-        self._plan_runtime.target = target
-
-    @property
-    def _current_turn_step_boundary_reached(self) -> bool:
-        return self._plan_runtime.boundary_reached
-
-    @_current_turn_step_boundary_reached.setter
-    def _current_turn_step_boundary_reached(self, reached: bool) -> None:
-        self._plan_runtime.boundary_reached = reached
-
-    @property
-    def _current_turn_plan_scope(self) -> PlanExecutionScope | None:
-        return self._plan_runtime.scope
-
-    @_current_turn_plan_scope.setter
-    def _current_turn_plan_scope(
-        self,
-        scope: PlanExecutionScope | None,
-    ) -> None:
-        self._plan_runtime.scope = scope
 
     def _prepare_model_messages(
         self,
@@ -923,17 +743,6 @@ class AgentRuntime:
             "不得依据模型训练时间自行补充其他年份；用户未明确指定年份时，"
             "最新类联网搜索不要在关键词中添加年份，应使用 time_range。"
         )
-
-    def _has_active_execution_plan(self) -> bool:
-        """返回当前是否存在尚未结束的执行计划。"""
-        plan = self._current_plan
-        return plan is not None and plan.kind is PlanKind.EXECUTION and not plan.terminal
-
-    def _single_step_boundary_reached(self) -> bool:
-        """返回当前计划是否已到达本轮单步边界。"""
-        plan = self._current_plan
-        uses_single_step = plan is not None and plan.scope is PlanExecutionScope.SINGLE_STEP
-        return uses_single_step and self._plan_runtime.boundary_reached
 
     def _set_run_status(self, status: RunStatus) -> None:
         """在线程锁保护下更新当前轮次的运行状态。"""

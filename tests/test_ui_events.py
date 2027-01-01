@@ -1,6 +1,7 @@
 """验证界面事件的合并、分发和生命周期处理。"""
 
 import queue
+import threading
 import tkinter as tk
 import unittest
 from unittest.mock import Mock, patch
@@ -10,8 +11,12 @@ from _path_setup import add_src_to_path
 add_src_to_path()
 
 from _ui_test_support import FakeUiAgent
+from deepseek_agent.agent import AgentCancelledError
 from deepseek_agent.config import Settings
 from deepseek_agent.memory import Session, SessionConflictError
+from deepseek_agent.presentation.chat_runner import AgentChatRunner
+from deepseek_agent.runtime import RunStatus, TurnOutcome
+from deepseek_agent.tool_execution import ToolExecutionStatus
 from deepseek_agent.ui.sidebar import _filter_sessions_by_title
 from deepseek_agent.ui.tk_app import (
     AgentApp,
@@ -20,6 +25,73 @@ from deepseek_agent.ui.tk_app import (
     _format_activity_status,
     run_gui,
 )
+
+
+class InterruptedTurnTests(unittest.TestCase):
+    """直接分发队列消息，无需启动 Tk 窗口。"""
+
+    def setUp(self) -> None:
+        self.agent = Mock(session_id="original", last_turn_outcome=None,
+                          last_turn_history_preserved=False)
+        self.app = AgentApp.__new__(AgentApp)
+        self.app._agent = self.agent
+        self.app._active_prompt = "未完成的问题"
+        self.app._finish_turn = Mock()
+        self.app._render_completed_turn = Mock(return_value=True)
+        self.app._render_history = Mock()
+        self.app._restore_prompt_to_composer = Mock()
+        self.app._sidebar = Mock()
+        self.app._update_header = Mock()
+        self.app._status = Mock()
+
+    def dispatch(self, error, *, switch_to=None):
+        events = queue.Queue()
+        self.agent.chat.side_effect = error
+        runner = AgentChatRunner(self.agent, events, threading.Event(), include_recovery=True)
+        runner.run(self.app._active_prompt)
+        if switch_to:
+            self.agent.session_id = switch_to
+        self.app._handle_event(*events.get_nowait())
+        self.assertTrue(events.empty())
+        self.assertIsNone(self.app._active_prompt)
+        self.agent.chat.assert_called_once()
+        return self.app._status.set.call_args.args[0]
+
+    def test_legacy_runner_still_emits_boolean_history_flag(self):
+        events = queue.Queue()
+        self.agent.chat.side_effect = AgentCancelledError("停止", tool_records_preserved=True)
+        AgentChatRunner(self.agent, events, threading.Event()).run("原问题")
+        self.assertEqual(events.get_nowait(), ("cancelled", ("停止", True)))
+
+    def test_unknown_write_prevents_restore_even_without_history_flag(self):
+        record = Mock(status=ToolExecutionStatus.RESULT_UNKNOWN, execution_started=True)
+        result = TurnOutcome(RunStatus.CANCELLED, None, 1, 0, False,
+                             tool_records=(record,), session_id="original")
+        notice = self.dispatch(AgentCancelledError("停止", outcome=result))
+        self.app._restore_prompt_to_composer.assert_not_called()
+        self.app._render_completed_turn.assert_not_called()
+        self.app._render_history.assert_called_once()
+        self.assertIn("可能已生效", notice)
+        self.assertIn("勿重复执行", notice)
+
+    def test_preflight_conflict_ignores_previous_preserved_turn(self):
+        self.agent.last_turn_outcome = TurnOutcome(
+            RunStatus.FAILED, None, 1, 1, True, session_id="original",
+        )
+        self.agent.last_turn_history_preserved = True
+        self.dispatch(SessionConflictError(pending=True))
+        self.app._restore_prompt_to_composer.assert_called_once_with("未完成的问题")
+        self.app._render_history.assert_called_once()
+
+    def test_mismatched_outcome_cannot_restore_another_sessions_prompt(self):
+        result = TurnOutcome(RunStatus.CANCELLED, None, 0, 0, False, session_id="other")
+        self.dispatch(AgentCancelledError("停止", outcome=result))
+        self.app._restore_prompt_to_composer.assert_not_called()
+
+    def test_queued_stop_after_session_switch_cannot_restore_original_prompt(self):
+        result = TurnOutcome(RunStatus.CANCELLED, None, 0, 0, False, session_id="original")
+        self.dispatch(AgentCancelledError("停止", outcome=result), switch_to="other")
+        self.app._restore_prompt_to_composer.assert_not_called()
 
 
 class UiEventTests(unittest.TestCase):

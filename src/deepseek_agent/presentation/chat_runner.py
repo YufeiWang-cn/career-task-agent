@@ -7,6 +7,7 @@ from typing import Any
 from ..agent import Agent, AgentCancelledError
 from ..memory import SessionConflictError, SessionStoreError
 from ..runtime import AgentEvent, AgentEventType, RunStatus
+from .recovery import decide_recovery
 
 
 class AgentChatRunner:
@@ -17,47 +18,53 @@ class AgentChatRunner:
         agent: Agent,
         event_queue: queue.Queue[tuple[str, Any]],
         cancel: threading.Event,
+        *,
+        include_recovery: bool = False,
     ) -> None:
         self._agent = agent
         self._event_queue = event_queue
         self._cancel = cancel
+        self._include_recovery = include_recovery
 
     def run(self, prompt: str) -> None:
         """执行一轮对话，并保证 GUI 总能收到明确的终止事件。"""
+        session_id = getattr(self._agent, "session_id", None)
+        previous = getattr(self._agent, "last_turn_outcome", None)
         try:
             outcome = self._agent.chat(
                 prompt,
                 on_event=self._queue_runtime_event,
                 should_cancel=self._cancel.is_set,
             )
-        except AgentCancelledError as error:
-            interrupted_outcome = error.outcome
-            history_preserved = (
-                interrupted_outcome.history_preserved
-                if interrupted_outcome is not None
-                else error.tool_records_preserved
-            )
-            self._put("cancelled", (str(error), history_preserved))
-        except SessionConflictError as error:
-            # 不把工作线程的异常链带到界面。发送前的冲突不能沿用上轮的工具记录。
-            conflict = SessionConflictError(
-                pending=error.pending, unavailable=error.unavailable, during_turn=error.during_turn,
-            )
-            preserved = error.during_turn and self._agent.last_turn_history_preserved
-            self._put("error", (conflict, preserved))
         except Exception as error:
-            failed_outcome = self._agent.last_turn_outcome
-            history_preserved = (
-                failed_outcome.history_preserved
-                if failed_outcome is not None
-                else self._agent.last_turn_history_preserved
+            current = getattr(self._agent, "last_turn_outcome", None)
+            preserved = getattr(self._agent, "last_turn_history_preserved", False)
+            if isinstance(error, AgentCancelledError):
+                current = error.outcome or current
+                preserved = preserved or error.tool_records_preserved
+            recovery = decide_recovery(
+                session_id, previous, current, error, preserved=preserved,
             )
-            if history_preserved and isinstance(error, (OSError, SessionStoreError)):
+            # 旧调用方仍接收布尔值，两个桌面界面使用同一份完整恢复决定。
+            detail = recovery if self._include_recovery else recovery.history_preserved
+            if isinstance(error, AgentCancelledError):
+                self._put("cancelled", (str(error), detail))
+                return
+            message: str | SessionConflictError
+            if isinstance(error, SessionConflictError):
+                # 不把工作线程的异常链带到界面。
+                message = SessionConflictError(
+                    pending=error.pending, unavailable=error.unavailable,
+                    during_turn=error.during_turn,
+                )
+            elif (preserved or recovery.history_preserved) and isinstance(
+                error, (OSError, SessionStoreError)
+            ):
                 # 保存工具记录时的系统异常可能包含本地路径。只在界面层替换提示。
                 message = "读写失败。请先核对工具记录和会话保存状态，避免重复执行。"
             else:
                 message = str(error)
-            self._put("error", (message, history_preserved))
+            self._put("error", (message, detail))
         else:
             if outcome.status is RunStatus.BUDGET_EXHAUSTED:
                 self._put("budget_exhausted", outcome)

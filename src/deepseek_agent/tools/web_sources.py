@@ -36,11 +36,6 @@ HOST_PATTERN = re.compile(
 # 允许/排除域名列表的统一上限与格式，搜索和网页读取共用同一套校验，
 # 避免某一侧配置了无效域名后排除策略静默失效。
 MAX_CONFIGURED_DOMAINS = 50
-CONFIGURED_DOMAIN_PATTERN = re.compile(
-    r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
-    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z",
-    re.IGNORECASE,
-)
 
 
 def validate_configured_domains(domains: Sequence[str], name: str) -> tuple[str, ...]:
@@ -55,7 +50,7 @@ def validate_configured_domains(domains: Sequence[str], name: str) -> tuple[str,
         if not isinstance(domain, str):
             raise ValueError(f"{name} 中只能包含字符串域名。")
         value = domain.strip().casefold().removeprefix("www.")
-        if not CONFIGURED_DOMAIN_PATTERN.fullmatch(value):
+        if not HOST_PATTERN.fullmatch(value):
             raise ValueError(
                 f"{name} 包含无效域名：{domain!r}；请勿填写协议、路径或通配符。"
             )
@@ -106,7 +101,7 @@ def normalize_public_web_url(
     if _is_non_public_host(normalized_host, ascii_hostname):
         raise PublicWebUrlError("non_public_host")
     comparable_host = ascii_hostname.removeprefix("www.")
-    if _hostname_matches_any(comparable_host, excluded_domains):
+    if hostname_matches_any(comparable_host, excluded_domains):
         raise PublicWebUrlError("excluded_domain")
     if _is_search_redirect(comparable_host, parsed.path):
         raise PublicWebUrlError("search_redirect")
@@ -151,7 +146,8 @@ def _is_non_public_host(hostname: str, ascii_hostname: str) -> bool:
     return not address.is_global
 
 
-def _hostname_matches_any(hostname: str, domains: Sequence[str]) -> bool:
+def hostname_matches_any(hostname: str, domains: Sequence[str]) -> bool:
+    """只匹配完整域名及其子域，搜索允许列表和 URL 排除列表共用。"""
     return any(
         hostname == domain or hostname.endswith(f".{domain}")
         for domain in domains
@@ -175,6 +171,8 @@ def _is_search_redirect(hostname: str, path: str) -> bool:
 __all__ = [
     "MAX_PUBLIC_URL_LENGTH",
     "PublicWebUrlError",
+    "hostname_matches_any",
     "normalize_public_web_url",
     "source_id_for_url",
+    "validate_configured_domains",
 ]

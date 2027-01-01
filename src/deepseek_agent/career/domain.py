@@ -52,10 +52,6 @@ def normalize_change(change: Json, resume_content: str) -> Json:
     )
 
 
-def dependencies_stale(dependencies: Json, current_revisions: Json) -> bool:
-    return any(current_revisions.get(key) != revision for key, revision in dependencies.items())
-
-
 def normalize_findings(findings: object) -> list[Json]:
     """正文中的个人经历判断必须显式引用事实；不替代人工语义审阅。"""
     if not isinstance(findings, list) or len(findings) > 30:

@@ -12,6 +12,7 @@ from ..agent import Agent
 from ..config import Settings
 from ..memory import SessionConflictError
 from ..models import ToolCallRequest
+from ..presentation.recovery import TurnRecovery
 from ..runtime import TurnOutcome
 from .career_reports import CareerReportWindow
 from .career_memory import CareerMemoryWindow
@@ -107,6 +108,7 @@ class AgentApp:
             self._agent,
             self._events,
             self._cancel,
+            include_recovery=True,
         )
 
         self._configure_window()
@@ -623,18 +625,17 @@ class AgentApp:
         self._status.set("执行计划已暂停，请根据 Agent 的问题继续回复。")
 
     def _handle_cancelled_event(self, payload: Any) -> None:
-        _message, tool_records_preserved = payload
+        _message, recovery = payload
         self._finish_turn("已停止")
-        self._reconcile_interrupted_turn(tool_records_preserved)
-        if not tool_records_preserved:
-            self._status.set("已停止，问题已放回输入框")
+        notice = self._reconcile_interrupted_turn(recovery)
+        self._status.set("已停止" + notice)
 
     def _handle_error_event(self, payload: Any) -> None:
-        message, history_preserved = payload
+        message, recovery = payload
         self._finish_turn("调用失败")
-        self._reconcile_interrupted_turn(history_preserved)
+        notice = self._reconcile_interrupted_turn(recovery)
         summary = _conversation_preview(str(message), limit=52)
-        self._status.set(f"调用失败：{summary}")
+        self._status.set(f"调用失败：{summary}{notice}")
 
     def _commit_finished_turn(self, status: str) -> None:
         """完成已持久化轮次，并统一刷新历史、侧栏和标题。"""
@@ -645,17 +646,24 @@ class AgentApp:
         self._update_header()
         self._active_prompt = None
 
-    def _reconcile_interrupted_turn(self, history_preserved: bool) -> None:
+    def _reconcile_interrupted_turn(self, recovery: TurnRecovery | bool) -> str:
+        if isinstance(recovery, bool):
+            # 兼容经典界面原有的 (消息, 是否保留历史) 事件。
+            recovery = TurnRecovery(
+                self._agent.session_id, restore_prompt=not recovery, history_preserved=recovery,
+            )
+        recovery = recovery.for_session(self._agent.session_id)
         prompt = self._active_prompt
-        if history_preserved:
-            if not self._render_completed_turn():
-                self._render_history()
-        else:
+        if not recovery.history_preserved or not self._render_completed_turn():
             self._render_history()
+        notice = recovery.notice
+        if recovery.restore_prompt and prompt:
             self._restore_prompt_to_composer(prompt)
+            notice = "，问题已放回输入框"
         self._sidebar.refresh(select_session_id=self._agent.session_id)
         self._update_header()
         self._active_prompt = None
+        return notice
 
     def _restore_prompt_to_composer(self, prompt: str | None) -> None:
         if not prompt:

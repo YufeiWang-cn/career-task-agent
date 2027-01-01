@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from ..memory import SessionConflictError, SessionStoreError
 from ..presentation.chat_runner import AgentChatRunner
-from ..tool_execution import ToolExecutionStatus
+from ..presentation.recovery import TurnRecovery
 from .drafts import DraftQueue
 from .quick_actions import QuickActions
 from .sidebar import Sidebar
@@ -64,7 +64,9 @@ class WorkspaceWindow(QMainWindow):
         self.version, self.edit = version, edit
         self.worker: threading.Thread | None = None
         self.exiting = False
-        self.pending_end: tuple[str, TurnOutcome | tuple[str | SessionConflictError, bool]] | None = None
+        self.pending_end: tuple[
+            str, TurnOutcome | tuple[str | SessionConflictError, TurnRecovery]
+        ] | None = None
         self.mode = "求职" if agent.career_enabled else "通用"
         self.drafts = DraftQueue()
         self._opening_draft = False
@@ -479,7 +481,9 @@ class WorkspaceWindow(QMainWindow):
         self.status.setText("正在思考…")
         self.bridge.cancel.clear()
         self.lock(True)
-        runner = AgentChatRunner(self.agent, self.bridge.events, self.bridge.cancel)
+        runner = AgentChatRunner(
+            self.agent, self.bridge.events, self.bridge.cancel, include_recovery=True,
+        )
         self.worker = threading.Thread(target=runner.run, args=(text,), daemon=True)
         try:
             self.worker.start()
@@ -493,22 +497,13 @@ class WorkspaceWindow(QMainWindow):
             return
         self.timer.start(24)
 
-    def _restore_interrupted(self, original: str, preserved: bool) -> str:
+    def _restore_interrupted(self, original: str, recovery: TurnRecovery) -> str:
         """只在运行时撤回问题后恢复草稿，绝不重新调用模型或工具。"""
         # 确认停止后仍可能因保存失败或冲突而留在工作台，先按普通停止处理草稿。
         if not original or self.current_id != self.agent.session_id:
             return ""
-        outcome = self.agent.last_turn_outcome
-        if outcome is None or outcome.succeeded:
-            return "，请核对会话记录。"
-        if preserved or outcome.history_preserved or outcome.tool_records:
-            records = outcome.tool_records
-            if any(record.status is ToolExecutionStatus.RESULT_UNKNOWN for record in records):
-                return "，有操作可能已生效，请先核对，勿重复执行。"
-            if records and all(not record.execution_started for record in records):
-                return "，本轮工具均未执行。"
-            return "，请核对工具记录。"
-        return self._keep_prompt(original)
+        recovery = recovery.for_session(self.current_id)
+        return self._keep_prompt(original) if recovery.restore_prompt else recovery.notice
 
     def _keep_prompt(self, original: str) -> str:
         current = self.prompt.toPlainText()
@@ -632,10 +627,8 @@ class WorkspaceWindow(QMainWindow):
             if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
                 self.exiting = False
                 self.prompt.setReadOnly(False)
-                if value[0].during_turn:
-                    self.status.setText("本轮未完成" + self._restore_interrupted(original, value[1]))
-                else:
-                    self.status.setText("问题未发送" + self._keep_prompt(original))
+                state_text = "本轮未完成" if value[0].during_turn else "问题未发送"
+                self.status.setText(state_text + self._restore_interrupted(original, value[1]))
                 self.reload(reset=False)
                 self.sidebar.refresh()
                 self._resolve_conflict(value[0])

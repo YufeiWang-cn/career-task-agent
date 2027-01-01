@@ -692,6 +692,21 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.win.prompt.toPlainText(), "")
         self.assertEqual(len(self.agent.history()), 2)
 
+    def test_rejected_chat_does_not_use_previous_failed_turn_to_restore_a_prompt(self):
+        self.fail_stream("上一轮失败")
+        previous = self.agent.last_turn_outcome
+        with patch.object(self.agent, "chat", side_effect=RuntimeError("尚未获得会话锁")):
+            self.send("新问题")
+            self.win.fill("正在编辑")
+            self.finish(RunStatus.FAILED)
+        self.errors.assert_called_once()
+        self.errors.reset_mock()
+        self.assertIs(self.agent.last_turn_outcome, previous)
+        self.assertEqual(self.win.prompt.toPlainText(), "正在编辑")
+        self.assertFalse(self.win.other_drafts.isVisible())
+        self.assertIn("核对会话记录", self.win.status.text())
+        self.assertEqual(len(self.model.requests), 1)
+
     def test_mode_change_conflict_saves_local_copy_without_switching_or_resending(self):
         source = self.agent.session_id
         peer = JsonSessionStore(next(self.win.directory.rglob(f"{source}.json")).parent)

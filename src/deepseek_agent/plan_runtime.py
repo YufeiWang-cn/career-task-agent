@@ -43,7 +43,7 @@ class PlanRuntime:
     def restore(self, plan: TaskPlan | None) -> None:
         """恢复会话计划，并清除不应跨轮次保留的执行边界。"""
         self._current = plan
-        self._turn.reset()
+        self.begin_turn()
 
     def begin_turn(self) -> None:
         """在新轮次开始前重置单步执行状态。"""
@@ -75,6 +75,20 @@ class PlanRuntime:
     @scope.setter
     def scope(self, value: PlanExecutionScope | None) -> None:
         self._turn.scope = value
+
+    @property
+    def has_active_execution_plan(self) -> bool:
+        plan = self._current
+        return plan is not None and plan.kind is PlanKind.EXECUTION and not plan.terminal
+
+    @property
+    def single_step_finished(self) -> bool:
+        """只在当前计划仍以单步模式执行时应用本轮边界。"""
+        return (
+            self._current is not None
+            and self._current.scope is PlanExecutionScope.SINGLE_STEP
+            and self.boundary_reached
+        )
 
     def commit(self, plan: TaskPlan, replace_current: bool = False) -> TaskPlan:
         """校验并提交完整计划快照。"""
@@ -109,7 +123,7 @@ class PlanRuntime:
             return []
         # 只有首条消息会被改写，其余消息原样引用即可；
         # 全量浅拷贝会让按对象身份缓存的 token 估算全部失效。
-        prepared = [messages[0], *messages[1:]]
+        prepared = messages.copy()
 
         finalization_message = (
             "[运行时控制] 常规执行步数已经用尽，现在只能收尾。"
@@ -187,7 +201,7 @@ class PlanRuntime:
             )
 
         if previous is not None and previous.id == current.id:
-            self._validate_single_step_changes(previous, current, previous_statuses)
+            self._validate_single_step_changes(current, previous_statuses)
 
         if self._turn.target is None:
             self._turn.boundary_reached = current.terminal
@@ -265,7 +279,6 @@ class PlanRuntime:
 
     def _validate_single_step_changes(
         self,
-        previous: TaskPlan,
         current: TaskPlan,
         previous_statuses: dict[str, PlanStepStatus],
     ) -> None:

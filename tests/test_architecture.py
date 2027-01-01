@@ -1,4 +1,4 @@
-"""Verify runtime independence and per-run business context isolation."""
+"""约束模块依赖方向，检查求职上下文隔离和事务边界。"""
 
 import ast
 import tempfile
@@ -20,13 +20,44 @@ from deepseek_agent.career.domain import CareerDataError
 from deepseek_agent.career.use_cases import CareerUseCases
 
 
+UI_MODULES = ("ui", "desktop", "web", "cli", "gui_app", "presentation", "PySide6", "tkinter")
+
+
+def direct_imports(source):
+    """同时识别 import、from 包 import 模块和相对导入。"""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names = [item.name for item in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            prefix = f"{node.module}." if node.module else ""
+            names = [prefix + item.name for item in node.names]
+        else:
+            continue
+        for name in names:
+            yield node.lineno, name.removeprefix("deepseek_agent.")
+
+
 class ArchitectureTests(unittest.TestCase):
+    def assert_independent(self, path, forbidden):
+        for line, name in direct_imports(path.read_text(encoding="utf-8")):
+            self.assertFalse(name.startswith(forbidden), f"{path.name}:{line} 引入了 {name}")
+
     def test_runtime_has_no_business_or_ui_imports(self):
-        tree = ast.parse(Path(engine.__file__).read_text(encoding="utf-8"))
-        modules = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-        self.assertFalse(
-            any(name.startswith(("career", "ui", "bootstrap", "config")) for name in modules)
+        for path in Path(engine.__file__).parent.rglob("*.py"):
+            with self.subTest(path=path):
+                self.assert_independent(
+                    path, UI_MODULES + ("career", "bootstrap", "config", "agent", "infrastructure")
+                )
+
+    def test_import_scanner_recognizes_aliases_and_package_imports(self):
+        source = (
+            "from .. import career as impl\n"
+            "from deepseek_agent import desktop\n"
+            "import tkinter as tk, deepseek_agent.ui\n"
         )
+        self.assertEqual(list(direct_imports(source)), [
+            (1, "career"), (2, "desktop"), (3, "tkinter"), (3, "ui"),
+        ])
 
     def test_run_context_is_immutable_and_isolated(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -44,16 +75,12 @@ class ArchitectureTests(unittest.TestCase):
             self.assertEqual(context.user_message, "user evidence")
 
     def test_use_cases_do_not_import_sqlite_or_ui(self):
-        tree = ast.parse(Path(use_cases.__file__).read_text(encoding="utf-8"))
-        modules = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                modules.append(node.module or "")
-            elif isinstance(node, ast.Import):
-                modules.extend(item.name for item in node.names)
-        self.assertFalse(
-            any(name.startswith(("sqlite3", "infrastructure", "ui", "tools")) for name in modules)
-        )
+        for filename in ("application.py", "use_cases.py", "domain.py", "ports.py"):
+            with self.subTest(filename=filename):
+                self.assert_independent(
+                    Path(use_cases.__file__).with_name(filename),
+                    UI_MODULES + ("sqlite3", "infrastructure", "tools", "runtime", "models"),
+                )
 
     def test_import_use_case_can_run_without_sqlite(self):
         class MemoryRepository:

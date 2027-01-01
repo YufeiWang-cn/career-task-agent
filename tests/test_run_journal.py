@@ -1,17 +1,22 @@
 """验证运行日志记录、参数脱敏和崩溃恢复扫描。"""
 
 import json
+import logging
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.journal import RunJournal
+from deepseek_agent.journal import RunJournal, RunJournalError
 from deepseek_agent.planning import TaskPlan
+from deepseek_agent.runtime import RunStatus, TurnOutcome, TurnRuntimeState
+from deepseek_agent.runtime.recording import RunRecorder
 from deepseek_agent.tool_execution import (
     ToolExecutionRecord,
     ToolExecutionStart,
@@ -36,7 +41,6 @@ class RunJournalTests(unittest.TestCase):
     def test_old_run_files_are_pruned_to_retention_limit(self) -> None:
         """目录只保留最新一批运行日志，启动扫描成本有界。"""
         import os
-        from unittest.mock import patch
 
         from deepseek_agent import journal as journal_module
 
@@ -99,31 +103,63 @@ class RunJournalTests(unittest.TestCase):
         self.assertEqual(issues[0].call_id, "call_write")
         self.assertIn("不要直接自动重试", issues[0].message)
 
+    @staticmethod
+    def finished(start: ToolExecutionStart) -> ToolExecutionRecord:
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        return ToolExecutionRecord(
+            call_id=start.call_id, tool_name=start.tool_name,
+            raw_arguments=start.raw_arguments, arguments=start.arguments,
+            status=ToolExecutionStatus.SUCCEEDED, effect=start.effect, model_result="写入成功",
+            started_at=now, finished_at=now, confirmation_requested=True,
+            confirmation_granted=True, retryable=False, idempotent=False,
+            supports_rollback=False, timeout_seconds=None, execution_started=True,
+        )
+
+    def test_recorder_requires_durable_entries_for_writes_only(self) -> None:
+        logger = logging.getLogger(__name__)
+        recorder = RunRecorder(self.journal, logger)
+        write = self.start()
+        read = replace(write, effect=ToolEffect.READ_ONLY)
+        with (
+            patch.object(self.journal, "record_tool_started", side_effect=RunJournalError),
+            patch.object(self.journal, "record_tool_finished", side_effect=RunJournalError),
+        ):
+            with self.assertRaises(RunJournalError):
+                recorder.start_tool("turn", write)
+            with self.assertRaises(RunJournalError):
+                recorder.finish_tool("turn", self.finished(write))
+            unknown = replace(self.finished(write), status=ToolExecutionStatus.RESULT_UNKNOWN)
+            with self.assertRaises(RunJournalError):
+                recorder.finish_tool("turn", unknown)
+            with self.assertLogs(logger, level="WARNING") as warnings:
+                recorder.start_tool("turn", read)
+                recorder.finish_tool("turn", self.finished(read))
+            self.assertEqual(len(warnings.output), 2)
+
+    def test_recorder_closes_turn_once_after_persistence_and_successful_append(self) -> None:
+        logger = logging.getLogger(__name__)
+        recorder = RunRecorder(self.journal, logger)
+        turn = TurnRuntimeState(id="turn")
+        turn.add_tool_record(self.finished(self.start()))
+        outcome = TurnOutcome(RunStatus.CANCELLED, None, 1, 1, True)
+        recorder.finish_turn(turn, outcome)
+        self.assertFalse(turn.finish_recorded)
+        self.assertFalse(self.journal.path.exists())
+        turn.side_effects_saved = True
+        with patch.object(self.journal, "record_turn_finished", side_effect=RunJournalError):
+            with self.assertLogs(logger, level="WARNING"):
+                recorder.finish_turn(turn, outcome)
+        self.assertFalse(turn.finish_recorded)
+        recorder.finish_turn(turn, outcome)
+        recorder.finish_turn(turn, outcome)
+        self.assertTrue(turn.finish_recorded)
+        entries = self.journal.path.read_text("utf-8").splitlines()
+        self.assertEqual([json.loads(line)["event"] for line in entries], ["turn_finished"])
+
     def test_finished_tool_stays_pending_until_turn_is_saved(self) -> None:
         start = self.start()
         self.journal.record_tool_started("turn_test", start)
-        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        self.journal.record_tool_finished(
-            "turn_test",
-            ToolExecutionRecord(
-                call_id=start.call_id,
-                tool_name=start.tool_name,
-                raw_arguments=start.raw_arguments,
-                arguments=start.arguments,
-                status=ToolExecutionStatus.SUCCEEDED,
-                effect=start.effect,
-                model_result="写入成功",
-                started_at=now,
-                finished_at=now,
-                confirmation_requested=True,
-                confirmation_granted=True,
-                retryable=False,
-                idempotent=False,
-                supports_rollback=False,
-                timeout_seconds=None,
-                execution_started=True,
-            ),
-        )
+        self.journal.record_tool_finished("turn_test", self.finished(start))
 
         issues = self.journal.find_recovery_issues()
         self.assertEqual(len(issues), 1)

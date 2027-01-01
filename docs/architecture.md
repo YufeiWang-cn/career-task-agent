@@ -34,6 +34,7 @@ CLI / 经典 Tk ─────────────────────�
 | `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
 | `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
 | `presentation/inspector.py` | 为 Qt 与经典 Tk 创建只读快照，核对轮次所属会话，区分单轮调用和运行累计 |
+| [presentation/recovery.py](../src/deepseek_agent/presentation/recovery.py) | 统一判断是否可以恢复原问题，界面消费事件时再核对会话归属 |
 | `desktop/career.py`、`ui/` | Qt 与经典 Tk 分别实现简历、事实和报告窗口 |
 | `career/resume_selection.py`、`career/presentation.py` | 两种桌面界面共用的简历路径检查、确认复制、审阅状态和版本化证据展示 |
 | `web/static/` | 界面布局、按帧合并流式文本、渲染计划和审批窗口 |
@@ -41,12 +42,15 @@ CLI / 经典 Tk ─────────────────────�
 | `web/controller.py` | 串行化会话操作，投影允许展示的事件字段，匹配一次性审批决定 |
 | `agent.py` | 保留 `Agent(settings, ...)`、历史方法和异常导入路径；委托装配与运行 |
 | `bootstrap.py` | 应用级依赖装配；选择具体模型、存储和业务扩展 |
-| `runtime/engine.py` | 模型/工具循环、计划边界、中断记录和会话保存；不直接导入求职或界面模块 |
+| [runtime/engine.py](../src/deepseek_agent/runtime/engine.py) | 编排模型与工具，处理中断和会话保存。常规步骤和收尾步骤共用执行流程 |
+| [plan_runtime.py](../src/deepseek_agent/plan_runtime.py) | 管理计划快照、执行范围、单步目标和暂停边界 |
+| [runtime/recording.py](../src/deepseek_agent/runtime/recording.py) | 判断日志写入失败时哪些操作必须停止，协调轮次结束记录与会话保存的先后顺序 |
 | `runtime/interruption.py` | 定位中断批次中未处理的工具请求，根据结构化状态生成会话摘要 |
 | `runtime/contracts.py` | 不可变 `RunContext` 与业务上下文扩展协议 |
 | `runtime/tool_feedback.py` | 根据本轮工具状态给出纠错提示，识别重复失败、拒绝及结果未知的请求 |
 | `runtime/tool_history.py` | 核对已保留的工具记录，为 Qt、Web 和 Python 提供同一套分页状态 |
 | `tools/discovery.py` | 在当前模式允许的目录中检索工具，控制每次请求需要携带的定义 |
+| [tools/web_search_results.py](../src/deepseek_agent/tools/web_search_results.py) | 离线筛选搜索摘要、按来源去重并合并中英文结果。联网和请求额度由搜索工具管理 |
 | `career/commands.py` | UI 和工具共用的类型化命令与确认策略 |
 | `career/application.py` | 业务命令分发、确认前置条件、用户输入来源检查、导出协调 |
 | `career/use_cases.py` | 事实修订、报告校验、审阅和召回；通过事务协议操作数据 |
@@ -61,6 +65,14 @@ CLI / 经典 Tk ─────────────────────�
 | `career/store.py` | 兼容 `CareerStore(path)`；新的业务代码依赖用例和存储协议 |
 
 `CareerService.current_user` 保留为兼容属性，含义是“本轮用户原话”，并非身份。运行时现在显式绑定包含 profile/session/run/turn 标识与用户输入的 `RunContext`。每个 Agent 拥有自己的服务实例，不能作为多用户共享实例使用。
+
+### 修改执行和恢复规则
+
+- **执行步骤**。常规步数用尽后，模型仅能看到 `update_plan` 的定义。若收尾请求中混入其他工具，运行时会在写入历史前拒绝整批请求，避免计划已更新、实际操作却没有执行。
+- **运行日志**。可能改变外部状态的操作必须先写入开始记录。工具执行成功或结果未知时，等会话保存成功后才写入轮次结束记录。若保存失败，重启扫描仍能找到需要核对的操作。
+- **中断恢复**。桌面工作线程比较发送前后的结果对象，核对会话和工具记录，把恢复决定放入队列。Qt 和 Tk 分别管理输入框，切换会话后不会把旧问题填进新会话。
+
+[架构测试](../tests/test_architecture.py)检查整个 `runtime/` 的直接导入，并约束求职领域、用例、应用和存储协议对界面与数据库实现的依赖。新增界面或存储适配器时，在装配层接入。
 
 ## Ubuntu 桌面包的依赖检查
 

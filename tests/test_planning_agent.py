@@ -373,9 +373,10 @@ class PlanningAgentTests(unittest.TestCase):
             )
         )
         # 模拟新一轮开始时清空临时目标，但保留已持久化的计划。
-        agent._current_turn_step_target = None
-        agent._current_turn_step_boundary_reached = False
-        agent._current_turn_plan_scope = None
+        agent._plan_runtime.begin_turn()
+        self.assertIsNone(agent._plan_runtime.target)
+        self.assertFalse(agent._plan_runtime.boundary_reached)
+        self.assertIsNone(agent._plan_runtime.scope)
 
         with self.assertRaisesRegex(ValueError, "只能推进目标步骤：第二步"):
             agent._commit_plan(
@@ -581,6 +582,34 @@ class PlanningAgentTests(unittest.TestCase):
         self.assertEqual(
             [schema["function"]["name"] for schema in model.schemas],
             ["update_plan"],
+        )
+
+    def test_finalization_rejects_mixed_batch_before_updating_plan_or_history(self) -> None:
+        model = QueueModel([
+            [self._update_request("start", _plan_items())],
+            [
+                self._update_request("premature", _plan_items("completed", "completed")),
+                ToolCallRequest("forbidden", "calculator", '{"expression":"6*7"}'),
+            ],
+        ])
+        agent = Agent(
+            replace(self.settings, max_agent_steps=1, max_finalization_steps=2),
+            model=model, session_store=self.store,
+        )
+        calls = []
+        outcome = agent.chat("继续任务", on_tool_call=lambda request: calls.append(request.id))
+
+        self.assertEqual(outcome.status, RunStatus.STEP_LIMIT_REACHED)
+        self.assertEqual(outcome.steps_completed, 2)
+        self.assertEqual(calls, ["start"])
+        self.assertEqual([r.call_id for r in outcome.tool_records], ["start"])
+        self.assertEqual(agent.current_plan.revision, 1)
+        self.assertFalse(agent.current_plan.terminal)
+        saved = self.store.load(agent.session_id)
+        self.assertEqual(saved.plan, agent.current_plan)
+        self.assertEqual(
+            [call["id"] for message in saved.messages for call in message.get("tool_calls", [])],
+            ["start"],
         )
 
     def test_replacing_unfinished_plan_requires_reason_and_new_identity(self) -> None:
