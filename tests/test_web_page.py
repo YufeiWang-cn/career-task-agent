@@ -147,6 +147,7 @@ class ReadWebPageToolTests(unittest.TestCase):
             "https://blocked.example/article",
             "https://sub.blocked.example/article",
             "https://example.com/private?access_token=very-secret-value",
+            "https://example.com/article?q=Bearer%20offline-test-value",
         )
         for url in cases:
             with self.subTest(url=url):
@@ -158,15 +159,34 @@ class ReadWebPageToolTests(unittest.TestCase):
         transport = RecordingExtractTransport()
         tool = self.build_tool(transport)
 
-        with self.assertRaisesRegex(ToolExecutionError, "疑似包含密钥"):
-            tool.execute(
-                {
-                    "urls": ["https://example.com/article"],
-                    "question": "password=an-actual-secret-value 是否有效",
-                }
-            )
+        for question in (
+            "password=an-actual-secret-value 是否有效",
+            "Authorization: Bearer offline-test-value",
+            "api_key=replace_with_your_api_key password=offline-test-value",
+        ):
+            with self.subTest(question=question):
+                with self.assertRaisesRegex(ToolExecutionError, "疑似包含密钥"):
+                    tool.execute({"urls": ["https://example.com/article"], "question": question})
 
         self.assertEqual(transport.calls, [])
+
+    def test_extract_keeps_documentation_examples_and_hides_sensitive_errors(self) -> None:
+        url = "https://example.com/article"
+        question = "how to set api_key=replace_with_your_api_key"
+        for message in (
+            "Authorization: Bearer offline-test-value",
+            "api_key=example_value password=offline-test-value",
+            "api_key=example_value,password=offline-test-value",
+        ):
+            with self.subTest(message=message):
+                transport = RecordingExtractTransport({
+                    "results": [],
+                    "failed_results": [{"url": url, "error": message}],
+                })
+                with self.assertRaisesRegex(ToolExecutionError, "错误信息已隐藏") as raised:
+                    self.build_tool(transport).execute({"urls": [url], "question": question})
+                self.assertNotIn("offline-test-value", str(raised.exception))
+                self.assertEqual(transport.calls[0][0]["query"], question)
 
     def test_ignores_cross_domain_results_and_reports_partial_failure(self) -> None:
         transport = RecordingExtractTransport(

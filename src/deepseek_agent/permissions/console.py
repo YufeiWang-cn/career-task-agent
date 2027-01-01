@@ -10,7 +10,8 @@ from ..tools import Tool
 MAX_PREVIEW_CHARACTERS = 2_000
 
 
-def _clip_preview(text: str) -> str:
+def clip_preview(text: str) -> str:
+    """按同一字符上限截断终端中的工具调用、结果和审批预览。"""
     if len(text) <= MAX_PREVIEW_CHARACTERS:
         return text
     omitted = len(text) - MAX_PREVIEW_CHARACTERS
@@ -26,11 +27,11 @@ class ConsoleToolConfirmer:
             "\n[需要确认]\n"
             f"工具：{tool.name}\n"
             f"说明：{tool.description}\n"
-            f"参数：{_clip_preview(formatted_arguments)}"
+            f"参数：{clip_preview(formatted_arguments)}"
         )
         if diff:
             print(
-                f"修改差异：\n{_clip_preview(diff)}",
+                f"修改差异：\n{clip_preview(diff)}",
                 end="" if diff.endswith("\n") else "\n",
             )
         while True:

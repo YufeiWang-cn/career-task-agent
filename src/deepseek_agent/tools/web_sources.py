@@ -1,4 +1,4 @@
-"""共享的公开网页 URL 校验与来源标识工具。"""
+"""公开网页来源、外发文本和工具错误提示的共用检查。"""
 
 from __future__ import annotations
 
@@ -27,9 +27,16 @@ SENSITIVE_QUERY_NAME_PATTERN = re.compile(
 )
 SECRET_VALUE_PATTERN = re.compile(
     r"(?:\b(?:sk|tvly)-[A-Za-z0-9_-]{12,}\b|"
+    r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}|"
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----)",
     re.IGNORECASE,
 )
+CREDENTIAL_ASSIGNMENT_PATTERN = re.compile(
+    r"\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|password|passwd|secret)"
+    r"\s*[:=]\s*",
+    re.IGNORECASE,
+)
+PLACEHOLDER_MARKERS = ("<", "example", "placeholder", "replace", "sample", "your_", "your-")
 HOST_PATTERN = re.compile(
     r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z",
@@ -38,6 +45,22 @@ HOST_PATTERN = re.compile(
 # 允许/排除域名列表的统一上限与格式，搜索和网页读取共用同一套校验，
 # 避免某一侧配置了无效域名后排除策略静默失效。
 MAX_CONFIGURED_DOMAINS = 50
+
+
+def contains_sensitive_text(text: str) -> bool:
+    """逐项检查，示例占位值不能使后续字段免于检查。"""
+    if SECRET_VALUE_PATTERN.search(text):
+        return True
+    # 先按字段名拆分，逗号或分号连写的值也应各自识别占位符。
+    for field in CREDENTIAL_ASSIGNMENT_PATTERN.split(text)[1:]:
+        words = field.split(maxsplit=1)
+        if not words:
+            continue
+        value = words[0].strip("\"'`.,;()[]{}")
+        normalized = value.casefold()
+        if len(value) >= 12 and not any(marker in normalized for marker in PLACEHOLDER_MARKERS):
+            return True
+    return False
 
 
 def validate_configured_domains(domains: Sequence[str], name: str) -> tuple[str, ...]:
@@ -108,7 +131,7 @@ def normalize_public_web_url(
     if _is_search_redirect(comparable_host, parsed.path):
         raise PublicWebUrlError("search_redirect")
     for name, item in parse_qsl(parsed.query, keep_blank_values=True):
-        if item and SENSITIVE_QUERY_NAME_PATTERN.search(name):
+        if item and (SENSITIVE_QUERY_NAME_PATTERN.search(name) or contains_sensitive_text(item)):
             raise PublicWebUrlError("credential_url")
 
     display_host = f"[{ascii_hostname}]" if ":" in ascii_hostname else ascii_hostname
@@ -173,6 +196,7 @@ def _is_search_redirect(hostname: str, path: str) -> bool:
 __all__ = [
     "MAX_PUBLIC_URL_LENGTH",
     "PublicWebUrlError",
+    "contains_sensitive_text",
     "hostname_matches_any",
     "normalize_public_web_url",
     "source_id_for_url",

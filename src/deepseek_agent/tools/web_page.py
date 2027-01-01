@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
 from ..i18n import tr
 from .base import (
@@ -21,16 +19,18 @@ from .base import (
     ToolExecutionContext,
     ToolExecutionError,
 )
+from .tavily import Endpoint, TavilyClient, Transport
 from .web_requests import WebRequestBatch
 from .web_sources import (
     PublicWebUrlError,
+    contains_sensitive_text,
     normalize_public_web_url,
     source_id_for_url,
     validate_configured_domains,
 )
 
 
-TAVILY_EXTRACT_URL = "https://api.tavily.com/extract"
+TAVILY_EXTRACT_URL, MAX_RESPONSE_BYTES = Endpoint.EXTRACT.value
 DEFAULT_WEB_PAGE_TIMEOUT_SECONDS = 20.0
 DEFAULT_MAX_PAGES_PER_CALL = 4
 DEFAULT_AUTO_PAGES_PER_TURN = 4
@@ -43,28 +43,8 @@ MAX_CONTENT_CHARS = 20_000
 MAX_QUESTION_LENGTH = 400
 MAX_ERROR_LENGTH = 500
 MAX_PROVIDER_ID_LENGTH = 200
-MAX_RESPONSE_BYTES = 2_000_000
 SUPPORTED_EXTRACT_DEPTHS = frozenset({"basic", "advanced"})
-SECRET_VALUE_PATTERN = re.compile(
-    r"(?:\b(?:sk|tvly)-[A-Za-z0-9_-]{12,}\b|"
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----)",
-    re.IGNORECASE,
-)
-CREDENTIAL_ASSIGNMENT_PATTERN = re.compile(
-    r"\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|password|passwd|secret)"
-    r"\s*[:=]\s*([^\s]+)",
-    re.IGNORECASE,
-)
-PLACEHOLDER_MARKERS = (
-    "<",
-    "example",
-    "placeholder",
-    "replace",
-    "sample",
-    "your_",
-    "your-",
-)
-ExtractTransport = Callable[[bytes, Mapping[str, str], float], bytes]
+ExtractTransport = Transport
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,39 +55,8 @@ class WebPageArguments:
     question: str
 
 
-def _default_transport(
-    body: bytes,
-    headers: Mapping[str, str],
-    timeout_seconds: float,
-) -> bytes:
-    """只向固定 Tavily Extract 端点发送受大小限制的 HTTPS 请求。"""
-    request = Request(
-        TAVILY_EXTRACT_URL,
-        data=body,
-        headers=dict(headers),
-        method="POST",
-    )
-    with urlopen(request, timeout=timeout_seconds) as response:
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(payload) > MAX_RESPONSE_BYTES:
-        raise ToolExecutionError(tr("网页读取响应过大，已拒绝处理。"))
-    return payload
-
-
-class TavilyExtractClient:
-    """封装 Tavily Extract 鉴权、请求协议和稳定错误映射。"""
-
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        transport: ExtractTransport | None = None,
-    ) -> None:
-        normalized_key = api_key.strip()
-        if not normalized_key:
-            raise ValueError(tr("Tavily API Key 不能为空。"))
-        self._api_key = normalized_key
-        self._transport = transport or _default_transport
+class TavilyExtractClient(TavilyClient):
+    """组装 Tavily Extract 请求。"""
 
     def extract(
         self,
@@ -128,33 +77,7 @@ class TavilyExtractClient:
             "format": "markdown",
             "timeout": max(1.0, min(60.0, timeout_seconds)),
         }
-        body = json.dumps(request_payload, ensure_ascii=False).encode("utf-8")
-        headers = {
-            "Accept": "application/json",
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "deepseek-agent/0.1",
-        }
-        try:
-            raw_response = self._transport(body, headers, timeout_seconds)
-        except HTTPError as error:
-            if error.code in {401, 403}:
-                message = tr("Tavily 认证失败，请检查 TAVILY_API_KEY。")
-            elif error.code == 429:
-                message = tr("Tavily 请求过于频繁或额度不足，请稍后重试。")
-            else:
-                message = tr("Tavily 网页读取服务返回 HTTP {0}。", error.code)
-            raise ToolExecutionError(message) from error
-        except (TimeoutError, URLError, OSError) as error:
-            raise ToolExecutionError(tr("无法连接 Tavily 网页读取服务或请求超时。")) from error
-
-        try:
-            decoded = json.loads(raw_response.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise ToolExecutionError(tr("Tavily 返回了无法解析的网页读取响应。")) from error
-        if not isinstance(decoded, dict):
-            raise ToolExecutionError(tr("Tavily 返回的网页读取响应格式无效。"))
-        return decoded
+        return self._post(Endpoint.EXTRACT, request_payload, timeout_seconds)
 
 
 class ReadWebPageTool(Tool):
@@ -366,7 +289,7 @@ class ReadWebPageTool(Tool):
             raise ToolExecutionError(
                 tr("read_web_page 的 question 不能超过 {0} 个字符。", MAX_QUESTION_LENGTH)
             )
-        if self._contains_sensitive_text(normalized_question):
+        if contains_sensitive_text(normalized_question):
             raise ToolExecutionError(
                 tr("read_web_page 的 question 疑似包含密钥或私钥，已拒绝联网发送。")
             )
@@ -396,19 +319,6 @@ class ReadWebPageTool(Tool):
                     tr("read_web_page 只接受有效、完整的 HTTP 或 HTTPS URL。"),
                 )
             ) from error
-
-    @staticmethod
-    def _contains_sensitive_text(value: str) -> bool:
-        if SECRET_VALUE_PATTERN.search(value):
-            return True
-        assignment = CREDENTIAL_ASSIGNMENT_PATTERN.search(value)
-        if assignment is None:
-            return False
-        secret = assignment.group(1).strip("\"'`.,;()[]{}")
-        normalized = secret.casefold()
-        return len(secret) >= 12 and not any(
-            marker in normalized for marker in PLACEHOLDER_MARKERS
-        )
 
     def _normalize_response(
         self,
@@ -561,12 +471,12 @@ class ReadWebPageTool(Tool):
             payload["request_id"] = request_id.strip()[:MAX_PROVIDER_ID_LENGTH]
         return payload
 
-    @classmethod
-    def _safe_provider_error(cls, value: object) -> str:
+    @staticmethod
+    def _safe_provider_error(value: object) -> str:
         if not isinstance(value, str) or not value.strip():
             return tr("网页内容提取失败。")
         normalized = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", value).strip()
-        if cls._contains_sensitive_text(normalized):
+        if contains_sensitive_text(normalized):
             return tr("网页内容提取失败（服务返回的错误信息已隐藏）。")
         return normalized[:MAX_ERROR_LENGTH]
 

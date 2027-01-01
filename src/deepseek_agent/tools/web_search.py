@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from ..i18n import tr
 from ..timekeeping import now_china
@@ -21,19 +19,19 @@ from .base import (
     ToolExecutionContext,
     ToolExecutionError,
 )
+from .tavily import Endpoint, TavilyClient, Transport
 from .web_requests import WebRequestBatch
 from .web_search_results import merge_balanced_results, normalize_score, normalize_search_results
-from .web_sources import validate_configured_domains
+from .web_sources import contains_sensitive_text, validate_configured_domains
 
 
-TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+TAVILY_SEARCH_URL, MAX_RESPONSE_BYTES = Endpoint.SEARCH.value
 DEFAULT_SEARCH_TIMEOUT_SECONDS = 20.0
 DEFAULT_MAX_RESULTS = 5
 DEFAULT_MINIMUM_SCORE = 0.25
 MAX_RESULTS = 10
 MAX_AUTO_CALLS_PER_TURN = 5
 MAX_QUERY_LENGTH = 400
-MAX_RESPONSE_BYTES = 1_000_000
 SUPPORTED_TOPICS = frozenset({"general", "news", "finance"})
 SUPPORTED_TIME_RANGES = frozenset({"day", "week", "month", "year"})
 SUPPORTED_SEARCH_SCOPES = frozenset(
@@ -45,34 +43,8 @@ FRESHNESS_PATTERN = re.compile(
     r"\b(?:latest|recent|current|today|this\s+(?:month|week))\b",
     re.IGNORECASE,
 )
-SECRET_PREFIX_PATTERN = re.compile(
-    r"\b(?:sk|tvly)-[A-Za-z0-9_-]{12,}\b",
-    re.IGNORECASE,
-)
-BEARER_TOKEN_PATTERN = re.compile(
-    r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}",
-    re.IGNORECASE,
-)
-PRIVATE_KEY_PATTERN = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
-    re.IGNORECASE,
-)
-CREDENTIAL_ASSIGNMENT_PATTERN = re.compile(
-    r"\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|password|passwd|secret)"
-    r"\s*[:=]\s*([^\s]+)",
-    re.IGNORECASE,
-)
-PLACEHOLDER_MARKERS = (
-    "<",
-    "example",
-    "placeholder",
-    "replace",
-    "sample",
-    "your_",
-    "your-",
-)
 
-SearchTransport = Callable[[bytes, Mapping[str, str], float], bytes]
+SearchTransport = Transport
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,39 +63,8 @@ class SearchArguments:
         return 2 if self.scope == "balanced" else 1
 
 
-def _default_transport(
-    body: bytes,
-    headers: Mapping[str, str],
-    timeout_seconds: float,
-) -> bytes:
-    """向固定 Tavily 端点发送一次受大小限制的 HTTPS 请求。"""
-    request = Request(
-        TAVILY_SEARCH_URL,
-        data=body,
-        headers=dict(headers),
-        method="POST",
-    )
-    with urlopen(request, timeout=timeout_seconds) as response:
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(payload) > MAX_RESPONSE_BYTES:
-        raise ToolExecutionError(tr("联网搜索响应过大，已拒绝处理。"))
-    return payload
-
-
-class TavilySearchClient:
-    """封装 Tavily 鉴权、请求协议和稳定的错误映射。"""
-
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        transport: SearchTransport | None = None,
-    ) -> None:
-        normalized_key = api_key.strip()
-        if not normalized_key:
-            raise ValueError(tr("Tavily API Key 不能为空。"))
-        self._api_key = normalized_key
-        self._transport = transport or _default_transport
+class TavilySearchClient(TavilyClient):
+    """组装 Tavily Search 请求。"""
 
     def search(
         self,
@@ -154,33 +95,7 @@ class TavilySearchClient:
             request_payload["exclude_domains"] = list(exclude_domains)
         if country is not None:
             request_payload["country"] = country
-        body = json.dumps(request_payload, ensure_ascii=False).encode("utf-8")
-        headers = {
-            "Accept": "application/json",
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "deepseek-agent/0.1",
-        }
-        try:
-            raw_response = self._transport(body, headers, timeout_seconds)
-        except HTTPError as error:
-            if error.code in {401, 403}:
-                message = tr("Tavily 认证失败，请检查 TAVILY_API_KEY。")
-            elif error.code == 429:
-                message = tr("Tavily 请求过于频繁或额度不足，请稍后重试。")
-            else:
-                message = tr("Tavily 搜索服务返回 HTTP {0}。", error.code)
-            raise ToolExecutionError(message) from error
-        except (TimeoutError, URLError, OSError) as error:
-            raise ToolExecutionError(tr("无法连接 Tavily 搜索服务或请求超时。")) from error
-
-        try:
-            decoded = json.loads(raw_response.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise ToolExecutionError(tr("Tavily 返回了无法解析的响应。")) from error
-        if not isinstance(decoded, dict):
-            raise ToolExecutionError(tr("Tavily 返回的响应格式无效。"))
-        return decoded
+        return self._post(Endpoint.SEARCH, request_payload, timeout_seconds)
 
 
 class WebSearchTool(Tool):
@@ -611,7 +526,7 @@ class WebSearchTool(Tool):
             raise ToolExecutionError(
                 tr("web_search 的 {0} 不能超过 {1} 个字符。", name, MAX_QUERY_LENGTH)
             )
-        if self._contains_sensitive_data(query):
+        if contains_sensitive_text(query):
             raise ToolExecutionError(
                 tr("{0} 疑似包含 API Key、Token、密码或私钥，已拒绝联网发送。", name)
             )
@@ -640,23 +555,6 @@ class WebSearchTool(Tool):
     @staticmethod
     def _normalize_query(query: str) -> str:
         return " ".join(query.casefold().split())
-
-    @staticmethod
-    def _contains_sensitive_data(query: str) -> bool:
-        if (
-            SECRET_PREFIX_PATTERN.search(query)
-            or BEARER_TOKEN_PATTERN.search(query)
-            or PRIVATE_KEY_PATTERN.search(query)
-        ):
-            return True
-        assignment = CREDENTIAL_ASSIGNMENT_PATTERN.search(query)
-        if assignment is None:
-            return False
-        value = assignment.group(1).strip("\"'`.,;()[]{}")
-        normalized = value.casefold()
-        return len(value) >= 12 and not any(
-            marker in normalized for marker in PLACEHOLDER_MARKERS
-        )
 
     def _normalize_response(
         self,

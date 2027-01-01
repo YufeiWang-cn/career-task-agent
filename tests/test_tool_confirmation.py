@@ -156,6 +156,14 @@ class ToolConfirmationTests(unittest.TestCase):
         self.assertIn("修改差异：\n--- a/app.py\n+++ b/app.py", rendered)
         self.assertNotIn('"diff"', rendered)
 
+    def test_console_preview_counts_omitted_characters_after_the_limit(self) -> None:
+        tool = RecordingTool(requires_confirmation=True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), patch("builtins.input", return_value=""):
+            ConsoleToolConfirmer().confirm(tool, "字" * 2000 + "尾部")
+        self.assertIn("字" * 2000 + "\n...[内容过长，已省略后 2 字符]...", output.getvalue())
+        self.assertNotIn("尾部", output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,8 +15,9 @@ from deepseek_agent.agent import Agent
 from deepseek_agent.cli import CliApplication
 from deepseek_agent.config import Settings
 from deepseek_agent.memory import JsonSessionStore, Session, SessionStoreError
-from deepseek_agent.models import TextDelta
+from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.observability import RuntimeMetrics
+from deepseek_agent.runtime import AgentEvent, AgentEventType, RunStatus, TurnOutcome
 
 
 class AnswerModel:
@@ -52,6 +53,26 @@ class CliApplicationTests(unittest.TestCase):
             metrics=metrics,
         )
         return agent, CliApplication(agent)
+
+    def test_tool_call_and_result_previews_apply_the_same_character_limit(self) -> None:
+        agent, application = self.build_application()
+        text = "字" * 2000
+        request = ToolCallRequest("preview", "demo", text)
+
+        def replay(_prompt, *, on_event):
+            on_event(AgentEvent.tool_call_started(request))
+            on_event(AgentEvent(
+                AgentEventType.TOOL_RESULT, tool_call=request, tool_result=text + "尾部",
+            ))
+            return TurnOutcome(RunStatus.COMPLETED, None, 1, 1, True)
+
+        output = io.StringIO()
+        with patch.object(agent, "chat", side_effect=replay), redirect_stdout(output):
+            application._chat("预览")
+        rendered = output.getvalue()
+        self.assertIn(f"[工具调用] demo 参数：{text}\n", rendered)
+        self.assertIn(f"[工具结果] {text}\n...[内容过长，已省略后 2 字符]...", rendered)
+        self.assertNotIn("尾部", rendered)
 
     def test_clear_command_uses_transactional_public_method(self) -> None:
         agent, application = self.build_application()

@@ -5,12 +5,15 @@ import threading
 import unittest
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import partial
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
+from deepseek_agent.i18n import using_language
 from deepseek_agent.models import ToolCallRequest
 from deepseek_agent.tool_execution import ToolExecutionStatus, ToolExecutor
 from deepseek_agent.tools import (
@@ -22,6 +25,61 @@ from deepseek_agent.tools import (
     ToolRegistry,
     WebSearchTool,
 )
+
+
+class TavilyProtocolTests(unittest.TestCase):
+    def requests(self):
+        yield "search", 1_000_000, partial(
+            TavilySearchClient(" offline ").search, "面试",
+            max_results=2, topic="general", time_range=None, timeout_seconds=2.5,
+        )
+        yield "extract", 2_000_000, partial(
+            TavilyExtractClient(" offline ").extract, ["https://example.org/"],
+            question="面试", chunks_per_source=2, extract_depth="basic", timeout_seconds=2.5,
+        )
+
+    @patch("urllib.request.OpenerDirector.open")
+    def test_default_transport_posts_to_the_fixed_endpoint_and_bounds_the_read(self, send):
+        for endpoint, limit, invoke in self.requests():
+            with self.subTest(endpoint=endpoint):
+                send.reset_mock()
+                read = send.return_value.__enter__.return_value.read
+                read.return_value = b'{"ok": true}'.ljust(limit)
+                self.assertEqual(invoke(), {"ok": True})
+                read.assert_called_once_with(limit + 1)
+                send.assert_called_once()
+                request, _, timeout = send.call_args.args
+                self.assertEqual(request.full_url, f"https://api.tavily.com/{endpoint}")
+                self.assertEqual(request.get_method(), "POST")
+                self.assertEqual(request.get_header("Authorization"), "Bearer offline")
+                self.assertEqual(request.get_header("Content-type"), "application/json; charset=utf-8")
+                self.assertEqual(request.get_header("Accept"), "application/json")
+                self.assertIn("面试".encode(), request.data)
+                self.assertEqual(timeout, 2.5)
+
+                read.return_value += b" "
+                with self.assertRaisesRegex(ToolExecutionError, "响应过大"):
+                    invoke()
+
+    @patch("urllib.request.OpenerDirector.open")
+    def test_error_mapping_uses_the_service_and_current_language(self, send):
+        for endpoint, _, invoke in self.requests():
+            with self.subTest(endpoint=endpoint), using_language("en"):
+                name = "search" if endpoint == "search" else "page service"
+                send.side_effect = HTTPError("https://example.org", 503, "offline", {}, None)
+                with self.assertRaisesRegex(ToolExecutionError, f"Tavily {name} returned HTTP 503"):
+                    invoke()
+                send.side_effect = TimeoutError("offline")
+                with self.assertRaisesRegex(ToolExecutionError, f"Cannot reach Tavily {name}"):
+                    invoke()
+                send.side_effect = None
+                read = send.return_value.__enter__.return_value.read
+                read.return_value = b"\xff"
+                with self.assertRaisesRegex(ToolExecutionError, "Cannot parse"):
+                    invoke()
+                read.return_value = b"[]"
+                with self.assertRaisesRegex(ToolExecutionError, "Invalid Tavily"):
+                    invoke()
 
 
 class BlockedRequest:

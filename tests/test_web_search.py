@@ -1194,6 +1194,10 @@ class WebSearchToolTests(unittest.TestCase):
             "find sk-abcdefghijklmnop",
             "use Bearer abcdefghijklmnop",
             "password=correct-horse-battery-staple",
+            "api_key=replace_with_your_api_key password=offline-test-value",
+            "api_key=replace_with_your_api_key;password=offline-test-value",
+            "password=offline-test-value,api_key=replace_with_your_api_key",
+            "password=short access_token=offline-test-value",
             "-----BEGIN PRIVATE KEY-----",
         )
         for query in sensitive_queries:
