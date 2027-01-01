@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from _thread import LockType
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 if TYPE_CHECKING:
     from ..models.base import UsageUpdate
@@ -49,6 +53,27 @@ ON CONFLICT(day, model) DO UPDATE SET
 """
 
 
+# 多个工作台可以各自创建 UsageStore。只在同一数据库有写入者时保留对应的锁。
+_writers: WeakValueDictionary[Path, LockType] = WeakValueDictionary()
+_writers_guard = Lock()
+
+
+@contextmanager
+def _serialize_write(path: Path) -> Iterator[None]:
+    key = path.resolve()
+    with _writers_guard:
+        writer = _writers.get(key)
+        if writer is None:
+            writer = _writers[key] = Lock()
+    # 用量回调同步执行。外部进程占用数据库时，限制同进程后续写入的排队时间。
+    if not writer.acquire(timeout=1.5):
+        raise sqlite3.OperationalError("Timed out waiting for a usage writer")
+    try:
+        yield
+    finally:
+        writer.release()
+
+
 def _iso_day(value: date) -> str:
     # datetime 是 date 的子类，但带时间的字符串会破坏按日聚合与闭区间比较。
     if type(value) is not date:
@@ -72,8 +97,8 @@ class UsageStore:
         if any(type(n) is not int or not 0 <= n < 2**63 for n in counts):
             raise ValueError("Expected non-negative integer token counts")
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # Windows 上 SQLite 的锁重试可能超过指定时长，给模型回调留出余量。
-        with closing(sqlite3.connect(self.path, timeout=0.3)) as db, db:
+        # 先排队再连接，持锁到事务提交或回滚并关闭连接。跨进程竞争仍由 SQLite 处理。
+        with _serialize_write(self.path), closing(sqlite3.connect(self.path, timeout=0.3)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(_SCHEMA)
             db.execute(_RECORD, (key, name, *counts))

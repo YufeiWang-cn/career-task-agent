@@ -3,11 +3,13 @@
 import sqlite3
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import closing
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
+from unittest.mock import patch
 
 from _path_setup import add_src_to_path
 
@@ -117,6 +119,55 @@ class UsageStoreTests(unittest.TestCase):
         self.assertEqual(
             UsageStore(self.directory).query(self.day, self.day),
             [UsageRow(self.day, "a", calls, 11 * calls, 3 * calls, 14 * calls)],
+        )
+
+    def test_slow_first_commit_serializes_only_writers_to_the_same_database(self):
+        started, queued, release = Event(), Event(), Event()
+
+        class SlowFirstCommit(sqlite3.Connection):
+            def __exit__(self, *exc):
+                if self.in_transaction and not started.is_set():
+                    started.set()
+                    if not release.wait(10):
+                        raise TimeoutError("First transaction was never released")
+                return super().__exit__(*exc)
+
+        def append():
+            queued.set()
+            UsageStore(self.directory).record("a", self.usage, day=self.day)
+
+        connect = partial(sqlite3.connect, factory=SlowFirstCommit)
+        with patch.object(sqlite3, "connect", connect), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(self.store.record, "a", self.usage, day=self.day)
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.store.models(), [])
+                other = UsageStore(self.directory.parent / "other-user")
+                other.record("b", self.usage, day=self.day)
+                self.assertEqual(other.models(), ["b"])
+                second = pool.submit(append)
+                self.assertTrue(queued.wait(5))
+                # 超过 SQLite 自身的忙等待时间，第二个实例应仍在排队。
+                with self.assertRaises(FutureTimeout):
+                    second.result(timeout=0.55)
+            finally:
+                release.set()
+            first.result(timeout=5)
+            second.result(timeout=5)
+        self.assertEqual(
+            self.store.query(self.day, self.day), [UsageRow(self.day, "a", 2, 22, 6, 28)],
+        )
+
+    def test_external_lock_failure_releases_writer_without_replaying_usage(self):
+        self.store.record("a", self.usage, day=self.day)
+        with closing(sqlite3.connect(self.store.path)) as external:
+            external.execute("BEGIN IMMEDIATE")
+            with self.assertRaises(sqlite3.OperationalError):
+                UsageStore(self.directory).record("a", self.usage, day=self.day)
+            self.assertEqual(self.store.models(), ["a"])
+        self.store.record("a", self.usage, day=self.day)
+        self.assertEqual(
+            self.store.query(self.day, self.day), [UsageRow(self.day, "a", 2, 22, 6, 28)],
         )
 
     def test_read_during_initial_setup_keeps_database_untouched(self):
