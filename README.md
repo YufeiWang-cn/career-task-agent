@@ -1,4 +1,4 @@
-![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)
+[![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)](docs/images/brand.svg)
 
 <p align="center">
   <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0（中文）</strong></a>　·　
@@ -11,17 +11,32 @@
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
-**双语桌面**　当前源码支持简体中文和 English。首次设置时在右上角切换，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次启动会记住你的选择，简历、对话和代码保留原文。
+**双语桌面**　当前源码支持简体中文和 English。首次设置时在右上角切换，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次启动会记住你的选择，简历、对话和代码保留原文。本地开发版的 Web 工作台在顶部模型选择器旁切换，当前 GitHub 源码 ZIP 尚未包含这一改动。请等当前任务结束后再切换。回答会优先遵循你指定的语言，未指定时跟随提问语言。
 
-[下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [各平台构建说明](docs/desktop-platforms.md)
+[下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [各平台构建说明](docs/desktop-platforms.md) · [从源码启动](docs/desktop-zh.md#从源码启动) · [English guide](docs/desktop-en.md) · [Run in English](docs/desktop-en.md#run-from-source) · [给开发者](#给开发者)
 
 > 已发布的 **v0.3.0** 六个安装包仅提供中文界面。双语版可从源码启动或使用预览构建。经典 Tk 在“查找”左侧切换，与 Qt 共享选择。Win7 实验性兼容版在左栏底部切换，独立记忆。
 
 **余额与用量**　Qt 标准版源码在主窗口显示 DeepSeek 余额。点击[用量](docs/desktop-zh.md#余额与-token-用量)按日、周、日期范围或模型查看本机 Token 统计。点击“账户 ↗”进入官方平台。截图中的金额和数据均为演示值。
 
+<details>
+<summary>查看余额明细和本机 Token 用量示例</summary>
+
+[![按日期和模型筛选本机用量，查看输入、输出 Token 和每天的占比](docs/images/usage-zh.png)](docs/images/usage-zh.png)
+
+默认显示近 30 天。按周统计从周一开始，只计入选定范围内的日期。点“刷新余额”可重新查询当前密钥对应的账户余额。用量只汇总这台设备上 Qt 收到的模型用量报告，包含各个工作区和密钥。账户账单请以 [DeepSeek 开放平台](https://platform.deepseek.com/) 为准。
+
+</details>
+
 ## 求职模式
 
-从 PDF、DOCX、文本简历或一段经历开始。你可以对照岗位要求、模拟项目面试，逐条核对简历建议并导出 Markdown 报告。
+从 PDF、DOCX、Markdown、文本简历或一段经历开始。你可以对照岗位要求、模拟项目面试，逐条核对简历建议并导出 Markdown 报告。
+
+新建求职对话后，已有简历就选 **导入简历**，第一次写简历可以选 **从零整理经历**。准备投递和面试时，分别选 **分析目标岗位** 和 **模拟项目面试**。
+
+[![求职欢迎页上的导入简历、从零整理经历、分析目标岗位和模拟项目面试四个入口](docs/images/desktop-welcome-zh.png)](docs/images/desktop-welcome-zh.png)
+
+**从项目经历到简历要点**　先描述你做过什么，再补充能确认的细节。
 
 [![中文求职工作台，根据图书检索接口的项目经历撰写英文简历要点](docs/images/desktop-zh.png)](docs/images/desktop-zh.png)
 
@@ -29,9 +44,13 @@
 
 **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。”　[查看求职指南](docs/career.md)
 
+**练习面试**　“请围绕一个项目面试我。每次只问一个问题，只使用我确认过的细节。”
+
+在 **求职记忆** 核对事实和来源原话，在 **求职报告** 审阅每条建议的依据。
+
 ## 通用模式
 
-选择一个工作区，先了解项目结构，再制定计划、审阅代码或整理文档。修改前可以查看路径、参数和补丁，代码与工具结果支持全屏阅读。
+选择一个工作区，先了解项目结构，再制定计划、审阅代码或整理文档。修改前可以查看路径、参数和补丁，代码与工具结果支持全屏阅读。你也可以在工作区内搜索和修改文件。在 Qt 中按 **F11** 切换全屏，按 **Ctrl+F** 查找文字。
 
 [![中文通用工作台，提供了解工作区、制定执行计划、审阅代码和整理文档四个入口](docs/images/desktop-general-zh.png)](docs/images/desktop-general-zh.png)
 
@@ -39,7 +58,19 @@
 
 使用源码的命令行、Web 或经典 Tk 窗口时，还可配置联网检索和 Docker 命令隔离。
 
+在 **模式与设置 → 开发者模式** 调整工具加载策略、预算和自定义指令，查看本轮运行记录。需要审批的操作仍会先征求同意。
+
 ## 快速启动
+
+### 选择桌面客户端
+
+| 客户端 | 切换语言 | 从哪里获取 |
+| --- | --- | --- |
+| 标准 Qt | 首次设置右上角，进入工作台后在右下角“关于”旁 | 从源码启动，或核对[预览包](docs/desktop-zh.md#选择预览安装包)的构建提交及 SHA-256。预览包可能与正式版同号，应用内更新仅列出正式版。 |
+| 经典 Tk | 顶部“查找”左侧 | 从源码启动。重开客户端后会读取共享的语言设置。 |
+| 可选 Web | 顶部模型选择器旁的 **English** 或 **简体中文** | 从源码单独启动。与 Qt、Tk 共用本地语言设置，重启工作台服务时读取。 |
+
+预览版面向 Windows 10/11 x64 和 ARM64、macOS 13 起的 Intel 和 Apple 芯片，以及 Ubuntu 22.04/24.04 和 Debian 12/13 的 x64 和 ARM64。Windows ARM64 原生包和旧版 Linux 的 `jammy-arm64` 包仅供预览。Ubuntu 22.04 和 Debian 12 的 ARM64 设备选 `jammy-arm64`，Ubuntu 24.04 和 Debian 13 的 ARM64 设备选 `arm64`。构建目标的实测进度见[平台说明](docs/desktop-platforms.md)。
 
 ### 下载 v0.3.0
 
@@ -62,11 +93,11 @@
 
 ### 第一次使用标准版
 
-1. Windows 双击 EXE 按向导安装，Mac 打开 DMG 后把 CareerTask 拖入“应用程序”，Ubuntu 用系统软件安装器打开 DEB。
-2. 打开“职行助手”，填写自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。Mac 和 Ubuntu 版每次启动都需要重新填写。
+1. Windows 双击 EXE 按向导安装，Mac 打开 DMG 后把 CareerTask 拖入“应用程序”，Ubuntu 用系统软件安装器打开 DEB。Windows 安装向导可选择安装目录和是否创建桌面快捷方式。
+2. 打开“职行助手”，填写自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。Mac 和 Ubuntu 版每次启动都需要重新填写。为任务单独选择一个工作区，避开安装目录和个人数据目录。
 3. 在求职模式中“导入简历”或“从零整理经历”，核对消息后发送。处理文件和代码时，打开“模式与设置”选择通用模式。
 
-已有旧版时，先保留未发送的草稿并退出应用，再用相同平台、架构和版本类型的安装包升级。详见[各系统安装、升级与卸载](docs/desktop-packages.md)。
+已有旧版时，先保留未发送的草稿并退出应用，再用相同平台、架构和版本类型的安装包升级。详见[各系统安装、升级与卸载](docs/desktop-packages.md)。另见[升级、卸载与备份](docs/desktop-zh.md#升级卸载与备份)。
 
 ## 标准版 v0.3.0 有哪些变化
 
@@ -82,7 +113,7 @@
 遇到[无法读取的会话文件](docs/windows.md#找不到某条会话时)，启动时会跳过它，其他可用会话仍可打开。开发者可在同一窗口开启[开发者模式](docs/developers.md)，调整模型预算和查看当前会话的运行记录。
 
 > [!IMPORTANT]
-> 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。
+> 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。不要把密钥或私人材料放进共享工作区。
 
 ## 一份简历建议，如何追溯到原始经历
 
@@ -98,10 +129,18 @@
 
 写入文件前，你可以核对工具、路径和参数。**拒绝本次**会跳过当前操作，**停止本轮**还会中止后续步骤，已经完成的操作保留记录。使用本地命令时，进程拥有当前系统用户的权限，请只在可信目录中启用。
 
+双击桌面图标或运行 `python main.py` 即可使用 Qt。下方的 [Web 工作台](docs/workbench.md) 是单独启动的本机浏览器界面。它与命令行、经典 Tk 共享同一模式下的会话，Qt 按工作区另存。当前本地开发版可在空闲时切换 Web 语言。任务和审批结束后再切换，草稿会保留在输入框中，无需刷新页面。
+
 <details>
 <summary>查看可选 Web 工作台的审批与窄屏布局</summary>
 
+**写入文件前**　检查 `write_text_file` 的目标 `hello.txt` 和拟写入的 `Hello`。该操作可能覆盖同名文件。核对完整参数后，可选“允许本次”“拒绝本次”或“停止本轮”。
+
 [![中文网页工作台的工具审批窗口，使用临时工作区和模拟数据](docs/images/approval.png)](docs/images/approval.png)
+
+**窄屏工作台**　新建会话后，可以选择“了解项目”“审查代码”或“制定计划”，也可以在底部直接输入问题。
+
+[![窄屏浏览器中的新会话、三个快捷提问和底部输入框](docs/images/narrow.png)](docs/images/narrow.png)
 
 [查看窄屏工作台](docs/images/narrow.png) · [遇到冲突时另存本地副本](docs/workbench.md#保留冲突中的本地对话) · [了解工作区与命令权限](docs/usage.md)
 
@@ -117,9 +156,9 @@
 
 接入流式界面时，如果连接在发送步数上限提示时断开，可[读取本轮状态和工具结果](docs/developers.md#上限提示发送失败时核对结果)，避免重复执行。
 
-日常开发推荐使用 Python 3.10，最低要求也为 Python 3.10。双语桌面指南的示例使用 Python 3.12，与跨平台打包工作流一致。
+日常开发推荐使用 Python 3.10，最低要求也为 Python 3.10。双语桌面指南的示例使用 Python 3.12，与跨平台打包工作流一致。 [查看离线示例代码](examples/developers/offline_agent.py) · [查看持续集成流程](.github/workflows/tests.yml)
 
-所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请先看[分平台依赖](docs/desktop-zh.md#从源码启动)，这些环境需要单独安装 Qt，请勿安装下文中的 `desktop` 依赖组。其他环境可在仓库根目录执行以下命令。离线示例使用临时目录，无需模型密钥。
+所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请先看[分平台依赖](docs/desktop-zh.md#从源码启动)，这些环境需要单独安装 Qt，请勿安装下文中的 `desktop` 依赖组。其他环境可在仓库根目录使用独立虚拟环境执行以下命令。离线示例使用临时目录，无需模型密钥。
 
 ```powershell
 python -m pip install -e ".[desktop]"
@@ -127,7 +166,7 @@ python examples/developers/offline_agent.py
 python main.py
 ```
 
-默认打开 **Qt Widgets** 独立窗口，无需本地端口或浏览器。源码启动的 Qt 版使用与安装版相同的个人目录。请避免同时打开同一工作区。其他界面是可选子命令，使用独立的[源码配置](docs/usage.md)。
+默认打开 **Qt Widgets** 独立窗口，无需本地端口或浏览器。源码启动的 Qt 版使用与安装版相同的个人目录。请避免同时打开同一工作区。其他界面是可选子命令，使用独立的[源码配置](docs/usage.md)。实际调用模型时需要填写自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。
 
 **桌面源码版新增体验**（尚未包含在 v0.3.0 安装包中）
 
@@ -158,6 +197,8 @@ Windows 7 实验性兼容版是独立的 C# / WPF 应用。[查看兼容版源�
 
 <details>
 <summary>运行代码检查与离线用例</summary>
+
+所有 Mac 和运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备，请先按[分平台依赖](docs/desktop-zh.md#从源码启动)安装指定版本的 Qt，再将下方第一行换成 `python -m pip install -e ".[dev]"`，避免替换已安装的 Qt。
 
 ```powershell
 python -m pip install -e ".[dev,desktop]"

@@ -1,6 +1,6 @@
 # CareerTask Agent · Desktop guide
 
-[Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases)
+[Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases) · [Installation guide](desktop-packages.md)
 
 CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The current source supports English and Simplified Chinese (简体中文).** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
@@ -16,6 +16,7 @@ Wait for the current task to finish before switching.
 | --- | --- | --- |
 | Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt and Tk share your local preference. |
 | Classic Tk (source only) | **English** or **中文** next to **Find** at the top. | Reopen the other app to pick up the shared preference. |
+| [Optional Web workspace](workbench.md) (local development build) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the shared Qt and Tk preference at startup. Finish the current task and any approvals before switching. |
 | Experimental Windows 7 client | **English** or **简体中文** above **Check for updates** at the bottom of the sidebar. | This app saves its own language preference. Chats, drafts and the API key expire on exit. |
 
 The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system. The experimental client supports text chat but lacks file tools, résumé import and career profiles.
@@ -71,19 +72,19 @@ Windows installers are unsigned. The Mac app is not notarized. Compare the downl
 
 ## Start a conversation
 
-1. Get a [DeepSeek API key](https://platform.deepseek.com/api_keys). In the standard app, choose a workspace outside the application and private data folders. Use a folder dedicated to your task.
+1. Choose your language at first setup. You can change it later at the bottom right of the workspace. Get a [DeepSeek API key](https://platform.deepseek.com/api_keys). In the standard app, choose a workspace outside the application and private data folders. Use a folder dedicated to your task.
 2. Select **Career** or **General**. Windows protects a saved key for the current Windows user. On macOS and Linux, re-enter the key at startup. The legacy client keeps the key only until exit.
 3. Pick an example, review the text, then send. Chat and relevant material go to DeepSeek and may incur charges. Never paste passwords or access tokens. The model is instructed to honor an explicit language request, otherwise follow the question. Language switching leaves original messages, quotations, source documents and code intact.
 
 ## Career
 
-Choose **Import résumé** and select a PDF, DOCX, Markdown or text file. If it is outside your workspace, review the copy prompt. Sending the prepared message starts the review. For a first résumé, try “Ask me about one project at a time. Use only facts I confirm.”
+Choose **Import résumé** and select a PDF, DOCX, Markdown or text file. If it is outside your workspace, review the copy prompt. Sending the prepared message starts the review. For a first résumé, try “Ask me one question at a time about a single project. Use only facts I confirm.”
 
 Review source quotations before saving facts in **Career memory**. In **Career reports**, compare revisions against their evidence, then accept, reject or export Markdown. Approval changes the review status only. After changing the report language or evidence, export to a new name. The app will not overwrite an existing report. Old files remain in their original language.
 
 ## General and developer tools
 
-Ask “Read this project without editing it. Summarize the entry points and propose a plan.” Inspect tool arguments, file paths and proposed changes before approving. Use **Full screen** to read code, differences and tool results. In Qt, F11 toggles full screen, Ctrl+F finds text, and Ctrl+L focuses the editor.
+Ask “Read this project without editing it. List the entry points and main dependencies. Propose a plan and wait for my approval.” Inspect tool arguments, file paths and proposed changes before approving. Use **Full screen** to read code, differences and tool results. In Qt, F11 toggles full screen, Ctrl+F finds text, and Ctrl+L focuses the editor.
 
 Use **Settings → Developer mode** for tool loading, model budgets and custom instructions. Approvals still apply. The classic Tk interface is available from the source installation. The standard installers start Qt. See the [developer guide](developers.md) for source entry points.
 

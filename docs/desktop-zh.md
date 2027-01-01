@@ -1,6 +1,6 @@
 # 职行助手 · 双语桌面使用说明
 
-[项目首页](../README.md) · [English](desktop-en.md) · [系统与构建矩阵](desktop-platforms.md) · [已发布版本安装指南](desktop-packages.md)
+[项目首页](../README.md) · [English](desktop-en.md) · [系统与构建矩阵](desktop-platforms.md) · [已发布版本安装指南](desktop-packages.md) · [正式版下载](https://github.com/YufeiWang-cn/career-task-agent/releases)
 
 用职行助手整理求职经历、审阅简历，或在本地工作区分析项目、确认文件修改。**当前源码支持简体中文和 English**。下次启动时会记住你的选择，原始资料、简历和会话保留原文。
 
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 标准 Qt | 首次设置页右上角，或工作台右下角“关于”旁。点 **English / 中文** 切至英文，点 **简体中文** 切回。 | 和经典 Tk 共享本机当前用户的选择。 |
 | 经典 Tk（源码） | 顶部“查找”左侧的 **English** 或 **中文**。 | 和 Qt 共享，重新打开另一个窗口时生效。 |
+| [可选 Web 工作台](workbench.md)（本地开发版） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt、Tk 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
 | Win7 兼容版（实验性） | 左栏底部“检查更新”上方的 **English** 或 **简体中文**。 | 独立保存语言。退出后密钥、草稿和聊天不会保留。 |
 
 Windows 安装向导的语言用于安装和卸载，应用内可单独选择。系统文件对话框跟随操作系统。兼容版仅支持文本对话等基础功能，不含文件工具、简历导入和档案管理。
@@ -55,13 +56,13 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 
 | 目标系统 | 安装包 |
 | --- | --- |
-| Windows 10/11 x64 | 标准 Setup EXE |
+| Windows 10/11 x64 | 标准 Setup EXE，按当前用户安装，可选安装目录和桌面快捷方式 |
 | Windows ARM64 | 名称以 `-arm64.exe` 结尾的 Setup EXE |
 | Windows 7 SP1 x86/x64 | Legacy Setup EXE，实验性，需要 .NET Framework 4.8 |
 | macOS 13 起 | Intel 选 x86_64，Apple 芯片选 arm64，打开 DMG 后拖入“应用程序” |
-| Ubuntu 22.04/24.04、Debian 12/13 x64 | amd64 DEB |
-| Ubuntu 22.04、Debian 12 ARM64 | jammy-arm64 DEB |
-| Ubuntu 24.04、Debian 13 ARM64 | arm64 DEB |
+| Ubuntu 22.04/24.04、Debian 12/13 x64 | amd64 DEB，用系统软件安装器打开 |
+| Ubuntu 22.04、Debian 12 ARM64 | jammy-arm64 DEB，用系统软件安装器打开 |
+| Ubuntu 24.04、Debian 13 ARM64 | arm64 DEB，用系统软件安装器打开 |
 
 Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来源和同批 SHA-256。校验不符或不确定来源时停止安装。表中列出适配目标，实测范围应以对应构建记录为准。
 
