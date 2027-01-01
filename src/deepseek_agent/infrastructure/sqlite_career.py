@@ -135,9 +135,18 @@ class SqliteCareerTransaction:
     def __init__(self, db: sqlite3.Connection) -> None:
         self._db = db
 
+    @staticmethod
+    def _decode_record(row: sqlite3.Row) -> Json:
+        """单条记录和列表共用相同的 JSON 列解码规则。"""
+        record = dict(row)
+        for field in ("fact_revisions", "changes", "findings", "general_advice"):
+            if field in record:
+                record[field] = json.loads(record[field])
+        return record
+
     def _one(self, sql: str, values: tuple[object, ...]) -> Json | None:
         row = self._db.execute(sql, values).fetchone()
-        return dict(row) if row is not None else None
+        return self._decode_record(row) if row is not None else None
 
     def count(self, collection: Collection) -> int:
         if collection not in {"documents", "facts", "reviews"}:
@@ -145,23 +154,13 @@ class SqliteCareerTransaction:
         return int(self._db.execute(f"SELECT COUNT(*) FROM {collection}").fetchone()[0])
 
     def find_document(self, kind: str, content: str) -> Json | None:
-        return self._decode_document(
-            self._one(
-                "SELECT * FROM documents WHERE kind=? AND content=? ORDER BY created_at DESC LIMIT 1",
-                (kind, content),
-            )
+        return self._one(
+            "SELECT * FROM documents WHERE kind=? AND content=? ORDER BY created_at DESC LIMIT 1",
+            (kind, content),
         )
 
     def document(self, document_id: str) -> Json | None:
-        return self._decode_document(
-            self._one("SELECT * FROM documents WHERE id=?", (document_id,))
-        )
-
-    @staticmethod
-    def _decode_document(row: Json | None) -> Json | None:
-        if row is not None:
-            row["fact_revisions"] = json.loads(row["fact_revisions"])
-        return row
+        return self._one("SELECT * FROM documents WHERE id=?", (document_id,))
 
     def insert_document(self, document: Json) -> None:
         self._db.execute(
@@ -209,36 +208,25 @@ class SqliteCareerTransaction:
         ]
 
     def document_index(self) -> list[Json]:
-        rows = [
-            dict(row)
+        return [
+            self._decode_record(row)
             for row in self._db.execute(
-                "SELECT id,kind,title,created_at,fact_revisions,dependency_status FROM documents ORDER BY created_at DESC"
+                "SELECT id,kind,title,created_at,fact_revisions,dependency_status "
+                "FROM documents ORDER BY created_at DESC"
             )
         ]
-
-        for row in rows:
-            row["fact_revisions"] = json.loads(row["fact_revisions"])
-        return rows
 
     def review_index(self) -> list[Json]:
-        rows = [
-            dict(row)
+        return [
+            self._decode_record(row)
             for row in self._db.execute(
-                "SELECT id,title,status,resume_id,job_id,fact_revisions,dependency_status FROM reviews ORDER BY created_at DESC"
+                "SELECT id,title,status,resume_id,job_id,fact_revisions,dependency_status "
+                "FROM reviews ORDER BY created_at DESC"
             )
         ]
-        for row in rows:
-            row["fact_revisions"] = json.loads(row["fact_revisions"])
-        return rows
 
     def review(self, review_id: str) -> Json | None:
-        row = self._one("SELECT * FROM reviews WHERE id=?", (review_id,))
-        if row is not None:
-            row["changes"] = json.loads(row["changes"])
-            row["findings"] = json.loads(row["findings"])
-            row["general_advice"] = json.loads(row["general_advice"])
-            row["fact_revisions"] = json.loads(row["fact_revisions"])
-        return row
+        return self._one("SELECT * FROM reviews WHERE id=?", (review_id,))
 
     def insert_review(self, review: Json) -> None:
         row = dict(
@@ -268,14 +256,8 @@ class SqliteCareerTransaction:
             dict(record, fact_revisions=json.dumps(record["fact_revisions"])),
         )
 
-    @staticmethod
-    def _decode_export(row: Json | None) -> Json | None:
-        if row is not None:
-            row["fact_revisions"] = json.loads(row["fact_revisions"])
-        return row
-
     def export_record(self, export_id: str) -> Json | None:
-        return self._decode_export(self._one("SELECT * FROM exports WHERE id=?", (export_id,)))
+        return self._one("SELECT * FROM exports WHERE id=?", (export_id,))
 
     def list_exports(self, review_id: str | None) -> list[Json]:
         where = " WHERE review_id=?" if review_id is not None else ""
@@ -283,19 +265,17 @@ class SqliteCareerTransaction:
             "SELECT * FROM exports" + where + " ORDER BY created_at DESC, id DESC LIMIT 50",
             (review_id,) if review_id is not None else (),
         )
-        return [dict(row, fact_revisions=json.loads(row["fact_revisions"])) for row in rows]
+        return [self._decode_record(row) for row in rows]
 
     def latest_export(self, target: ExportTarget) -> Json | None:
         # 定向查整个历史，不受展示列表最近 50 条的限制；按插入顺序选择最近意图。
         # Windows 普通路径大小写别名不能绕过已有记录；其他平台保持大小写敏感。
         collation = "NOCASE" if os.name == "nt" else "BINARY"
-        return self._decode_export(
-            self._one(
-                "SELECT * FROM exports WHERE workspace_id=? AND path=? COLLATE "
-                + collation
-                + " ORDER BY rowid DESC LIMIT 1",
-                (target.workspace_id, target.path),
-            )
+        return self._one(
+            "SELECT * FROM exports WHERE workspace_id=? AND path=? COLLATE "
+            + collation
+            + " ORDER BY rowid DESC LIMIT 1",
+            (target.workspace_id, target.path),
         )
 
     def finish_export(

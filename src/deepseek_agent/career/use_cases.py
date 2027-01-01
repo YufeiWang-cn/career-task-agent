@@ -72,21 +72,24 @@ class CareerUseCases:
         record["stale"] = bool(record["stale_reasons"])
         return record
 
-    @staticmethod
-    def _current_revisions(db: CareerTransaction, dependencies: Json) -> Json:
+    @classmethod
+    def _with_evidence(cls, db: CareerTransaction, record: Json) -> tuple[Json, list[Json]]:
+        """按依赖顺序读取本事务的事实，版本核对与渲染使用同一份记录。"""
         revisions = {}
-        for fact_id in dependencies:
+        evidence = []
+        for fact_id in record["fact_revisions"]:
             fact = db.fact(fact_id)
             if fact is not None:
                 revisions[fact_id] = fact["revision"]
-        return revisions
+                evidence.append(fact)
+        return cls._annotate_evidence(record, revisions), evidence
 
     @classmethod
     def _read_document(cls, db: CareerTransaction, document_id: str) -> Json:
         row = db.document(document_id)
         if row is None:
             raise CareerDataError(tr("来源文档不存在于当前求职档案。"))
-        return cls._annotate_evidence(row, cls._current_revisions(db, row["fact_revisions"]))
+        return cls._with_evidence(db, row)[0]
 
     def document(self, document_id: str) -> Json:
         with self.repository.transaction() as db:
@@ -253,6 +256,9 @@ class CareerUseCases:
                 normalized.append(normalize_change(change, resume["content"]))
             for item in [*body, *normalized]:
                 for fact_id in item["evidence_fact_ids"]:
+                    # 同一事务中，初稿及先前引用的版本均已经核实。
+                    if fact_id in revisions:
+                        continue
                     fact = db.fact(fact_id)
                     if fact is None:
                         raise CareerDataError(tr("报告引用了不存在或已删除的事实。"))
@@ -278,20 +284,20 @@ class CareerUseCases:
 
     def review(self, review_id: str) -> Json:
         with self.repository.transaction() as db:
-            return self._read_review(db, review_id)
+            return self._read_review(db, review_id)[0]
 
     @classmethod
-    def _read_review(cls, db: CareerTransaction, review_id: str) -> Json:
+    def _read_review(cls, db: CareerTransaction, review_id: str) -> tuple[Json, list[Json]]:
         review = db.review(review_id)
         if review is None:
             raise CareerDataError(tr("报告不存在于当前求职档案。"))
-        return cls._annotate_evidence(review, cls._current_revisions(db, review["fact_revisions"]))
+        return cls._with_evidence(db, review)
 
     def decide_review(self, review_id: str, decision: str) -> Json:
         if not isinstance(decision, str) or decision not in {"accepted", "rejected"}:
             raise CareerDataError(tr("decision 只能是 accepted 或 rejected。"))
         with self.repository.transaction() as db:
-            review = self._read_review(db, review_id)
+            review, _ = self._read_review(db, review_id)
             if decision == "accepted":
                 require_current_evidence(review, tr("报告"))
             db.set_review_status(review_id, decision)
@@ -300,13 +306,8 @@ class CareerUseCases:
 
     @classmethod
     def _render_snapshot(cls, db: CareerTransaction, review_id: str) -> tuple[Json, str]:
-        review = cls._read_review(db, review_id)
+        review, evidence = cls._read_review(db, review_id)
         require_current_evidence(review, tr("报告"))
-        evidence = []
-        for fact_id in review["fact_revisions"]:
-            fact = db.fact(fact_id)
-            assert fact is not None
-            evidence.append(fact)
         return review, render_review(review, evidence)
 
     def render_review(self, review_id: str) -> str:

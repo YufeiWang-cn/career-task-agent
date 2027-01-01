@@ -22,6 +22,13 @@ from .ports import DocumentSource, ReportExporter, ExportTarget
 from .use_cases import CareerUseCases
 
 
+def _matches_export(record: Json, observation: Json) -> bool:
+    return (
+        observation["sha256"] == record["content_sha256"]
+        and observation["bytes"] == record["byte_count"]
+    )
+
+
 class CareerApplication:
     def __init__(
         self, use_cases: CareerUseCases, reader: DocumentSource, exporter: ReportExporter
@@ -138,10 +145,7 @@ class CareerApplication:
             )
         if observation["state"] != "present":
             raise CareerDataError(tr("无法安全核对已有导出文件，不能复用或覆盖。"))
-        if (
-            observation["sha256"] != record["content_sha256"]
-            or observation["bytes"] != record["byte_count"]
-        ):
+        if not _matches_export(record, observation):
             raise CareerDataError(tr("导出文件已被修改，不能复用或覆盖；请保留该文件并选择新文件名。"))
         return dict(
             path=record["path"],
@@ -160,14 +164,7 @@ class CareerApplication:
         observation = self._exporter.inspect(ExportTarget(record["path"], record["workspace_id"]))
         state = observation["state"]
         if state == "present":
-            state = (
-                "match"
-                if (
-                    observation["sha256"] == record["content_sha256"]
-                    and observation["bytes"] == record["byte_count"]
-                )
-                else "modified"
-            )
+            state = "match" if _matches_export(record, observation) else "modified"
         review = self._use_cases.review(record["review_id"])
         messages = {
             "match": tr("当前文件与本次导出快照一致；这不改变历史执行记录或证明报告仍然有效。"),

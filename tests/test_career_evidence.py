@@ -12,7 +12,7 @@ from _path_setup import add_src_to_path
 add_src_to_path()
 
 from deepseek_agent.career.store import CareerStore, CareerDataError
-from deepseek_agent.infrastructure.sqlite_career import SqliteCareerRepository
+from deepseek_agent.infrastructure.sqlite_career import SqliteCareerRepository, SqliteCareerTransaction
 from deepseek_agent.career.commands import DecideReview, ExportReview
 from deepseek_agent.career.service import CareerService
 from deepseek_agent.career.tools import CareerReviewTool
@@ -75,6 +75,48 @@ class CareerEvidenceTests(unittest.TestCase):
             self.store.save_review(
                 resume_id=draft["id"], job_id=None, title="旧初稿", markdown="建议", changes=[]
             )
+
+    def test_repeated_references_read_each_fact_once_per_save_and_render(self):
+        skill = self.store.save_fact(
+            key="技能", category="skill", statement="Python", source_id="current_user",
+            source_quote="Python", current_user="Python",
+        )
+        draft = self.store.build_resume_draft([skill["id"]])
+        ids = [self.fact["id"], skill["id"]]
+        finding = dict(text="参与接口测试", evidence_fact_ids=ids)
+        change = dict(original="Python", suggested="使用 Python", reason="表达", evidence_fact_ids=ids)
+        with patch.object(
+            SqliteCareerTransaction, "fact", autospec=True, side_effect=SqliteCareerTransaction.fact
+        ) as read:
+            report = self.review(
+                resume_id=draft["id"], findings=[finding] * 30, changes=[change] * 30,
+            )
+            order = [skill["id"], self.fact["id"]]
+            self.assertEqual(list(report["fact_revisions"]), order)
+            self.assertEqual(report["findings"][0]["evidence_fact_ids"], ids)
+            save_reads = read.call_count
+            read.reset_mock()
+            content = self.store.render_review(report["id"])
+            self.assertEqual((save_reads, read.call_count), (2, 2))
+        sources = content.split("## 确认事实与来源")[1]
+        self.assertLess(sources.index(skill["id"]), sources.index(self.fact["id"]))
+
+    def test_export_rechecks_evidence_after_file_inspection(self):
+        report = self.review()
+        service = CareerService(self.store, self.root, 100_000)
+        exporter = service.application._exporter
+        inspect = exporter.inspect
+
+        def revise_after_inspection(target):
+            observation = inspect(target)
+            self.save_fact("仅协助测试")
+            return observation
+
+        with patch.object(exporter, "inspect", side_effect=revise_after_inspection):
+            with self.assertRaisesRegex(CareerDataError, "已更新"):
+                service.application.execute(ExportReview(report["id"], "out.md"), confirmed=True)
+        self.assertFalse((self.root / "out.md").exists())
+        self.assertEqual(self.store.list_exports(), [])
 
     def test_body_only_evidence_is_versioned_and_survives_restart(self):
         report = self.review()
