@@ -119,7 +119,7 @@ jobs:
 
   publish:
     name: 从同一提交的验收产物发布正式版
-    if: github.repository == 'YufeiWang-cn/career-task-agent' && github.ref == 'refs/tags/v0.4.0' && github.event.created
+    if: github.repository == 'YufeiWang-cn/career-task-agent' && github.ref == 'refs/tags/v0.4.1' && github.event.created
     needs: test
     permissions:
       actions: read

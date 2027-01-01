@@ -1,24 +1,24 @@
 # CareerTask Agent
 
-> If the v0.4.0 assets are not available yet, download the [current stable release](https://github.com/YufeiWang-cn/career-task-agent/releases/latest).
+> If the v0.4.1 assets are not available yet, download the [current stable release](https://github.com/YufeiWang-cn/career-task-agent/releases/latest).
 
 [![CareerTask Agent. Build a résumé from evidence and review your tasks step by step.](docs/images/brand-en.svg)](docs/images/brand-en.svg)
 
 [简体中文](README.md) · [Desktop guide](docs/desktop-en.md) · [Run from source](docs/desktop-en.md#run-from-source) · [Developer quick start](#developer-quick-start) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
 
-[Download v0.4.0 (English and Chinese)](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.0) · [Installation](docs/desktop-packages.md) · [Career guide](docs/career.md) · [Web workspace](docs/workbench.md) · [Developer mode](docs/developers.md)
+[Download v0.4.1 (English and Chinese)](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1) · [Installation](docs/desktop-packages.md) · [Career guide](docs/career.md) · [Web workspace](docs/workbench.md) · [Developer mode](docs/developers.md)
 
 The [English desktop guide](docs/desktop-en.md) covers both modes. The detailed guides above are in Chinese. [中文使用说明](docs/desktop-zh.md) · [从源码启动](docs/desktop-zh.md#从源码启动)
 
 **Turn project experience into a résumé you can back up. Review a plan before an agent changes your files.** CareerTask brings both workflows into a native desktop app powered by DeepSeek.
 
-The default v0.4.0 desktop app uses Qt and supports **English and Simplified Chinese**. Choose **English / 中文** at the top right during initial setup or next to **About** at the bottom right of the workspace. Select **简体中文** to switch back. CareerTask remembers your choice and leaves your documents, chat history and code intact. In the optional Web workspace launched from source, switch languages next to the model selector. Wait for the current task to finish before switching. The assistant follows explicit language requests and otherwise uses the language of your question.
+The default v0.4.1 desktop app uses Qt and supports **English and Simplified Chinese**. Choose **English / 中文** at the top right during initial setup or next to **About** at the bottom right of the workspace. Select **简体中文** to switch back. CareerTask remembers your choice and leaves your documents, chat history and code intact. In the optional Web workspace launched from source, switch languages next to the model selector. Wait for the current task to finish before switching. The assistant follows explicit language requests and otherwise uses the language of your question.
 
 [Download the latest source ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [Choose your platform](docs/desktop-en.md#choose-an-installer) · [Platform and build notes](docs/desktop-platforms.md#macos-and-linux-packages)
 
-> [v0.4.0 release notes](docs/releases/v0.4.0.md) · [Find your installer](#download-v040). Run classic Tk and the Web workspace from source. They share the Qt language preference. In Tk, switch next to **Find**. The [older v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only.
+> [v0.4.1 release notes](docs/releases/v0.4.1.md) · [Find your installer](#download-v041). Run classic Tk and the Web workspace from source. They share the Qt language preference. In Tk, switch next to **Find**. The [older v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only.
 
-**Balance and usage** · The v0.4.0 Qt app shows your DeepSeek balance in the workspace. Open [Usage](docs/desktop-en.md#balance-and-token-usage) for local token counts by day, week, date range or model. **Account ↗** opens the official platform. The screenshots use demo figures.
+**Balance and usage** · The v0.4.1 Qt app shows your DeepSeek balance in the workspace. Open [Usage](docs/desktop-en.md#balance-and-token-usage) for local token counts by day, week, date range or model. **Account ↗** opens the official platform. The screenshots use demo figures.
 
 <details>
 <summary>View a sample balance and local token breakdown</summary>
@@ -69,25 +69,25 @@ Under **Settings → Developer mode**, adjust tool loading, budgets and custom i
 
 | Client | Where to switch languages | Availability |
 | --- | --- | --- |
-| Standard Qt | Top right at first setup, then bottom right next to **About** | [Install v0.4.0](docs/desktop-en.md#choose-an-installer) or run from source. The updater lists official releases only. Check the commit and SHA-256 for any [preview](docs/desktop-en.md#choose-a-preview-package). |
+| Standard Qt | Top right at first setup, then bottom right next to **About** | [Install v0.4.1](docs/desktop-en.md#choose-an-installer) or run from source. The updater lists official releases only. Check the commit and SHA-256 for any [preview](docs/desktop-en.md#choose-a-preview-package). |
 | Classic Tk | Next to **Find** at the top | Run from source. Qt and Tk share the local language preference. Reopen the other app to pick up a change. |
 | Optional Web | **English** or **简体中文** next to the model selector at the top | Launch separately from source. Web shares the Qt and Tk preference and reads it when the service starts. |
 
-### Download v0.4.0
+### Download v0.4.1
 
-Choose one installer for your operating system and processor. No separate Python installation or terminal is required. [All release files and checksums](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.0)
+Choose one installer for your operating system and processor. No separate Python installation or terminal is required. [All release files and checksums](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)
 
 | Target system | Processor | Installer | Checksum |
 | --- | --- | --- | --- |
-| Windows 10 (1809+) or 11 | Intel / AMD x64 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0.exe.sha256) |
-| Windows 11 | Native ARM64 | [Windows ARM64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0-arm64.exe.sha256) |
-| macOS 13+ | Apple silicon | [Mac ARM64 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-arm64.dmg.sha256) |
-| macOS 13+ | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-x86_64.dmg.sha256) |
-| Ubuntu 22.04 / 24.04 or Debian 12 / 13 | Intel / AMD x64 | [Linux amd64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-amd64.deb.sha256) |
-| Ubuntu 24.04 or Debian 13 | ARM64 | [Linux arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-arm64.deb.sha256) |
-| Ubuntu 22.04 or Debian 12 | ARM64 | [Linux jammy-arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-jammy-arm64.deb.sha256) |
+| Windows 10 (1809+) or 11 | Intel / AMD x64 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe.sha256) |
+| Windows 11 | Native ARM64 | [Windows ARM64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe.sha256) |
+| macOS 13+ | Apple silicon | [Mac ARM64 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg.sha256) |
+| macOS 13+ | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg.sha256) |
+| Ubuntu 22.04 / 24.04 or Debian 12 / 13 | Intel / AMD x64 | [Linux amd64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb.sha256) |
+| Ubuntu 24.04 or Debian 13 | ARM64 | [Linux arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb.sha256) |
+| Ubuntu 22.04 or Debian 12 | ARM64 | [Linux jammy-arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb.sha256) |
 
-The native Windows ARM64 package targets Windows 11. On Linux ARM64, choose `jammy-arm64` for Ubuntu 22.04 or Debian 12, and `arm64` for Ubuntu 24.04 or Debian 13. Both Mac builds target macOS 13 or later. The table shows build targets. For the scope of testing, see the [release notes](docs/releases/v0.4.0.md) and [platform notes](docs/desktop-platforms.md#macos-and-linux-packages).
+The native Windows ARM64 package targets Windows 11. On Linux ARM64, choose `jammy-arm64` for Ubuntu 22.04 or Debian 12, and `arm64` for Ubuntu 24.04 or Debian 13. Both Mac builds target macOS 13 or later. The table shows build targets. For the scope of testing, see the [release notes](docs/releases/v0.4.1.md) and [platform notes](docs/desktop-platforms.md#macos-and-linux-packages).
 
 <details>
 <summary>Older v0.3.0 installers (Chinese only) and checksums</summary>
@@ -116,15 +116,15 @@ Check **About This Mac** for the chip, or **Settings → System → About** on U
 2. Open CareerTask, select your language at the top right of setup and enter your [DeepSeek API key](https://platform.deepseek.com/api_keys). On macOS and Linux, enter it again at each launch. Choose a dedicated workspace outside the installation and personal data folders.
 3. In Career, import a résumé or start with your experience. Review the prepared message before sending it. For files and code, switch to General in Settings.
 
-Before upgrading, save unsent drafts, back up your workspace and profile, and quit the app. Choose the package for your system and processor. The v0.4.0 uninstaller keeps personal settings by default. Windows offers a checkbox during removal. On Mac and Linux, open [Uninstall options](docs/desktop-platforms.md#optional-settings-cleanup-during-uninstall) from setup or About. See [installation, upgrades and removal](docs/desktop-packages.md) and [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
+Before upgrading, save unsent drafts, back up your workspace and profile, and quit the app. Choose the package for your system and processor. The v0.4.1 uninstaller keeps personal settings by default. Windows offers a checkbox during removal. On Mac and Linux, open [Uninstall options](docs/desktop-platforms.md#optional-settings-cleanup-during-uninstall) from setup or About. See [installation, upgrades and removal](docs/desktop-packages.md) and [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
 
-## What's new in the standard v0.4.0 release
+## What's new in the standard v0.4.1 release
 
-Switch languages, check balance and usage from the main window, and [find text](docs/windows.md#在详情和审批窗口中查找) in detail and approval windows. Switching career reports clears the previous report’s export and review messages. You can also choose whether to clear personal settings during removal. [Read the release notes](docs/releases/v0.4.0.md)
+Switch languages, check balance and usage from the main window, and [find text](docs/windows.md#在详情和审批窗口中查找) in detail and approval windows. Switching career reports clears the previous report’s export and review messages. You can also choose whether to clear personal settings during removal. [Read the release notes](docs/releases/v0.4.1.md)
 
 ## What's new in the standard v0.3.0 release
 
-These features remain available in v0.4.0.
+These features remain available in v0.4.1.
 
 | Situation | What you can do |
 | --- | --- |
@@ -148,13 +148,13 @@ Try the [fictional student résumé](examples/career/student_resume.md) with the
 2. **Review suggestions.** Claims about your work must cite confirmed facts. General advice appears separately. Ask follow-up questions if the evidence is thin.
 3. **Correct and export.** Changing a fact marks affected reports as outdated. Regenerate and review the report before exporting. A repeat export checks the existing file to protect your edits.
 
-When you [switch reports](docs/career.md#核对当前报告的操作提示) in the v0.4.0 Qt app, the previous export path and review prompts clear, even for reports with the same name. Career mode limits tools to profiles, reports, plans and related tasks. You decide whether to apply. See the [Career walkthrough](docs/career.md).
+When you [switch reports](docs/career.md#核对当前报告的操作提示) in the v0.4.1 Qt app, the previous export path and review prompts clear, even for reports with the same name. Career mode limits tools to profiles, reports, plans and related tasks. You decide whether to apply. See the [Career walkthrough](docs/career.md).
 
 ## Stay in control of file changes
 
 Check the tool name, destination and arguments before allowing a write. Rejecting skips one request. Stopping ends the rest of the turn and keeps a record of completed actions. Local commands run with your system user's permissions. Enable them only in trusted folders.
 
-The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.md) runs separately from the v0.4.0 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI and classic Tk in the same mode. Qt saves its own chats per workspace.
+The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.md) runs separately from the v0.4.1 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI and classic Tk in the same mode. Qt saves its own chats per workspace.
 
 <details>
 <summary>Review a Web tool request and work in a narrow window</summary>
@@ -185,7 +185,7 @@ python main.py
 
 The example uses a temporary directory and needs no API key. The last command opens Qt. Enter your own [DeepSeek API key](https://platform.deepseek.com/api_keys) for live requests. Close any installed copy first because it shares the local profile. Qt Widgets runs in its own window without a browser or local port. Avoid opening the same workspace twice.
 
-**Desktop improvements in v0.4.0** (classic Tk runs from source)
+**Desktop improvements in v0.4.1** (classic Tk runs from source)
 
 - Qt and classic Tk check interrupted turns and chats. Rolled-back questions can return to the editor. If a tool might have run, check the record before repeating it.
 - In Qt, use [Find](docs/windows.md#在详情和审批窗口中查找) in code, tool or patch approval windows to jump to a function, field or file name.

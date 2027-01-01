@@ -1,22 +1,22 @@
 # 选择职行助手桌面安装包
 
-[Windows 标准版](windows.md)　·　[源码启动](../README.md#给开发者)　·　[v0.4.0 发布说明](releases/v0.4.0.md)
+[Windows 标准版](windows.md)　·　[源码启动](../README.md#给开发者)　·　[v0.4.1 发布说明](releases/v0.4.1.md)
 
-**v0.4.0 支持简体中文和 English。** 首次设置时在右上角切换，进入 Qt 工作台后在右下角“关于”旁切换。经典 Tk 和 Web 工作台从源码启动。参见[双语使用指南](desktop-zh.md) · [English guide](desktop-en.md)。
+**v0.4.1 支持简体中文和 English。** 首次设置时在右上角切换，进入 Qt 工作台后在右下角“关于”旁切换。经典 Tk 和 Web 工作台从源码启动。参见[双语使用指南](desktop-zh.md) · [English guide](desktop-en.md)。
 
-## 按系统下载 v0.4.0
+## 按系统下载 v0.4.1
 
 选择一份与系统和处理器匹配的安装包及同名校验文件。标准版已包含 Python 和 Qt。下表列出构建目标。验收范围见 [Windows 构建说明](windows.md#从源码构建) 和 [Mac 与 Linux 平台说明](desktop-platforms.md#如何验证)。
 
 | 目标系统 | 处理器 | 文件名 | 文件校验 |
 | --- | --- | --- | --- |
-| Windows 10 1809 起、Windows 11 | Intel / AMD x64 | [CareerTask-Setup-0.4.0.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0.exe.sha256) |
-| Windows 11 | ARM64 原生 | [CareerTask-Setup-0.4.0-arm64.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-Setup-0.4.0-arm64.exe.sha256) |
-| macOS 13 起 | Apple 芯片 | [CareerTask-0.4.0-macos-arm64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-arm64.dmg.sha256) |
-| macOS 13 起 | Intel | [CareerTask-0.4.0-macos-x86_64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-macos-x86_64.dmg.sha256) |
-| Ubuntu 22.04 / 24.04、Debian 12 / 13 | Intel / AMD x64 | [CareerTask-0.4.0-linux-amd64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-amd64.deb.sha256) |
-| Ubuntu 24.04、Debian 13 | ARM64 | [CareerTask-0.4.0-linux-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-arm64.deb.sha256) |
-| Ubuntu 22.04、Debian 12 | ARM64 | [CareerTask-0.4.0-linux-jammy-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.0/CareerTask-0.4.0-linux-jammy-arm64.deb.sha256) |
+| Windows 10 1809 起、Windows 11 | Intel / AMD x64 | [CareerTask-Setup-0.4.1.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe.sha256) |
+| Windows 11 | ARM64 原生 | [CareerTask-Setup-0.4.1-arm64.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe.sha256) |
+| macOS 13 起 | Apple 芯片 | [CareerTask-0.4.1-macos-arm64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg.sha256) |
+| macOS 13 起 | Intel | [CareerTask-0.4.1-macos-x86_64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg.sha256) |
+| Ubuntu 22.04 / 24.04、Debian 12 / 13 | Intel / AMD x64 | [CareerTask-0.4.1-linux-amd64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb.sha256) |
+| Ubuntu 24.04、Debian 13 | ARM64 | [CareerTask-0.4.1-linux-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb.sha256) |
+| Ubuntu 22.04、Debian 12 | ARM64 | [CareerTask-0.4.1-linux-jammy-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb.sha256) |
 
 两款 Mac 包均以 macOS 13 为最低目标。Windows 安装包未签名，Mac 版未经 Apple 公证。请先阅读[下载与校验](#下载与校验)。
 
@@ -43,7 +43,7 @@
 
 ### 下载与校验
 
-1. 确认下载来源为 `YufeiWang-cn/career-task-agent` 的 [v0.4.0 发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.0)。每个安装包都有同名的 `.sha256` 文本文件。无需下载 GitHub 自动生成的源码压缩包。
+1. 确认下载来源为 `YufeiWang-cn/career-task-agent` 的 [v0.4.1 发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)。每个安装包都有同名的 `.sha256` 文本文件。无需下载 GitHub 自动生成的源码压缩包。
 2. 用文件校验工具计算安装包的 SHA-256，与发布说明或对应校验文件里的 64 位十六进制值逐字比对。摘要只能核对文件是否一致，不能确认发布者身份。
 3. Windows 安装程序未进行代码签名，可能提示“未知发布者”。Mac 版使用本机临时签名，没有 Apple Developer ID 签名或公证，系统可能阻止运行。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
 
@@ -57,7 +57,7 @@
 
 ## 维护者构建
 
-准备正式版本时，默认分支以 `build: 准备发布 v` 开头的提交会触发[发布验收](../.github/workflows/tests.yml)，复用以下构建流程并保留一天附件。核对全部作业与摘要后再推送版本标签。只有 `v0.4.0` 标签首次推送会触发本轮发布，须匹配默认分支当前提交和同一提交的成功构建。上传草稿后会逐一比对七个安装包及七份 SHA-256 文件，全部匹配才公开。
+准备正式版本时，默认分支以 `build: 准备发布 v` 开头的提交会触发[发布验收](../.github/workflows/tests.yml)，复用以下构建流程并保留一天附件。核对全部作业与摘要后再推送版本标签。只有 `v0.4.1` 标签首次推送会触发本轮发布，须匹配默认分支当前提交和同一提交的成功构建。上传草稿后会逐一比对七个安装包及七份 SHA-256 文件，全部匹配才公开。
 
 [Windows 工作流](../.github/workflows/windows-packages.yml) 构建 x64 和 ARM64 两款 EXE，详见 [Windows 构建说明](windows.md#从源码构建)。
 
@@ -73,7 +73,7 @@
 
 ### Ubuntu 图像插件
 
-Ubuntu 24.04 为 amd64 和 ARM64 提供 [libtiff6](https://packages.ubuntu.com/en/noble/libs/libtiff6)。在 0.2.2 的两份 DEB 中，[Qt 的可选 TIFF 插件](https://doc.qt.io/qt-6/qtimageformats-index.html)依赖不同。以下记录 v0.3.0 在 Ubuntu 24.04 上的处理方式。v0.4.0 分别按平台构建，检查结果以对应的运行记录为准。
+Ubuntu 24.04 为 amd64 和 ARM64 提供 [libtiff6](https://packages.ubuntu.com/en/noble/libs/libtiff6)。在 0.2.2 的两份 DEB 中，[Qt 的可选 TIFF 插件](https://doc.qt.io/qt-6/qtimageformats-index.html)依赖不同。以下记录 v0.3.0 在 Ubuntu 24.04 上的处理方式。v0.4.1 分别按平台构建，检查结果以对应的运行记录为准。
 
 | 处理器 | 原插件需要的库 | 新构建的处理 |
 | --- | --- | --- |

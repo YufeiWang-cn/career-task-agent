@@ -1,14 +1,14 @@
 # Windows 桌面版
 
-[下载职行助手 v0.4.0](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.0)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
+[下载职行助手 v0.4.1](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
 
-v0.4.0 的 Windows 构建目标为 **Windows 10（1809 起）/ 11 x64 和 Windows 11 原生 ARM64**。安装后可从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，无需另装 Python 或打开浏览器。模型对话需要联网。
+v0.4.1 的 Windows 构建目标为 **Windows 10（1809 起）/ 11 x64 和 Windows 11 原生 ARM64**。安装后可从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，无需另装 Python 或打开浏览器。模型对话需要联网。
 
 Mac、Ubuntu 和 Debian 用户请查看[各系统安装指南](desktop-packages.md)。
 
 ## 下载与安装
 
-1. 在“设置 → 系统 → 关于”查看系统类型。展开官方发布页的 **Assets**，Intel 或 AMD 64 位处理器选择 `CareerTask-Setup-0.4.0.exe`，Windows 11 ARM64 选择 `CareerTask-Setup-0.4.0-arm64.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
+1. 在“设置 → 系统 → 关于”查看系统类型。展开官方发布页的 **Assets**，Intel 或 AMD 64 位处理器选择 `CareerTask-Setup-0.4.1.exe`，Windows 11 ARM64 选择 `CareerTask-Setup-0.4.1-arm64.exe`。同名的 `.sha256` 文件是校验值。Source code 是开发者使用的源码压缩包。
 2. 确认仓库为 `YufeiWang-cn/career-task-agent`。本版**未进行代码签名**，Windows 可能提示未知发布者或阻止运行。可用支持 SHA-256 的文件校验工具对比发布页上的完整摘要。摘要只能核对文件是否一致。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
 3. 双击安装包，按向导选择安装和卸载所用的语言、安装位置及是否创建桌面快捷方式。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\CareerTask`。以后从开始菜单的 **职行助手 CareerTask Agent** 或桌面快捷方式启动，也可以双击安装目录的 `CareerTask.exe`。请保持整个程序目录完整。
 
@@ -16,7 +16,7 @@ Mac、Ubuntu 和 Debian 用户请查看[各系统安装指南](desktop-packages.
 
 ![职行助手的启动设置，默认选择求职助手，开发者模式可选](images/desktop-setup.png)
 
-- **语言**　v0.4.0 的首次设置页右上角和工作台右下角“关于”旁都可切换简体中文和 English。安装向导和应用可分别选择语言。应用会记住选择，原始资料和历史会话保持原文。
+- **语言**　v0.4.1 的首次设置页右上角和工作台右下角“关于”旁都可切换简体中文和 English。安装向导和应用可分别选择语言。应用会记住选择，原始资料和历史会话保持原文。
 - **密钥**　点“获取密钥”前往 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)，创建并粘贴自己的 API Key。模型服务可能收费，应用不提供共享密钥。填写后点“启动工作台”。以后修改设置时，密钥留空即可沿用。
 - **余额与用量**　进入工作台后，点右上角的[余额与用量](desktop-zh.md#余额与-token-用量)查看 DeepSeek 余额和本机 Token 统计。点“账户 ↗”打开官方平台。
 - **工作区**　可以直接使用默认文件夹 `%USERPROFILE%\CareerTaskWorkspace`。处理已有项目时请选择专用文件夹。切换工作区会使用独立的会话、计划与档案，切回原路径可以继续之前的工作。
@@ -47,7 +47,7 @@ Mac、Ubuntu 和 Debian 用户请查看[各系统安装指南](desktop-packages.
 
 ### 在详情和审批窗口中查找
 
-v0.4.0 的 Qt 安装版和源码版支持在代码、工具参数与结果、补丁和执行计划中查找。v0.3.0 安装包尚未包含这项功能。
+v0.4.1 的 Qt 安装版和源码版支持在代码、工具参数与结果、补丁和执行计划中查找。v0.3.0 安装包尚未包含这项功能。
 
 1. 点窗口右上方的 **查找**，或按 Ctrl+F（Mac 用 ⌘F）。
 2. 例如，在补丁里输入 `resume.md`，点“下一处”或按 Enter 定位。按 F3 继续，Shift+F3 返回上一处。到达末尾或开头时会循环查找。
@@ -101,7 +101,7 @@ v0.4.0 的 Qt 安装版和源码版支持在代码、工具参数与结果、补
 
 例如，发出“帮我分析这份简历”后，你在等待时又写了“对照岗位整理面试题”。如果收到一半的回复突然中断，且本轮没有留下工具记录，输入框会保留第二个问题。点“其他草稿”可以切回第一个问题，核对后再决定是否发送。若没有写第二个问题，原问题会直接回到输入框。
 
-**停止后未能退出**　使用 v0.4.0 时，如果退出时保存失败，或遇到会话冲突后选择“返回工作台”，也可以按上例找回已撤回的问题。助手不会自动重发。使用 v0.3.0 安装包时，建议先点“停止”，把需要的草稿复制到安全位置，再关闭窗口。
+**停止后未能退出**　使用 v0.4.1 时，如果退出时保存失败，或遇到会话冲突后选择“返回工作台”，也可以按上例找回已撤回的问题。助手不会自动重发。使用 v0.3.0 安装包时，建议先点“停止”，把需要的草稿复制到安全位置，再关闭窗口。
 
 同一会话可以有多份草稿，按钮数字只统计输入框外的有效草稿。普通切换会话会接着显示上次编辑的内容。已有工具记录时，请先打开参数和结果核对进度，避免重复执行。退出窗口或删除相关会话会丢弃对应草稿。
 
@@ -187,7 +187,7 @@ v0.4.0 的 Qt 安装版和源码版支持在代码、工具参数与结果、补
 
 ## 更新与卸载
 
-> v0.4.0 的 x64 安装包沿用 v0.3.0 的最低要求，即 **Windows 10 1809（内部版本 17763）**。原生 ARM64 安装包面向 **Windows 11**。可在“设置 → 系统 → 关于”中核对版本。
+> v0.4.1 的 x64 安装包沿用 v0.3.0 的最低要求，即 **Windows 10 1809（内部版本 17763）**。原生 ARM64 安装包面向 **Windows 11**。可在“设置 → 系统 → 关于”中核对版本。
 >
 > 从 v0.2.0 或 v0.2.1 升级前，请先保存各会话的未发送消息。这两个版本不会提示丢弃草稿。v0.2.2 起，退出时会提示有多少个会话含草稿，默认选择“返回工作台”。确认退出会丢弃草稿，正在运行的任务也会停止。
 
@@ -199,7 +199,7 @@ v0.4.0 的 Qt 安装版和源码版支持在代码、工具参数与结果、补
 
 v0.2.1 起，安装版的 **关于 → 管理安装** 可打开 Windows 应用列表。先退出职行助手，在“设置 → 应用 → 已安装的应用”或“应用和功能”中找到 **职行助手 CareerTask Agent**，选择卸载。英文安装时应用名称为 **CareerTask Agent**。可从“关于”核对数据位置。
 
-v0.4.0 卸载时的 **清除个人设置** 默认不勾选。只有勾选并确认卸载、卸载程序检查到主程序已移除时，才会清理当前用户的 `settings.json` 和 `language.txt`，含本机保存的密钥。取消、静默卸载或覆盖升级均保留设置。无论是否勾选，会话、求职档案、用量记录、日志和工作区文件都会保留。
+v0.4.1 卸载时的 **清除个人设置** 默认不勾选。只有勾选并确认卸载、卸载程序检查到主程序已移除时，才会清理当前用户的 `settings.json` 和 `language.txt`，含本机保存的密钥。取消、静默卸载或覆盖升级均保留设置。无论是否勾选，会话、求职档案、用量记录、日志和工作区文件都会保留。
 
 | 位置 | 内容 |
 | --- | --- |
@@ -214,11 +214,11 @@ v0.4.0 卸载时的 **清除个人设置** 默认不勾选。只有勾选并确�
 
 ## 从源码构建
 
-v0.4.0 从 `_runtime-架构-py版本\deepseek_agent\desktop-version.txt` 读取版本，旧版 v0.3.0 使用 `_internal`。不同架构和 Python 运行库分开存放，升级时不主动清空安装目录。覆盖升级时该文件随程序一起更新，即使安装目录保留了旧版 Python 包信息，“关于”和“检查更新”也会显示新版本。
+v0.4.1 从 `_runtime-架构-py版本\deepseek_agent\desktop-version.txt` 读取版本，旧版 v0.3.0 使用 `_internal`。不同架构和 Python 运行库分开存放，升级时不主动清空安装目录。覆盖升级时该文件随程序一起更新，即使安装目录保留了旧版 Python 包信息，“关于”和“检查更新”也会显示新版本。
 
-[Windows 构建工作流](../.github/workflows/windows-packages.yml) 使用 Windows Server 2025 x64 和 Windows 11 ARM64 原生运行器，检查两种语言的安装、离屏启动、卸载选择和数据保留。升级基线为 v0.3.0 和 v0.2.2 的 x64 安装包。具体结果见[发布说明](releases/v0.4.0.md)。这些检查不覆盖全部 Windows 桌面版本或真实模型请求。
+[Windows 构建工作流](../.github/workflows/windows-packages.yml) 使用 Windows Server 2025 x64 和 Windows 11 ARM64 原生运行器，检查两种语言的安装、离屏启动、卸载选择和数据保留。升级基线为 v0.3.0 和 v0.2.2 的 x64 安装包。具体结果见[发布说明](releases/v0.4.1.md)。这些检查不覆盖全部 Windows 桌面版本或真实模型请求。
 
-在 Windows x64 安装 Python 3.10 或 3.12 和 Inno Setup 6。复现发布构建时使用 Python 3.12 与 Inno Setup 6.7.4。ARM64 目标需在原生 ARM64 Python 3.12 下运行，给构建脚本传入 `-Architecture arm64`，并用 `CareerTask-Setup-0.4.0-arm64.exe` 核对摘要。使用独立虚拟环境和 PowerShell，从仓库根目录执行。以下路径示例按本机安装位置调整。
+在 Windows x64 安装 Python 3.10 或 3.12 和 Inno Setup 6。复现发布构建时使用 Python 3.12 与 Inno Setup 6.7.4。ARM64 目标需在原生 ARM64 Python 3.12 下运行，给构建脚本传入 `-Architecture arm64`，并用 `CareerTask-Setup-0.4.1-arm64.exe` 核对摘要。使用独立虚拟环境和 PowerShell，从仓库根目录执行。以下路径示例按本机安装位置调整。
 
 ```powershell
 python -m venv .venv
@@ -226,7 +226,7 @@ $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $python -m pip install -e ".[desktop]" "pyinstaller==6.22.3" packaging
 & $python packaging/desktop.py --self-check
 .\packaging\windows\build.ps1 -Python $python -ISCC "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-Get-FileHash .\dist\CareerTask-Setup-0.4.0.exe -Algorithm SHA256
+Get-FileHash .\dist\CareerTask-Setup-0.4.1.exe -Algorithm SHA256
 ```
 
 [构建脚本](../packaging/windows/build.ps1) 使用 PyInstaller 的目录模式，检查提示词和图标，生成第三方许可说明，用临时档案执行离屏自检后编译安装包。版本号来自 [pyproject.toml](../pyproject.toml)。Qt、PySide6 与 Shiboken 采用动态链接，许可文本、对应版本源码获取地址及替换说明见安装目录的 `THIRD-PARTY-NOTICES.txt`。

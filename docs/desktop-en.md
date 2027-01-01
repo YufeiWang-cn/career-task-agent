@@ -2,7 +2,7 @@
 
 [Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases) · [Installation guide](desktop-packages.md)
 
-CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The v0.4.0 Qt app supports English and Simplified Chinese (简体中文) whether installed or run from source.** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
+CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The v0.4.1 Qt app supports English and Simplified Chinese (简体中文) whether installed or run from source.** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
 [![Career workspace in English showing the library search project and the language button at bottom right](images/desktop-en.png)](images/desktop-en.png)
 
@@ -22,7 +22,7 @@ The Windows installer language applies to setup and removal. Choose the app lang
 
 ## Balance and token usage
 
-**Available in the v0.4.0 Qt app.** The top right of the workspace shows the DeepSeek balance for the configured API key. Select **Balance · Usage** to see top-ups, grants and the last update time. **Account ↗** opens the [DeepSeek platform](https://platform.deepseek.com/) in your default browser. Sign in there if needed. The link never contains your API key. Check that the signed-in account owns the key you use in CareerTask.
+**Available in the v0.4.1 Qt app.** The top right of the workspace shows the DeepSeek balance for the configured API key. Select **Balance · Usage** to see top-ups, grants and the last update time. **Account ↗** opens the [DeepSeek platform](https://platform.deepseek.com/) in your default browser. Sign in there if needed. The link never contains your API key. Check that the signed-in account owns the key you use in CareerTask.
 
 [![Local token usage showing date and model filters, input and output tokens, and each day's share](images/usage-en.png)](images/usage-en.png)
 
@@ -35,9 +35,9 @@ The screenshots use fictional balances and usage. CareerTask checks the [balance
 
 ## Get the bilingual app
 
-[Download v0.4.0 and its SHA-256 file](../README.en.md#download-v040). Choose one package for your [system and processor](#choose-an-installer). The installer includes Qt and Python. [Run from source](#run-from-source) for classic Tk or the Web workspace. The updater lists official releases only.
+[Download v0.4.1 and its SHA-256 file](../README.en.md#download-v041). Choose one package for your [system and processor](#choose-an-installer). The installer includes Qt and Python. [Run from source](#run-from-source) for classic Tk or the Web workspace. The updater lists official releases only.
 
-The v0.4.0 Mac packages target macOS 13 or later. This release adds native Windows 11 ARM64 and a Linux ARM64 package for Ubuntu 22.04 and Debian 12. **The older v0.3.0 installers lack language switching.** Their Mac downloads require macOS 15. Do not use those images on macOS 13 or 14.
+The v0.4.1 Mac packages target macOS 13 or later. This release adds native Windows 11 ARM64 and a Linux ARM64 package for Ubuntu 22.04 and Debian 12. **The older v0.3.0 installers lack language switching.** Their Mac downloads require macOS 15. Do not use those images on macOS 13 or 14.
 
 ## Get the bilingual preview
 
@@ -68,7 +68,7 @@ Run `python main.py` to open Qt. Close the installed app first because both use 
 | Ubuntu 22.04 or Debian 12 ARM64 | jammy-arm64 DEB | Use the build for older system libraries. |
 | Ubuntu 24.04 or Debian 13 ARM64 | arm64 DEB | Use the standard ARM64 package. |
 
-Windows installers are unsigned. The Mac app is not notarized. Compare the downloaded file with the matching SHA-256 from the same trusted build. If the file differs or its origin is unclear, stop. The compatibility matrix describes targets and validation methods. See the [release notes](releases/v0.4.0.md) and build records for the scope of testing.
+Windows installers are unsigned. The Mac app is not notarized. Compare the downloaded file with the matching SHA-256 from the same trusted build. If the file differs or its origin is unclear, stop. The compatibility matrix describes targets and validation methods. See the [release notes](releases/v0.4.1.md) and build records for the scope of testing.
 
 ## Choose a preview package
 
@@ -98,7 +98,7 @@ Use **Settings → Developer mode** for tool loading, model budgets and custom i
 
 Keep a copy of unsent drafts, quit the app and back up your workspace and profile. Install the same package family over the existing installation. On Mac replace the app in Applications. On Linux use the matching DEB through the software installer. On Windows, run the installer.
 
-In v0.4.0, **Clear personal settings** is unchecked by default. Chats, career profiles, usage history, logs and workspace files remain in either case.
+In v0.4.1, **Clear personal settings** is unchecked by default. Chats, career profiles, usage history, logs and workspace files remain in either case.
 
 - On [Windows](windows.md#更新与卸载), select Uninstall in Installed apps. If you opt in, the uninstaller clears the locally saved API key, mode, workspace path, developer settings and language preference after confirming removal of the executable.
 - On [Mac and Linux](desktop-platforms.md#optional-settings-cleanup-during-uninstall), open **Uninstall options** in the installed app's startup settings or About. Settings are cleared only if you opt in and the app confirms successful removal. Cancelling, denying authorization, dragging the app directly to Trash or using the software manager keeps settings.

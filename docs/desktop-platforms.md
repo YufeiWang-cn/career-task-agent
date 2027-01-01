@@ -1,10 +1,10 @@
 # macOS 与 Linux 安装包
 
-[English](#macos-and-linux-packages) · [返回首页](../README.md) · [下载 v0.4.0](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.0) · [发布说明](releases/v0.4.0.md)
+[English](#macos-and-linux-packages) · [返回首页](../README.md) · [下载 v0.4.1](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1) · [发布说明](releases/v0.4.1.md)
 
 ## 先选对安装包
 
-**下表列出 v0.4.0 的构建目标。** 下载[安装包和同名 SHA-256](../README.md#下载-v040)，在首次设置右上角或 Qt 工作台右下角“关于”旁切换简体中文和 English。[旧版 v0.3.0](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) 提供两款 Mac 磁盘映像和两款 Ubuntu 24.04 软件包。旧版 Linux 包都要求 glibc 2.39。Ubuntu 22.04 和 Debian 12 请使用 v0.4.0 的 `amd64` 或 `jammy-arm64` 包。即使版本号相同，也要按工作流的提交号和同批 SHA-256 区分新旧文件。
+**下表列出 v0.4.1 的构建目标。** 下载[安装包和同名 SHA-256](../README.md#下载-v041)，在首次设置右上角或 Qt 工作台右下角“关于”旁切换简体中文和 English。[旧版 v0.3.0](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) 提供两款 Mac 磁盘映像和两款 Ubuntu 24.04 软件包。旧版 Linux 包都要求 glibc 2.39。Ubuntu 22.04 和 Debian 12 请使用 v0.4.1 的 `amd64` 或 `jammy-arm64` 包。即使版本号相同，也要按工作流的提交号和同批 SHA-256 区分新旧文件。
 
 | 系统 | 处理器 | 文件名后缀 | 构建条件 |
 |---|---|---|---|
@@ -24,7 +24,7 @@ Mac 构建固定使用 PySide6 与 shiboken6 6.8.0.2。6.10.3 的官方安装文
 
 ### 卸载时选择是否清除个人设置
 
-以下选项适用于 v0.4.0 标准安装包，旧版 v0.3.0 尚未提供。直接通过 Finder 或系统软件管理器卸载会保留设置。
+以下选项适用于 v0.4.1 标准安装包，旧版 v0.3.0 尚未提供。直接通过 Finder 或系统软件管理器卸载会保留设置。
 
 1. 关闭其他职行助手窗口。打开已安装的应用，在**启动设置**选择**卸载选项**，无需输入密钥。已在工作台时，等任务结束后打开**关于 → 卸载选项**。
 2. **清除个人设置**默认不勾选。选择后，点击**退出并卸载**。若提示有未发送的草稿，请先确认是否退出。
@@ -54,7 +54,7 @@ python -I packaging/linux/build.py --apt-packages --baseline 22.04
 
 ## macOS and Linux packages
 
-The table lists **v0.4.0 build targets**. [Download your installer and SHA-256 file](../README.en.md#download-v040). Switch languages at the top right of setup or next to About at the bottom right of the Qt workspace. See the [release notes](releases/v0.4.0.md) for the scope of testing. The older [v0.3.0 release](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) includes two Mac images and two Ubuntu 24.04 packages. Both older Linux packages require glibc 2.39. For Ubuntu 22.04 or Debian 12, choose the v0.4.0 `amd64` or `jammy-arm64` package. Check the workflow commit and matching SHA-256 even when filenames and versions match.
+The table lists **v0.4.1 build targets**. [Download your installer and SHA-256 file](../README.en.md#download-v041). Switch languages at the top right of setup or next to About at the bottom right of the Qt workspace. See the [release notes](releases/v0.4.1.md) for the scope of testing. The older [v0.3.0 release](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) includes two Mac images and two Ubuntu 24.04 packages. Both older Linux packages require glibc 2.39. For Ubuntu 22.04 or Debian 12, choose the v0.4.1 `amd64` or `jammy-arm64` package. Check the workflow commit and matching SHA-256 even when filenames and versions match.
 
 | Operating system | CPU | Filename suffix | Build target |
 |---|---|---|---|
@@ -74,7 +74,7 @@ Mac builds pin PySide6 and shiboken6 to 6.8.0.2. The official 6.10.3 wheels adve
 
 ### Optional settings cleanup during uninstall
 
-This option is available in the standard v0.4.0 packages. The published v0.3.0 packages do not include it. Removing the app directly in Finder or a software manager keeps your settings.
+This option is available in the standard v0.4.1 packages. The published v0.3.0 packages do not include it. Removing the app directly in Finder or a software manager keeps your settings.
 
 1. Close other CareerTask windows. Open **Uninstall options** on the startup screen without entering an API key. From the workspace, wait for the current task to finish and choose **About → Uninstall options**.
 2. **Clear personal settings** is unchecked by default. Choose whether to clear them, then select **Quit and uninstall**. Review any unsent drafts before confirming that you want to quit.
