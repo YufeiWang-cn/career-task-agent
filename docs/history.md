@@ -4,7 +4,7 @@
 
 以下保留各阶段完成时的测试结果和限制。当前行为见[架构说明](architecture.md)。
 
-切换到原生 Qt 默认入口之前，项目曾使用[早期 Web 工作台欢迎页](images/workbench.png)。现行操作见[浏览器工作台指南](workbench.md)。
+切换到原生 Qt 默认入口之前，早期 Web 工作台为[通用模式](images/workbench.png)和[求职模式](images/career.png)分别提供了中文欢迎页。现行操作见[浏览器工作台指南](workbench.md)。
 
 ### 核心结构重构验证记录（2026-11-21，证据依赖改进之前）
 

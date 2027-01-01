@@ -85,7 +85,12 @@ class DocumentationTests(unittest.TestCase):
                 self.assertFalse((paths & chinese_guides) - {(ROOT / zh).resolve()})
                 if en == "README.en.md":
                     self.assertLessEqual({(ROOT / page).resolve() for _, page in DETAILS}, paths)
-        self.assertIn("(images/workbench.png)", read("docs/history.md"))
+
+    def test_both_history_pages_keep_the_original_web_screens_discoverable(self):
+        for page in ("docs/history.md", "docs/history.en.md"):
+            with self.subTest(page=page):
+                archived = {"images/workbench.png", "images/career.png"}
+                self.assertLessEqual(archived, set(links(read(page))))
 
     def test_local_links_and_heading_targets_exist(self):
         pages = [name for pair in PAIRS for name in pair]

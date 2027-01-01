@@ -4,7 +4,7 @@
 
 These are historical results and limitations as recorded at each stage. See [architecture](architecture.en.md) for current behavior.
 
-The [original Web welcome screen in Chinese](images/workbench.png) predates the native Qt default. See the [current Web workspace](workbench.en.md) for today’s controls.
+Before Qt became the default, the original Web workspace had Chinese welcome screens for [General](images/workbench.png) and [Career](images/career.png). See the [current Web workspace](workbench.en.md) for today’s controls.
 
 ### Core refactor on 2026-11-21 before evidence improvements
 
