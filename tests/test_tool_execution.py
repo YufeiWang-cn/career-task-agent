@@ -9,6 +9,8 @@ add_src_to_path()
 
 from deepseek_agent.models import ToolCallRequest
 from deepseek_agent.tool_execution import (
+    ToolExecutionBlocked,
+    ToolExecutionInterrupted,
     ToolExecutionStatus,
     ToolExecutor,
 )
@@ -259,6 +261,47 @@ class ToolExecutorTests(unittest.TestCase):
         self.assertEqual(tool.executions, 0)
         self.assertFalse(record.execution_started)
         self.assertFalse(record.may_have_side_effect)
+
+    def test_block_after_approval_keeps_decision_without_marking_write_started(self) -> None:
+        tool = ProtocolTool(effect=ToolEffect.IRREVERSIBLE_WRITE, requires_confirmation=True)
+        executor = ToolExecutor(ToolRegistry([tool]), StaticConfirmer(True), clock=SequenceClock())
+        blocked = ToolExecutionBlocked(RuntimeError("state changed"))
+        with self.assertRaises(ToolExecutionBlocked) as raised:
+            executor.execute(
+                self.request(), before_execution=lambda _start: (_ for _ in ()).throw(blocked)
+            )
+        self.assertIs(raised.exception, blocked)
+        record = blocked.record
+        self.assertEqual(record.status, ToolExecutionStatus.SKIPPED)
+        self.assertTrue(record.confirmation_requested)
+        self.assertTrue(record.confirmation_granted)
+        self.assertFalse(record.execution_started)
+        self.assertFalse(record.may_have_side_effect)
+        self.assertEqual(record.arguments, {})
+        self.assertEqual(record.duration_seconds, 0.25)
+        self.assertEqual(tool.executions, 0)
+
+    def test_interrupted_write_retains_start_and_approval_without_leaking_to_next_call(self) -> None:
+        class InterruptedTool(ProtocolTool):
+            def execute(self, arguments: JsonObject) -> str:
+                raise KeyboardInterrupt
+
+        tool = InterruptedTool(effect=ToolEffect.IRREVERSIBLE_WRITE, requires_confirmation=True)
+        executor = ToolExecutor(ToolRegistry([tool]), StaticConfirmer(True))
+        with self.assertRaises(ToolExecutionInterrupted) as raised:
+            executor.execute(self.request())
+        record = raised.exception.record
+        self.assertEqual(record.status, ToolExecutionStatus.RESULT_UNKNOWN)
+        self.assertEqual(record.effect, ToolEffect.IRREVERSIBLE_WRITE)
+        self.assertTrue(record.execution_started)
+        self.assertTrue(record.may_have_side_effect)
+        self.assertTrue(record.confirmation_granted)
+
+        invalid = executor.execute(self.request("{invalid"))
+        self.assertFalse(invalid.execution_started)
+        self.assertFalse(invalid.confirmation_requested)
+        self.assertIsNone(invalid.confirmation_granted)
+        self.assertIsNone(invalid.arguments)
 
     def test_timeout_deadline_is_passed_to_context_aware_tool(self) -> None:
         tool = ContextTool()

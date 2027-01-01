@@ -156,6 +156,20 @@ class ToolExecutor:
         execution_started = False
         effect = ToolEffect.READ_ONLY
 
+        def finish(
+            status: ToolExecutionStatus,
+            model_result: str,
+            error_message: str | None = None,
+        ) -> ToolExecutionRecord:
+            """退出时读取本次调用的真实进度，包括未完成的审批和启动状态。"""
+            return self._record(
+                request, tool=tool, effect=effect, arguments=arguments,
+                status=status, model_result=model_result, started_at=started_at,
+                confirmation_requested=confirmation_requested,
+                confirmation_granted=confirmation_granted,
+                execution_started=execution_started, error_message=error_message,
+            )
+
         try:
             tool, arguments = self._registry.prepare(
                 request.name,
@@ -181,18 +195,7 @@ class ToolExecutor:
                 finally:
                     self._notify_confirmation_state(on_confirmation_state, False)
                 if not confirmation_granted:
-                    return self._record(
-                        request,
-                        tool=tool,
-                        effect=effect,
-                        arguments=arguments,
-                        status=ToolExecutionStatus.REJECTED,
-                        model_result=tr("用户拒绝执行该工具。"),
-                        started_at=started_at,
-                        confirmation_requested=True,
-                        confirmation_granted=False,
-                        execution_started=False,
-                    )
+                    return finish(ToolExecutionStatus.REJECTED, tr("用户拒绝执行该工具。"))
                 # 用户确认期间仍可能点击停止，因此执行前需要再次检查取消信号。
                 self._raise_if_cancellation_requested(should_cancel)
 
@@ -229,33 +232,14 @@ class ToolExecutor:
                 # 长时间运行的工具通过统一上下文协作处理取消和超时。
                 execution_context,
             )
-            return self._record(
-                request,
-                tool=tool,
-                effect=effect,
-                arguments=arguments,
-                status=ToolExecutionStatus.SUCCEEDED,
-                model_result=result,
-                started_at=started_at,
-                confirmation_requested=confirmation_requested,
-                confirmation_granted=confirmation_granted,
-                execution_started=True,
-            )
+            return finish(ToolExecutionStatus.SUCCEEDED, result)
         except KeyboardInterrupt as error:
             side_effect_possible = execution_started and effect is not ToolEffect.READ_ONLY
-            record = self._record(
-                request,
-                tool=tool,
-                effect=effect,
-                arguments=arguments,
+            record = finish(
                 status=(ToolExecutionStatus.RESULT_UNKNOWN
                         if side_effect_possible else ToolExecutionStatus.FAILED),
                 model_result=(tr("工具执行被中断，结果未知，请检查实际状态。")
                               if side_effect_possible else tr("工具执行已取消。")),
-                started_at=started_at,
-                confirmation_requested=confirmation_requested,
-                confirmation_granted=confirmation_granted,
-                execution_started=execution_started,
                 error_message=tr("用户中断了工具调用。"),
             )
             raise ToolExecutionInterrupted(record) from error
@@ -265,45 +249,24 @@ class ToolExecutor:
                 if error.side_effect_possible
                 else ToolExecutionStatus.FAILED
             )
-            return self._record(
-                request,
-                tool=tool,
-                effect=effect,
-                arguments=arguments,
+            return finish(
                 status=status,
                 model_result=(
                     tr("工具执行结果未知，请先核对实际状态。{0}", error)
                     if error.side_effect_possible else tr("工具执行失败：{0}", error)
                 ),
-                started_at=started_at,
-                confirmation_requested=confirmation_requested,
-                confirmation_granted=confirmation_granted,
-                execution_started=execution_started,
                 error_message=str(error),
             )
         except ToolError as error:
-            return self._record(
-                request,
-                tool=tool,
-                effect=effect,
-                arguments=arguments,
+            return finish(
                 status=ToolExecutionStatus.FAILED,
                 model_result=tr("工具执行失败：{0}", error),
-                started_at=started_at,
-                confirmation_requested=confirmation_requested,
-                confirmation_granted=confirmation_granted,
-                execution_started=execution_started,
                 error_message=str(error),
             )
         except Exception as error:
             if isinstance(error, ToolExecutionBlocked) and not execution_started:
                 # 若先前已有工具生效，运行时需要用真实的审批信息闭合本批消息。
-                error.record = self._record(
-                    request, tool=tool, effect=effect, arguments=arguments,
-                    status=ToolExecutionStatus.SKIPPED, model_result=tr("执行条件已变化，本工具未执行。"),
-                    started_at=started_at, confirmation_requested=confirmation_requested,
-                    confirmation_granted=confirmation_granted, execution_started=False,
-                )
+                error.record = finish(ToolExecutionStatus.SKIPPED, tr("执行条件已变化，本工具未执行。"))
                 raise
             # 未预期异常在这里被折叠成结构化记录，完整堆栈只能进日志，
             # 否则线上排障只能看到一行错误文案。
@@ -319,20 +282,12 @@ class ToolExecutor:
                 if side_effect_possible
                 else ToolExecutionStatus.FAILED
             )
-            return self._record(
-                request,
-                tool=tool,
-                effect=effect,
-                arguments=arguments,
+            return finish(
                 status=status,
                 model_result=(
                     tr("工具发生未预期错误，结果未知，请先核对实际状态。")
                     if side_effect_possible else tr("工具发生未预期错误：{0}", error)
                 ),
-                started_at=started_at,
-                confirmation_requested=confirmation_requested,
-                confirmation_granted=confirmation_granted,
-                execution_started=execution_started,
                 error_message=str(error),
             )
 
