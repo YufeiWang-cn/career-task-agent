@@ -166,7 +166,7 @@ class SessionCoordinator:
 
         if not key or not current_id.startswith(key):
             target = self._session_store.load(session_id)
-            return self._session_store.delete(target.id)
+            return self._session_store.delete(session_id, expected_session=target)
 
         # 先按完整 ID 核对已加载的版本。原文件消失时，短 ID 可能指向另一条会话。
         self.check_current(current_plan)
@@ -179,20 +179,28 @@ class SessionCoordinator:
         try:
             # 创建替代项期间其他窗口仍能续写，不能沿用创建前的检查结果。
             self.check_current(current_plan)
-            deleted_id = self._session_store.delete(current_id)
-        except Exception:
-            # 另一窗口可能已打开新会话。只清理内容未变的替代项。
             try:
-                latest = self._session_store.read_if_changed(replacement)
-                if latest is None or latest == replacement:
-                    self._session_store.delete(replacement.id)
-            except Exception:
-                # 清理失败不能盖过原本的冲突或删除错误。
-                pass
+                deleted_id = self._session_store.delete(session_id, expected_session=self._saved_session)
+            except SessionListChangedError:
+                # 删除前的最后一次核对失败。区分文件不可用和内容变化，但不自动重试。
+                self.check_current(current_plan)
+                raise SessionConflictError(pending=self.has_changes(current_plan)) from None
+        except Exception:
+            self._discard_unused_replacement(replacement)
             raise
 
         self._restore_session(replacement)
         return deleted_id
+
+    def _discard_unused_replacement(self, replacement: Session) -> None:
+        """只撤回本次创建且仍未使用的会话，保留其他窗口的新内容。"""
+        try:
+            latest = self._session_store.read_if_changed(replacement) or replacement
+            if latest == replacement:
+                self._session_store.delete(replacement.id, expected_session=latest)
+        except Exception:
+            # 清理失败不能盖过原本的冲突或删除错误。
+            pass
 
     def rename_session(
         self,

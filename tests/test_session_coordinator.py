@@ -20,6 +20,7 @@ from deepseek_agent.memory import (
     Session,
     SessionCoordinator,
     SessionConflictError,
+    SessionListChangedError,
     SessionStoreError,
     SessionWriteConflictError,
 )
@@ -506,14 +507,74 @@ class SessionCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.coordinator.current, current)
         self.assertEqual(peer.list_sessions(), [changed])
 
+    def test_current_delete_conflict_at_storage_boundary_keeps_both_edits(self) -> None:
+        current = self.coordinator.current
+        self.conversation.add_user("尚未保存的本地内容")
+        peer = JsonSessionStore(self.session_store.directory)
+        changed = peer.load(current.id)
+        changed.messages.append({"role": "user", "content": "另一窗口的新内容"})
+        delete = self.session_store.delete
+
+        def intervene(key, **kwargs):
+            if current.id.startswith(key):
+                peer.save(changed)
+            return delete(key, **kwargs)
+
+        with patch.object(self.session_store, "delete", side_effect=intervene):
+            with self.assertRaises(SessionConflictError) as raised:
+                self.coordinator.delete_session(current.id[:8])
+        self.assertTrue(raised.exception.pending)
+        self.assertFalse(raised.exception.unavailable)
+        self.assertEqual(self.coordinator.current_id, current.id)
+        self.assertEqual(self.conversation.messages[-1]["content"], "尚未保存的本地内容")
+        self.assertEqual(peer.list_sessions(), [changed])
+
+    def test_noncurrent_delete_rechecks_the_loaded_version(self) -> None:
+        target = self.coordinator.current
+        active = self.coordinator.start_new_session(None)
+        peer = JsonSessionStore(self.session_store.directory)
+        changed = peer.load(target.id)
+        changed.rename("外部修改")
+        delete = self.session_store.delete
+
+        def intervene(key, **kwargs):
+            peer.save(changed)
+            return delete(key, **kwargs)
+
+        with patch.object(self.session_store, "delete", side_effect=intervene):
+            with self.assertRaises(SessionListChangedError):
+                self.coordinator.delete_session(target.id)
+        self.assertEqual(peer.load(target.id), changed)
+        self.assertEqual(self.coordinator.current, active)
+
+    def test_rollback_rechecks_replacement_before_deleting_it(self) -> None:
+        current = self.coordinator.current
+        peer = JsonSessionStore(self.session_store.directory)
+        delete = self.session_store.delete
+
+        def intervene(key, **kwargs):
+            if key == current.id:
+                raise OSError("original failure")
+            changed = peer.load(key)
+            changed.messages.append({"role": "user", "content": "回滚时收到的消息"})
+            peer.save(changed)
+            return delete(key, **kwargs)
+
+        with patch.object(self.session_store, "delete", side_effect=intervene):
+            with self.assertRaisesRegex(OSError, "original failure"):
+                self.coordinator.delete_session(current.id)
+        self.assertEqual(peer.load(current.id), current)
+        retained, = [s for s in peer.list_sessions() if s.id != current.id]
+        self.assertEqual(retained.messages[-1]["content"], "回滚时收到的消息")
+
     def test_failed_delete_does_not_remove_replacement_used_by_another_window(self) -> None:
         current = self.coordinator.current
         peer = JsonSessionStore(self.session_store.directory)
         delete = self.session_store.delete
 
-        def edit_replacement_then_fail(session_id):
+        def edit_replacement_then_fail(session_id, **kwargs):
             if session_id != current.id:
-                return delete(session_id)
+                return delete(session_id, **kwargs)
             replacement, = [s for s in peer.list_sessions() if s.id != current.id]
             updated = peer.load(replacement.id)
             updated.messages.append({"role": "user", "content": "其他窗口已使用"})
@@ -549,10 +610,10 @@ class SessionCoordinatorTests(unittest.TestCase):
         current_id = self.coordinator.current.id
         original_delete = self.session_store.delete
 
-        def fail_for_current(session_id: str) -> str:
+        def fail_for_current(session_id: str, **kwargs) -> str:
             if session_id == current_id:
                 raise OSError("session delete unavailable")
-            return original_delete(session_id)
+            return original_delete(session_id, **kwargs)
 
         with patch.object(self.session_store, "delete", side_effect=fail_for_current):
             with self.assertRaises(OSError):
