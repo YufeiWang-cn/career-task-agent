@@ -253,7 +253,9 @@ python -m coverage report
 python -m deepseek_agent.evaluation.career_cli --compare-controls --repeat 2
 ```
 
-The desktop self-check uses a temporary workspace. The real SDK receives a simulated stream locally and the agent calls a calculator and returns its result. No API key or internet connection is needed. Docker integration cases skip when the service is unavailable. Before using a paid model, check [evaluation budgets and controls](evals/career/README.md).
+The desktop self-check uses a temporary workspace. The real SDK receives a simulated stream locally and the agent calls a calculator and returns its result. No API key or internet connection is needed. Before using a paid model, check [evaluation budgets and controls](evals/career/README.md).
+
+Local tests skip the container integration case if Docker or the image is unavailable. On every push to `master_wyf`, GitHub Actions pulls `python:3.10-slim` on Ubuntu and runs the [Docker integration and POSIX file protection checks](.github/workflows/tests.yml) in a separate job. Any skipped test in that job causes it to fail.
 
 </details>
 

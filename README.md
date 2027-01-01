@@ -241,7 +241,9 @@ python -m coverage report
 python -m deepseek_agent.evaluation.career_cli --compare-controls --repeat 2
 ```
 
-桌面自检使用临时工作区，通过真实 SDK 读取本地模拟的流式消息，让 Agent 调用计算器并回传结果。无需 API Key 或联网。需要 Docker 的集成用例在服务不可用时跳过。使用付费模型前，请先查看[评测预算与对照方式](evals/career/README.md)。
+桌面自检使用临时工作区，通过真实 SDK 读取本地模拟的流式消息，让 Agent 调用计算器并回传结果。无需 API Key 或联网。使用付费模型前，请先查看[评测预算与对照方式](evals/career/README.md)。
+
+本地缺少 Docker 服务或镜像时，容器集成用例会跳过。每次推送到 `master_wyf`，GitHub Actions 都会在 Ubuntu 上拉取 `python:3.10-slim`，单独运行 [Docker 集成与 POSIX 文件保护检查](.github/workflows/tests.yml)。这组检查中任何一项跳过都会导致任务失败。
 
 </details>
 

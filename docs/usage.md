@@ -409,6 +409,8 @@ python -m coverage report
 
 GitHub Actions 会读取 `.python-version` 中的推荐版本，并自动执行上述质量检查。
 
+推送到 `master_wyf` 后，还可以在同一次运行中查看“Docker 集成与 POSIX 文件保护”。这个任务在 Ubuntu 上拉取 `python:3.10-slim`，验证容器内的命令不会改动宿主机工作区旁的文件，并检查补丁、卸载设置和符号链接处理。该任务不允许跳过用例。普通推送不会因此触发发版。
+
 本地回归与 CI 使用 `tests/run_suite.py`。Qt 用例使用 `offscreen` 平台，缺少 PySide6 时会跳过。可用 `python tests/run_suite.py --pattern test_source_startup.py` 单独验证入口。
 
 ## 学生求职模式

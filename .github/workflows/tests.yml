@@ -74,8 +74,8 @@ jobs:
 
   integration:
     name: Docker 集成与 POSIX 文件保护
-    if: >-
-      github.ref == 'refs/heads/master_wyf' && startsWith(github.event.head_commit.message, 'build: 准备发布 v')
+    # Windows 全量测试可能缺少 Linux 镜像或文件描述符支持，主分支每次推送都在 Ubuntu 实测。
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master_wyf'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
