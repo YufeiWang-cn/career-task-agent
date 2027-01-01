@@ -19,14 +19,21 @@ class WorkspaceLanguageTests(WorkspaceCase):
     def check_controls(self, host, language_button):
         self.app.processEvents()
         self.assertFalse(host.grab().isNull())
+        paths = []
         for control in host.findChildren(QAbstractButton) + host.findChildren(QLabel):
             if control is language_button or not control.isVisibleTo(host):
+                continue
+            # 工作区为用户命名，目录及完整路径都必须逐字保留，包括中文父目录。
+            if host is self.win and isinstance(control, QLabel) and control.text() == self.workspace.name:
+                paths.append(control.toolTip())
                 continue
             self.assertNotRegex(control.text(), r"[一-鿿]")
             self.assertNotRegex(control.toolTip(), r"[一-鿿]")
             if isinstance(control, QAbstractButton) and control.text():
                 self.assertGreaterEqual(control.width(), control.minimumSizeHint().width(),
                                         control.text())
+        if host is self.win:
+            self.assertEqual(paths, [str(self.workspace)])
 
     def test_about_explains_the_switch_in_each_language(self):
         for caption, position, target, welcome in (

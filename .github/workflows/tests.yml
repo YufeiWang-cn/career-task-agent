@@ -53,3 +53,87 @@ jobs:
 
       - name: 输出覆盖率报告
         run: python -m coverage report
+
+  # 仅在默认分支显式准备版本时运行原生构建。正常推送和 PR 不保存安装包。
+  windows:
+    if: >-
+      github.ref == 'refs/heads/master_wyf' && startsWith(github.event.head_commit.message, 'build: 准备发布 v')
+    uses: ./.github/workflows/windows-packages.yml
+    with:
+      save_packages: true
+
+  desktop:
+    if: >-
+      github.ref == 'refs/heads/master_wyf' && startsWith(github.event.head_commit.message, 'build: 准备发布 v')
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      save_packages: true
+
+  integration:
+    name: Docker 集成与 POSIX 文件保护
+    if: >-
+      github.ref == 'refs/heads/master_wyf' && startsWith(github.event.head_commit.message, 'build: 准备发布 v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: 在原生 Linux Docker 上运行容器集成用例
+        run: |
+          python -m pip install .
+          docker pull python:3.10-slim
+          PYTHONPATH=tests python - <<'PY'
+          import unittest
+          suite = unittest.defaultTestLoader.loadTestsFromNames([
+              "test_run_command", "test_apply_patch", "test_desktop_removal",
+              "test_workspace_tools.WorkspaceToolTests.test_symlink_cannot_escape_workspace",
+          ])
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or not result.testsRun:
+              raise SystemExit("Require Docker and POSIX checks to run and pass")
+          PY
+
+  acceptance:
+    name: 七份原生安装包与更新入口验收
+    needs: [test, windows, desktop, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: 核对构建版本、附件、更新入口与 SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I packaging/release.py verify
+
+  publish:
+    name: 从同一提交的验收产物发布正式版
+    if: github.repository == 'YufeiWang-cn/career-task-agent' && github.ref == 'refs/tags/v0.4.0' && github.event.created
+    needs: test
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: 校验原始构建后上传草稿，确认所有附件一致再发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I packaging/release.py publish

@@ -13,6 +13,11 @@ assert spec is not None and spec.loader is not None
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
 
+spec = importlib.util.spec_from_file_location("macos_install", Path(__file__).with_name("test_install.py"))
+assert spec is not None and spec.loader is not None
+install = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(install)
+
 MODERN = """CareerTask (architecture arm64):
 Load command 0
       cmd LC_ID_DYLIB
@@ -27,6 +32,51 @@ Load command 1
      tool LD
   version 1015.0
 """
+
+
+class InstallationTests(unittest.TestCase):
+    def test_detaches_readonly_image_when_validation_fails(self):
+        with (
+            tempfile.TemporaryDirectory() as test,
+            patch.object(build.subprocess, "run") as run,
+            patch.object(type(Path()), "is_mount", return_value=True),
+        ):
+            dmg = Path(test) / "candidate.dmg"
+            with self.assertRaisesRegex(RuntimeError, "probe"):
+                with build.mounted_image(dmg) as mount:
+                    raise RuntimeError("probe failed")
+            attach, detach = run.call_args_list
+            self.assertEqual(attach.args[0][:3], ["hdiutil", "attach", "-readonly"])
+            self.assertEqual(attach.args[0][-2:], [mount, dmg])
+            self.assertEqual(detach.args[0], ["hdiutil", "detach", mount])
+            self.assertFalse(mount.exists())
+
+    def test_never_uses_an_unverified_upgrade_baseline(self):
+        with tempfile.TemporaryDirectory() as test, patch.object(install.subprocess, "run") as run:
+            for arch in ("arm64", "x86_64"):
+                dmg = Path(test) / f"CareerTask-{install.PREVIOUS}-macos-{arch}.dmg"
+                dmg.write_bytes(b"damaged")
+                with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                    install.previous_image(Path(test), arch)
+                self.assertEqual(run.call_args.args[0][-1], dmg)
+
+    def test_requires_retained_data_and_only_selected_preferences_missing(self):
+        with tempfile.TemporaryDirectory() as test:
+            paths = [Path(test) / name for name in ("settings.json", "language.txt", "usage.sqlite3")]
+            data = {path: path.name.encode() for path in paths}
+            for path, content in data.items():
+                path.write_bytes(content)
+            install.verify_data(data)
+            for path in paths[:2]:
+                with self.assertRaisesRegex(RuntimeError, "still present"):
+                    install.verify_data(data, cleared=True)
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    install.verify_data(data)
+            install.verify_data(data, cleared=True)
+            paths[2].write_bytes(b"rewritten")
+            with self.assertRaisesRegex(RuntimeError, "Unintended change"):
+                install.verify_data(data, cleared=True)
 
 
 class DeploymentTests(unittest.TestCase):

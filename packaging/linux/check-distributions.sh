@@ -36,3 +36,7 @@ if [[ $VARIANT == amd64 || $VARIANT == arm64 ]]; then
     check_image ubuntu:24.04 "$previous"
     check_image debian:13-slim "$previous"
 fi
+
+echo "::group::Verify graphical uninstall of $VARIANT on the native runner"
+bash packaging/linux/check-uninstall.sh "$candidate"
+echo "::endgroup::"

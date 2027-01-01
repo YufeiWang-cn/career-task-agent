@@ -1,6 +1,14 @@
 name: 构建 Windows 桌面安装包
 
 on:
+  workflow_call:
+    inputs:
+      architecture:
+        type: string
+        default: all
+      save_packages:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       architecture:
@@ -9,7 +17,7 @@ on:
         options: [all, x64, arm64]
         default: all
       save_packages:
-        description: 仅将 ARM64 安装包和 SHA-256 保存到 Actions 一天
+        description: 通过检查后将所选架构安装包和 SHA-256 保存到 Actions 一天
         type: boolean
         default: false
 
@@ -64,20 +72,35 @@ jobs:
           $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
           $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
           .\packaging\windows\build.ps1 -Python $python -ISCC $iscc -Architecture $env:TARGET_ARCH
-      - name: 验证中英文安装、旧版升级、离屏启动、卸载与用户数据保留
+      - name: 验证中英文卸载选项、失败保护与按选择清理
         run: |
-          $previous = Join-Path $env:RUNNER_TEMP 'CareerTask-Setup-0.2.2.exe'
-          Invoke-WebRequest 'https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.2.2/CareerTask-Setup-0.2.2.exe' -OutFile $previous
+          $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
+          & $iscc "/O$env:RUNNER_TEMP" .\packaging\windows\test-uninstall.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Uninstall fixture compilation failed.' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'settings-check.exe'
+          foreach ($language in @('zhcn', 'en')) {
+            $options = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=$language"
+            $child = Start-Process -FilePath $fixture -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
+            if ($child.ExitCode -ne 0) { throw "Uninstall check failed for $language." }
+          }
+      - name: 验证中英文安装、v0.3.0 和 v0.2.2 升级、离屏启动、卸载与用户数据保留
+        run: |
+          $previous = foreach ($version in @('0.3.0', '0.2.2')) {
+            $file = "CareerTask-Setup-$version.exe"
+            $path = Join-Path $env:RUNNER_TEMP $file
+            Invoke-WebRequest "https://github.com/YufeiWang-cn/career-task-agent/releases/download/v$version/$file" -OutFile $path
+            $path
+          }
           $packages = @(Get-ChildItem -LiteralPath dist -Filter 'CareerTask-Setup-*.exe' -File)
           if ($packages.Count -ne 1) { throw 'Expected one Windows installer.' }
           .\packaging\windows\test-install.ps1 -Installer $packages[0].FullName -Previous $previous
       - uses: actions/upload-artifact@v7
-        if: inputs.save_packages && matrix.arch == 'arm64'
+        if: inputs.save_packages
         with:
-          name: CareerTask-windows-arm64
+          name: CareerTask-windows-${{ matrix.arch }}
           path: |
-            dist/CareerTask-Setup-*-arm64.exe
-            dist/CareerTask-Setup-*-arm64.exe.sha256
+            dist/CareerTask-Setup-*.exe
+            dist/CareerTask-Setup-*.exe.sha256
           retention-days: 1
           if-no-files-found: error
           compression-level: 0

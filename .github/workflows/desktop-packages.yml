@@ -1,6 +1,14 @@
 name: 构建桌面安装包
 
 on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: all
+      save_packages:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       platform:
@@ -107,6 +115,7 @@ jobs:
         run: |
           python -I packaging/macos/test_build.py
           python -I packaging/macos/build.py --arch ${{ matrix.arch }}
+          python -I packaging/macos/test_install.py --arch ${{ matrix.arch }}
       - name: 制作 Linux 安装包并检查安装与卸载
         if: runner.os == 'Linux'
         run: python -I packaging/linux/build.py --arch ${{ matrix.arch }} --baseline ${{ matrix.baseline }} --test-install

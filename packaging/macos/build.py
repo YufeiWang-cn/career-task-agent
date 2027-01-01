@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
@@ -225,6 +227,25 @@ def verify_image(mount: Path, release: str, arch: str, stage: Path) -> None:
     )
 
 
+@contextmanager
+def mounted_image(dmg: Path) -> Iterator[Path]:
+    # A failed detach must never leave a mounted volume under recursive cleanup.
+    mount = Path(tempfile.mkdtemp(prefix="careertask-mount-"))
+    try:
+        subprocess.run(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen",
+             "-mountpoint", mount, dmg], check=True,
+        )
+        if not mount.is_mount():
+            raise RuntimeError("The DMG was not mounted at the requested location")
+        yield mount
+    finally:
+        if mount.is_mount():
+            subprocess.run(["hdiutil", "detach", mount], check=True)
+        if mount.exists():
+            mount.rmdir()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", required=True, choices=("arm64", "x86_64"))
@@ -253,21 +274,8 @@ def main() -> None:
              "-fs", "HFS+", "-format", "UDZO", dmg], check=True,
         )
         subprocess.run(["hdiutil", "verify", dmg], check=True)
-        # A failed detach must never leave a mounted volume under recursive cleanup.
-        mount = Path(tempfile.mkdtemp(prefix="careertask-mount-"))
-        try:
-            subprocess.run(
-                ["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen",
-                 "-mountpoint", mount, dmg], check=True,
-            )
-            if not mount.is_mount():
-                raise RuntimeError("The DMG was not mounted at the requested location")
+        with mounted_image(dmg) as mount:
             verify_image(mount, release, arch, stage)
-        finally:
-            if mount.is_mount():
-                subprocess.run(["hdiutil", "detach", mount], check=True)
-            if mount.exists():
-                mount.rmdir()
         digest = hashlib.sha256()
         with dmg.open("rb") as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
