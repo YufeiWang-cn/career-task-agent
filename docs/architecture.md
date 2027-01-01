@@ -32,6 +32,8 @@ CLI ─────────────────────────�
 | `updates.py`、`update_download.py` | 根据系统和处理器选择正式版附件，复核下载前后的版本、大小与 SHA-256。校验过程不依赖 Qt |
 | `desktop/updates.py`、`desktop/update_install.py` | 显示进度和取消入口，检查安装位置，确认草稿与会话保存后交给操作系统 |
 | `desktop/window.py`、`desktop/sidebar.py`、`desktop/transcript.py` | 主窗口、会话与项目导航、历史分页和流式消息展示 |
+| [desktop/turn.py](../src/deepseek_agent/desktop/turn.py) | 管理工作线程和停止信号，按顺序分批交付文本、计划和审批事件。收到结束事件并确认线程退出后才通知主窗口解锁 |
+| [desktop/draft_editor.py](../src/deepseek_agent/desktop/draft_editor.py)、`desktop/drafts.py` | 按会话保存和轮换草稿，按恢复决定回填输入框。切换语言后使用新控件，保留原队列 |
 | `desktop/quick_actions.py` | 按可用宽度分配快捷按钮和“更多”菜单，复用同一操作与禁用状态 |
 | `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
 | `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
@@ -47,6 +49,9 @@ CLI ─────────────────────────�
 | `agent.py` | 保留 `Agent(settings, ...)`、历史方法和异常导入路径；委托装配与运行 |
 | `bootstrap.py` | 应用级依赖装配；选择具体模型、存储和业务扩展 |
 | [runtime/engine.py](../src/deepseek_agent/runtime/engine.py) | 编排模型与工具，处理中断和会话保存。常规步骤和收尾步骤共用执行流程 |
+| [runtime/model_step.py](../src/deepseek_agent/runtime/model_step.py) | 根据当前计划、语言、日期和工具反馈构造临时请求。每个响应分别保存正文、推理文本和工具请求 |
+| [runtime/tool_batch.py](../src/deepseek_agent/runtime/tool_batch.py) | 逐项核对会话、处理审批和暂停边界，记录执行结果，中断时补齐未执行的请求 |
+| [runtime/callbacks.py](../src/deepseek_agent/runtime/callbacks.py)、`runtime/state.py` | 同一轮的事件序号跨步骤和工具批次连续，统一事件先于对应的分项回调 |
 | [plan_runtime.py](../src/deepseek_agent/plan_runtime.py) | 管理计划快照、执行范围、单步目标和暂停边界 |
 | [runtime/recording.py](../src/deepseek_agent/runtime/recording.py) | 判断日志写入失败时哪些操作必须停止，协调轮次结束记录与会话保存的先后顺序 |
 | `runtime/interruption.py` | 定位中断批次中未处理的工具请求，根据结构化状态生成会话摘要 |
@@ -72,13 +77,14 @@ CLI ─────────────────────────�
 
 ### 修改执行和恢复规则
 
+- **会话归属**。引擎从发送前检查到中断记录写完一直持有会话锁。模型重试和工具审批返回后通过同一个入口复核当前计划和会话版本。模型步骤和工具批次都不自行切换或保存会话。
 - **执行步骤**。常规步数用尽后，模型仅能看到 `update_plan` 的定义。若收尾请求中混入其他工具，运行时会在写入历史前拒绝整批请求，避免计划已更新、实际操作却没有执行。
 - **运行日志**。可能改变外部状态的操作必须先写入开始记录。工具执行成功或结果未知时，等会话保存成功后才写入轮次结束记录。若保存失败，重启扫描仍能找到需要核对的操作。
 - **中断恢复**。Qt 和 Web 共用 `presentation/recovery.py`，对照发送前后的结果、会话和工具记录。桌面工作线程把恢复决定放入队列，Qt 回填前再核对当前会话。Web 在无法确认安全回滚时返回 `restore_prompt: false`，防止把执行结果未明的问题直接放回输入框。
 - **会话删除**。`memory/coordinator.py` 在删除当前会话、其他会话或回滚临时替代项时，把预期版本交给存储层核对。发现外部修改时保留新内容。文件版本核对与系统删除仍是两个操作，无法提供跨进程原子删除。
 - **报告证据**。同一次事务内，报告审阅复用已核实的事实版本，渲染使用同一次读取的证据。导出文件检查后开启新事务，重新核对事实，避免跨事务复用过期内容。
 
-[架构测试](../tests/test_architecture.py)检查整个 `runtime/` 的直接导入，并约束求职领域、用例、应用和存储协议对界面与数据库实现的依赖。新增界面或存储适配器时，在装配层接入。
+[架构测试](../tests/test_architecture.py)检查整个 `runtime/` 的直接导入，并约束求职领域、用例、应用和存储协议对界面与数据库实现的依赖。模型步骤、工具批次和回调模块不能反向导入引擎。桌面轮次控制器和草稿编辑器也不能导入主窗口。新增界面或存储适配器时，在装配层接入。
 
 ## Ubuntu 桌面包的依赖检查
 
