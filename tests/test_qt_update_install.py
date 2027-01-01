@@ -25,16 +25,19 @@ from deepseek_agent.desktop import update_install, updates
 from deepseek_agent.desktop import app as desktop_app
 from deepseek_agent.desktop_profile import DesktopProfile
 from deepseek_agent.i18n import using_language
-from deepseek_agent.updates import LATEST_RELEASE_PAGE, UpdateChanged, UpdateInfo
+from deepseek_agent.updates import LATEST_RELEASE_PAGE, InstallerAsset, UpdateChanged, UpdateInfo
 
 from test_qt_window import WorkspaceCase
 
 
-_RELEASE = UpdateInfo(
-    "1.2.3", "https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v1.2.3", download_ready=True,
-)
 _NAME = "CareerTask-Setup-1.2.3.exe"
 _PAYLOAD = b"offline test fixture, not an executable"
+_DIGEST = hashlib.sha256(_PAYLOAD).hexdigest()
+_RELEASE = UpdateInfo(
+    "1.2.3", "https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v1.2.3",
+    (InstallerAsset(_NAME, "https://example.invalid/app", len(_PAYLOAD), _DIGEST),
+     InstallerAsset(_NAME + ".sha256", "https://example.invalid/checksum", 96, "a" * 64)),
+)
 
 
 class SystemInstallerTests(unittest.TestCase):
@@ -175,7 +178,7 @@ class QtInstallTests(unittest.TestCase):
         self.browser.assert_not_called()
         self.assertEqual(self.app.quitOnLastWindowClosed(), self.previous)
 
-    def _download(self, info, *, progress, cancelled, verified):
+    def _download(self, info, *, progress, cancelled):
         self.worker = threading.current_thread()
         self.cancelled = cancelled
         progress(1, 2)
@@ -184,9 +187,8 @@ class QtInstallTests(unittest.TestCase):
         # Simulate a worker which has already passed its last cancellation check.
         self.file.parent.mkdir()
         self.file.write_bytes(_PAYLOAD)
-        verified(hashlib.sha256(_PAYLOAD).hexdigest())
         progress(2, 2)
-        return self.file
+        return update_install.VerifiedInstaller(self.file, _DIGEST)
 
     def wait(self, ready):
         deadline = time.monotonic() + 4

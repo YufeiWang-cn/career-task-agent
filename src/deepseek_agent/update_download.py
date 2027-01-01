@@ -3,9 +3,11 @@
 import hashlib
 import io
 import os
+import stat
 import tempfile
 from collections.abc import Callable
 from contextlib import closing, suppress
+from dataclasses import dataclass
 from http.client import HTTPSConnection
 from pathlib import Path
 from time import monotonic
@@ -87,13 +89,49 @@ def _copy_asset(
     raise UpdateError(tr("下载地址与官方发布不符，已停止下载。"))
 
 
+def _regular_entry(path: Path) -> bool:
+    meta = path.lstat()
+    return not (stat.S_ISLNK(meta.st_mode) or
+                getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedInstaller:
+    """经校验的安装包。交接和清理前再次核对本地文件。"""
+
+    path: Path
+    digest: str
+
+    def discard(self) -> None:
+        # 只清理内容仍匹配的安装包和空目录，不递归删除。
+        with suppress(OSError):
+            if self.matches():
+                self.path.unlink()
+                self.path.parent.rmdir()
+
+    def available(self) -> bool:
+        if (not self.path.is_absolute() or not self.path.parent.name.startswith("CareerTask-update-")
+                or not _regular_entry(self.path.parent) or not _regular_entry(self.path)):
+            return False
+        meta = self.path.stat()
+        return stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and 0 < meta.st_size <= updates.MAX_INSTALLER
+
+    def matches(self) -> bool:
+        if not self.available():
+            return False
+        digest = hashlib.sha256()
+        with self.path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest() == self.digest
+
+
 def download_installer(
     info: UpdateInfo,
     *,
     progress: Callable[[int, int], None],
     cancelled: Callable[[], bool],
-    verified: Callable[[str], None] | None = None,
-) -> Path:
+) -> VerifiedInstaller:
     """重新核对最新发布和两份摘要，成功后将独立临时目录交给调用方。"""
     directory: Path | None = None
     pending: Path | None = None
@@ -119,10 +157,9 @@ def download_installer(
         progress(installer.size, installer.size)
         _check_cancelled(cancelled)
         pending = partial.rename(target)
-        if verified is not None:
-            verified(installer.digest)
+        result = VerifiedInstaller(target, installer.digest)
         directory = None
-        return target
+        return result
     except UpdateError:
         raise
     except Exception:

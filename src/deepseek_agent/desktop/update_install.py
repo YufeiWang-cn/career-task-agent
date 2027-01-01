@@ -1,12 +1,8 @@
 """Download without touching Qt objects, then hand the verified installer to the OS."""
 
-import hashlib
 import os
-import stat
 import sys
 from collections.abc import Callable
-from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Lock, Thread
 
@@ -14,9 +10,8 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .. import updates
 from ..i18n import get_language, tr
-from ..update_download import UpdateCancelled, download_installer
+from ..update_download import VerifiedInstaller, download_installer
 from ..updates import UpdateChanged, UpdateError, UpdateInfo
 from .removal import installed_target
 
@@ -46,50 +41,15 @@ def supports_install(version: str) -> bool:
         return False
 
 
-def _regular_entry(path: Path) -> bool:
-    meta = path.lstat()
-    return not (stat.S_ISLNK(meta.st_mode) or
-                getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-
-
-@dataclass(frozen=True)
-class Installer:
-    path: Path
-    digest: str
-
-    def discard(self) -> None:
-        # Never recursively remove a directory or delete a replacement file.
-        with suppress(OSError):
-            if self.matches():
-                self.path.unlink()
-                self.path.parent.rmdir()
-
-    def available(self) -> bool:
-        if (not self.path.is_absolute() or not self.path.parent.name.startswith("CareerTask-update-")
-                or not _regular_entry(self.path.parent) or not _regular_entry(self.path)):
-            return False
-        meta = self.path.stat()
-        return stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and 0 < meta.st_size <= updates.MAX_INSTALLER
-
-    def matches(self) -> bool:
-        if not self.available():
-            return False
-        digest = hashlib.sha256()
-        with self.path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest() == self.digest
-
-
 class Download:
-    """Only keep the latest progress. Closing the dialog revokes the handoff."""
+    """只保留最新下载进度。窗口关闭后，迟到的结果不能启动安装。"""
 
     def __init__(self) -> None:
         self.progress = 0
         self.version_changed = False
         self._stop = Event()
         self._lock = Lock()
-        self._result: Installer | str | None = None
+        self._result: VerifiedInstaller | str | None = None
 
     def start(self, info: UpdateInfo) -> None:
         Thread(target=self._run, args=(info,), daemon=True).start()
@@ -98,17 +58,9 @@ class Download:
         self.progress = count * 100 // total
 
     def _run(self, info: UpdateInfo) -> None:
-        digests: list[str] = []
-        result: Installer | str
+        result: VerifiedInstaller | str
         try:
-            path = download_installer(
-                info, progress=self._progress, cancelled=self._stop.is_set, verified=digests.append,
-            )
-            if len(digests) != 1:
-                raise UpdateError(tr("安装包或校验文件验证失败，请重新下载。"))
-            result = Installer(path, digests[0])
-        except UpdateCancelled:
-            result = tr("本次更新已取消。")
+            result = download_installer(info, progress=self._progress, cancelled=self._stop.is_set)
         except UpdateError as error:
             self.version_changed = isinstance(error, UpdateChanged)
             result = str(error)
@@ -118,10 +70,10 @@ class Download:
             if not self._stop.is_set():
                 self._result = result
                 return
-        if isinstance(result, Installer):
+        if isinstance(result, VerifiedInstaller):
             result.discard()
 
-    def take(self) -> Installer | str | None:
+    def take(self) -> VerifiedInstaller | str | None:
         with self._lock:
             result, self._result = self._result, None
             return result
@@ -129,7 +81,7 @@ class Download:
     def cancel(self) -> None:
         self._stop.set()
         result = self.take()
-        if isinstance(result, Installer):
+        if isinstance(result, VerifiedInstaller):
             result.discard()
 
 
@@ -145,7 +97,7 @@ def launch_installer(path: Path) -> bool:
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
 
-def handoff(package: Installer, leave: Callable[[], bool]) -> None:
+def handoff(package: VerifiedInstaller, leave: Callable[[], bool]) -> None:
     """Keep the workspace open until the OS accepts the verified package."""
     try:
         if not package.available():

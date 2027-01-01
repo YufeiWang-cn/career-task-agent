@@ -49,6 +49,14 @@ class ArchitectureTests(unittest.TestCase):
                     path, UI_MODULES + ("career", "bootstrap", "config", "agent", "infrastructure")
                 )
 
+    def test_update_selection_and_download_are_independent_of_qt_and_business_logic(self):
+        root = Path(engine.__file__).parents[1]
+        for name in ("updates.py", "update_download.py"):
+            with self.subTest(module=name):
+                self.assert_independent(
+                    root / name, UI_MODULES + ("career", "bootstrap", "agent", "runtime")
+                )
+
     def test_import_scanner_recognizes_aliases_and_package_imports(self):
         source = (
             "from .. import career as impl\n"

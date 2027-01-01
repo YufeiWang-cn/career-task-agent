@@ -67,14 +67,16 @@ def verify_files(root, version):
 
 def validate_updates(version, manifest):
     # Exercise the actual update client with the filenames that passed installation.
-    sys.path.insert(0, str(ROOT / "src"))
-    from deepseek_agent import updates
+    with patch.object(sys, "path", [str(ROOT / "src"), *sys.path]):
+        from deepseek_agent import updates
 
     tag = "v" + version
     release = dict(
         tag_name=tag, draft=False, prerelease=False, html_url=f"{BASE}/tag/{tag}",
         assets=[dict(name=file.name, state="uploaded", size=file.stat().st_size,
-                     browser_download_url=f"{BASE}/download/{tag}/{file.name}") for file in manifest],
+                     digest="sha256:" + digest,
+                     browser_download_url=f"{BASE}/download/{tag}/{file.name}")
+                for file, digest in manifest.items()],
     )
     cases = (
         ("win32", "AMD64", ""), ("win32", "ARM64", ""),
@@ -82,6 +84,7 @@ def validate_updates(version, manifest):
         ("linux", "x86_64", "2.35"), ("linux", "aarch64", "2.39"),
         ("linux", "aarch64", "2.35"), ("linux", "aarch64", "2.36"),
     )
+    selected = set()
     for system, arch, glibc in cases:
         with (
             patch.object(updates, "_latest_release", return_value=release),
@@ -90,7 +93,12 @@ def validate_updates(version, manifest):
         ):
             info = updates.check_update("0.3.0", platform=system)
             require(info and info.version == version, f"No upgrade for {system} {arch}")
+            require(info.download_ready, f"No verified update for {system} {arch} {glibc}")
+            package, checksum = info.assets
+            require(checksum.name == package.name + ".sha256", "Wrong checksum file")
+            selected.add(package.name)
             require(updates.check_update(version, platform=system) is None, "Redundant upgrade")
+    require(selected == set(packages(version).values()), "Not all native installers are selectable")
 
 
 def accepted_run(sha):

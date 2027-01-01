@@ -47,6 +47,17 @@ class ReleaseTests(unittest.TestCase):
     def resume(self):
         release.publish(TAG, self.notes, self.manifest, resume=True)
 
+    def test_update_check_requires_the_exact_installer_and_checksum_for_every_target(self):
+        release.validate_updates(VERSION, self.manifest)
+        for file in self.manifest:
+            if file.suffix != ".sha256":
+                continue
+            with self.subTest(missing=file.name):
+                missing = self.manifest.copy()
+                del missing[file]
+                with self.assertRaises(RuntimeError):
+                    release.validate_updates(VERSION, missing)
+
     def test_creation_uses_returned_id_without_relying_on_a_second_list_read(self):
         complete = dict(self.draft, assets=self.assets)
         with (

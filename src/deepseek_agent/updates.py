@@ -1,4 +1,4 @@
-"""按需匿名检查官方稳定发布，只返回发布页，不下载或执行安装包。"""
+"""按需匿名核对官方稳定版本，选出匹配本机的安装包与校验文件。"""
 
 import json
 import re
@@ -37,10 +37,22 @@ class UpdateRateLimited(UpdateError):
 
 
 @dataclass(frozen=True, slots=True)
+class InstallerAsset:
+    name: str
+    url: str
+    size: int
+    digest: str
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateInfo:
     version: str
     page_url: str
-    download_ready: bool = False
+    assets: tuple[InstallerAsset, InstallerAsset] | None = None
+
+    @property
+    def download_ready(self) -> bool:
+        return self.assets is not None
 
 
 def _version_numbers(version: str) -> tuple[int, int, int]:
@@ -106,42 +118,44 @@ def _installer_names(platform: str) -> tuple[str, ...]:
     return ("CareerTask-{}-linux-" + deb_arch + ".deb", "CareerTask-{}.AppImage")
 
 
-@dataclass(frozen=True)
-class InstallerAsset:
-    name: str
-    url: str
-    size: int
-    digest: str
-
-
-def _asset(assets: list[object], tag: str, name: str, limit: int) -> InstallerAsset:
+def _asset(assets: list[object], tag: str, name: str) -> InstallerAsset | None:
     matches = [a for a in assets if isinstance(a, dict) and a.get("name") == name]
-    if len(matches) != 1:
-        raise UpdateError(tr("无法核实本机安装包和校验文件，请前往官方发布页。"))
+    if not matches:
+        return None
     item = matches[0]
     size = item.get("size")
-    digest = item.get("digest")
     url = f"{_RELEASES}/download/{tag}/{name}"
     if (
-        item.get("state") != "uploaded"
-        or item.get("browser_download_url") != url
-        or type(size) is not int or not 0 < size <= limit
-        or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+        len(matches) != 1 or item.get("state") != "uploaded"
+        or item.get("browser_download_url") != url or type(size) is not int or size <= 0
     ):
-        raise UpdateError(tr("无法核实本机安装包和校验文件，请前往官方发布页。"))
+        raise UpdateError(tr("无法核实官方安装包信息，已停止检查。"))
+    digest = item.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        digest = ""
     return InstallerAsset(name, url, size, digest.removeprefix("sha256:"))
 
 
-def _installation_assets(
-    assets: list[object], version: str, platform: str,
-) -> tuple[InstallerAsset, InstallerAsset]:
-    """自动更新必须有当前架构的主安装包和独立校验文件。"""
-    name = _installer_names(platform)[0].format(version)
+def _select_assets(
+    assets: list[object], version: str, installers: tuple[str, ...],
+) -> tuple[InstallerAsset, InstallerAsset] | None:
+    """历史包仍可手动下载。只有主包与独立校验文件齐备时才允许应用内安装。"""
     tag = "v" + version
-    return (
-        _asset(assets, tag, name, MAX_INSTALLER),
-        _asset(assets, tag, name + ".sha256", _MAX_CHECKSUM),
-    )
+    for template in installers:
+        package = _asset(assets, tag, template.format(version))
+        if package is not None:
+            break
+    else:
+        raise UpdateError(tr("新版本暂未提供当前系统的安装包。"))
+    if template != installers[0] or not package.digest or package.size > MAX_INSTALLER:
+        return None
+    try:
+        checksum = _asset(assets, tag, package.name + ".sha256")
+    except UpdateError:
+        return None
+    if checksum is None or not checksum.digest or checksum.size > _MAX_CHECKSUM:
+        return None
+    return package, checksum
 
 
 def resolve_download(info: UpdateInfo) -> tuple[InstallerAsset, InstallerAsset]:
@@ -158,7 +172,16 @@ def resolve_download(info: UpdateInfo) -> tuple[InstallerAsset, InstallerAsset]:
         or not isinstance(assets, list)
     ):
         raise UpdateChanged(tr("正式版信息已变化，请重新检查更新。"))
-    return _installation_assets(assets, info.version, sys.platform)
+    try:
+        selected = _select_assets(assets, info.version, _installer_names(sys.platform))
+    except UpdateError:
+        # 主包消失或已无法核实，旧的下载按钮也应失效。
+        raise UpdateChanged(tr("正式版信息已变化，请重新检查更新。")) from None
+    if info.assets is not None and selected != info.assets:
+        raise UpdateChanged(tr("正式版信息已变化，请重新检查更新。"))
+    if selected is None:
+        raise UpdateError(tr("无法核实本机安装包和校验文件，请前往官方发布页。"))
+    return selected
 
 
 def check_update(current_version: str, *, platform: str | None = None) -> UpdateInfo | None:
@@ -181,26 +204,4 @@ def check_update(current_version: str, *, platform: str | None = None) -> Update
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise UpdateError(tr("无法确认新版本的安装包信息。"))
-    for installer in installers:
-        name = installer.format(version)
-        matches = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
-        if matches:
-            break
-    else:
-        raise UpdateError(tr("新版本暂未提供当前系统的安装包。"))
-    asset = matches[0]
-    size = asset.get("size")
-    if (
-        len(matches) != 1
-        or asset.get("state") != "uploaded"
-        or type(size) is not int
-        or size <= 0
-        or asset.get("browser_download_url") != f"{_RELEASES}/download/{tag}/{name}"
-    ):
-        raise UpdateError(tr("无法核实官方安装包信息，已停止检查。"))
-    try:
-        _installation_assets(assets, version, platform or sys.platform)
-    except UpdateError:
-        # 历史安装包仍允许从发布页手动获取。
-        return UpdateInfo(version, page)
-    return UpdateInfo(version, page, download_ready=True)
+    return UpdateInfo(version, page, _select_assets(assets, version, installers))

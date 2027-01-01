@@ -25,17 +25,6 @@ CONTENT = b"offline package" * 10000
 DIGEST = hashlib.sha256(CONTENT).hexdigest()
 
 
-def response(data=b"", status=200, **headers):
-    # 让标准库在内存中按真实 HTTP 响应解析重定向、长度和分块数据。
-    head = f"HTTP/1.1 {status} test\r\n"
-    head += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
-    sock = Mock()
-    sock.makefile.return_value = io.BytesIO(head.encode("ascii") + b"\r\n" + data)
-    result = HTTPResponse(sock)
-    result.begin()
-    return result
-
-
 def asset(name, data):
     return dict(name=name, state="uploaded", size=len(data),
                 browser_download_url=f"{RELEASES}/download/v1.2.3/{name}",
@@ -59,6 +48,17 @@ class DownloadTests(unittest.TestCase):
         self.events = []
         self.prepare()
 
+    def response(self, data=b"", status=200, **headers):
+        # 让标准库在内存中按真实 HTTP 响应解析重定向、长度和分块数据。
+        head = f"HTTP/1.1 {status} test\r\n"
+        head += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(head.encode("ascii") + b"\r\n" + data)
+        result = HTTPResponse(sock)
+        self.addCleanup(result.close)
+        result.begin()
+        return result
+
     def prepare(self, name=WINDOWS, checksum=None):
         if checksum is None:
             checksum = f"{DIGEST}  {name}\n".encode()
@@ -68,7 +68,7 @@ class DownloadTests(unittest.TestCase):
         self.release = dict(tag_name="v1.2.3", html_url=INFO.page_url, draft=False, prerelease=False,
                             assets=[self.installer, self.sidecar])
         self.latest.return_value = self.release
-        self.getresponse.side_effect = [response(checksum), response(CONTENT)]
+        self.getresponse.side_effect = [self.response(checksum), self.response(CONTENT)]
 
     def fetch(self, info=INFO, cancelled=lambda: False):
         return download.download_installer(
@@ -90,6 +90,25 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(download.updates.check_update("1.0.0").download_ready)
         self.connect.assert_not_called()
 
+    def test_change_to_either_file_under_the_same_tag_requires_a_new_check(self):
+        for index in (0, 1):
+            with self.subTest(asset=index):
+                self.prepare()
+                checked = download.updates.check_update("1.0.0")
+                self.release["assets"][index]["digest"] = "sha256:" + "0" * 64
+                with self.assertRaises(download.updates.UpdateChanged):
+                    self.fetch(checked)
+                self.connect.assert_not_called()
+                self.assert_clean()
+
+    def test_removed_installer_invalidates_previous_update_offer(self):
+        checked = download.updates.check_update("1.0.0")
+        self.release["assets"].remove(self.installer)
+        with self.assertRaises(download.updates.UpdateChanged):
+            self.fetch(checked)
+        self.connect.assert_not_called()
+        self.assert_clean()
+
     def test_exact_native_assets_redirects_and_anonymous_requests(self):
         for platform, machine, glibc, name in [
             ("win32", "AMD64", "", WINDOWS),
@@ -109,10 +128,10 @@ class DownloadTests(unittest.TestCase):
                 self.connect.reset_mock()
                 self.events.clear()
                 self.prepare(name, f"{DIGEST}  {name}\r\n".encode())
-                redirect = response(status=302, Location="https://release-assets.githubusercontent.com/file?key=abc")
-                content = response(CONTENT, **{"Content-Length": str(len(CONTENT))})
-                self.getresponse.side_effect = [response(self.checksum), redirect, content]
-                path = self.fetch()
+                redirect = self.response(status=302, Location="https://release-assets.githubusercontent.com/file?key=abc")
+                content = self.response(CONTENT, **{"Content-Length": str(len(CONTENT))})
+                self.getresponse.side_effect = [self.response(self.checksum), redirect, content]
+                path = self.fetch().path
                 self.assertEqual(path.parent.parent, self.root)
                 self.assertEqual(path.name, name)
                 self.assertEqual(list(path.parent.iterdir()), [path])
@@ -179,13 +198,13 @@ class DownloadTests(unittest.TestCase):
             "https://objects.githubusercontent.com/a\r\nLocation: https://objects.githubusercontent.com/b",
         ):
             self.connect.reset_mock()
-            self.getresponse.side_effect = [response(status=302, Location=location)]
+            self.getresponse.side_effect = [self.response(status=302, Location=location)]
             with self.subTest(location=location), self.assertRaises(UpdateError) as caught:
                 self.fetch()
             self.assertNotIn("private", str(caught.exception))
             self.assertEqual(self.connect.call_count, 1)
         self.getresponse.side_effect = [
-            response(status=307, Location="https://objects.githubusercontent.com/file") for _ in range(10)
+            self.response(status=307, Location="https://objects.githubusercontent.com/file") for _ in range(10)
         ]
         self.connect.reset_mock()
         with self.assertRaises(UpdateError):
@@ -195,9 +214,9 @@ class DownloadTests(unittest.TestCase):
 
     def test_chunked_response_without_a_length_is_still_counted_and_verified(self):
         body = f"{len(CONTENT):x}\r\n".encode() + CONTENT + b"\r\n0\r\n\r\n"
-        stream = response(body, **{"Transfer-Encoding": "chunked"})
-        self.getresponse.side_effect = [response(self.checksum), stream]
-        self.assertEqual(self.fetch().read_bytes(), CONTENT)
+        stream = self.response(body, **{"Transfer-Encoding": "chunked"})
+        self.getresponse.side_effect = [self.response(self.checksum), stream]
+        self.assertEqual(self.fetch().path.read_bytes(), CONTENT)
         self.assertEqual(self.events[-1], (len(CONTENT), len(CONTENT)))
 
     def test_checksum_file_must_match_its_digest_filename_and_installer_hash(self):
@@ -214,12 +233,12 @@ class DownloadTests(unittest.TestCase):
 
     def test_truncation_overrun_wrong_digest_or_network_failure_never_leaves_a_file(self):
         for failure in (
-            response(CONTENT[:-1]), response(CONTENT + b"!"), response(b"x" * len(CONTENT)),
-            response(CONTENT, **{"Content-Length": "1"}), response(b"private", 500),
+            self.response(CONTENT[:-1]), self.response(CONTENT + b"!"), self.response(b"x" * len(CONTENT)),
+            self.response(CONTENT, **{"Content-Length": "1"}), self.response(b"private", 500),
             HTTPException("private"), TimeoutError("private"),
         ):
             self.events.clear()
-            self.getresponse.side_effect = [response(self.checksum), failure]
+            self.getresponse.side_effect = [self.response(self.checksum), failure]
             with self.subTest(failure=failure), self.assertRaises(UpdateError) as caught:
                 self.fetch()
             self.assertNotIn("private", str(caught.exception))
@@ -238,7 +257,7 @@ class DownloadTests(unittest.TestCase):
             self.assert_clean()
 
     def test_failed_publication_cleans_only_current_download(self):
-        prior = self.fetch()
+        prior = self.fetch().path
         self.prepare()
         with patch.object(Path, "rename", side_effect=OSError("private")), self.assertRaises(UpdateError):
             self.fetch()
@@ -246,21 +265,18 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(prior.read_bytes(), CONTENT)
 
     def test_digest_handoff_only_after_verified_publication(self):
-        digests = []
-
-        def fetch():
-            return download.download_installer(
-                INFO, progress=lambda *_: None, cancelled=lambda: False, verified=digests.append,
-            )
-
-        self.getresponse.side_effect = [response(self.checksum), response(b"x" * len(CONTENT))]
+        self.getresponse.side_effect = [self.response(self.checksum), self.response(b"x" * len(CONTENT))]
         with self.assertRaises(UpdateError):
-            fetch()
-        self.prepare()
-        with patch.object(Path, "rename", side_effect=OSError("private")), self.assertRaises(UpdateError):
-            fetch()
-        self.assertEqual(digests, [])
+            self.fetch()
         self.assert_clean()
         self.prepare()
-        self.assertEqual(fetch().read_bytes(), CONTENT)
-        self.assertEqual(digests, [DIGEST])
+        with patch.object(Path, "rename", side_effect=OSError("private")), self.assertRaises(UpdateError):
+            self.fetch()
+        self.assert_clean()
+        self.prepare()
+        result = self.fetch()
+        self.assertEqual(result.path.read_bytes(), CONTENT)
+        self.assertEqual(result.digest, DIGEST)
+        self.assertTrue(result.matches())
+        result.discard()
+        self.assert_clean()
