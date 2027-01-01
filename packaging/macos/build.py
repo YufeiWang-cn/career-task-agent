@@ -1,7 +1,8 @@
 """Build and verify a native macOS DMG with an ad-hoc signature.
 
 Run on the matching macOS host with Python 3.12:
-    python -m pip install '.[desktop]' pyinstaller==6.22.3 pillow packaging
+    python -m pip install . pyinstaller==6.22.3 pillow packaging
+    python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt
     python -I packaging/macos/build.py --arch arm64
 Use --arch x86_64 on an Intel Mac. No Developer ID or notarization is provided.
 """
@@ -32,6 +33,7 @@ APP = "CareerTask.app"
 BUNDLE_ID = "io.github.yufeiwang-cn.CareerTask"
 NOTICES = "THIRD-PARTY-NOTICES.txt"
 MINIMUM_OS = "13.0"
+PYSIDE = "6.8.0.2"
 DISPLAY_NAMES = {"en": "CareerTask Agent", "zh-Hans": "职行助手"}
 INSTRUCTIONS = """CareerTask Agent · macOS {minimum}+
 
@@ -137,7 +139,7 @@ def build_app(stage: Path, image: Path, release: str, arch: str) -> None:
     app = image / APP
     (stage / "dist" / APP).rename(app)
     subprocess.run(
-        [sys.executable, "-I", PACKAGING / "notices.py", image, "--check-qt"],
+        [sys.executable, "-I", PACKAGING / "notices.py", image, "--check-qt", "--macos13"],
         cwd=stage, check=True,
     )
     # Keep notices both on the image and inside the copy dragged into Applications.
@@ -224,7 +226,9 @@ def main() -> None:
     arch = parser.parse_args().arch
     if sys.platform != "darwin" or platform.machine() != arch:
         parser.error(f"Run with a native {arch} Python on macOS")
-    for name, expected in (("PyInstaller", "6.22.3"), ("PySide6-Essentials", "6.10.3")):
+    for name, expected in (
+        ("PyInstaller", "6.22.3"), ("PySide6-Essentials", PYSIDE), ("shiboken6", PYSIDE),
+    ):
         if version(name) != expected:
             parser.error(f"Install {name}=={expected}")
     with (ROOT / "pyproject.toml").open("rb") as source:

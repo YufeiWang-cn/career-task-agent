@@ -34,11 +34,13 @@ CareerTask helps you review a résumé against verified facts or plan and inspec
 | 系统 | 处理器 | 安装包 | 文件校验 |
 | --- | --- | --- | --- |
 | Windows 10 1809 起、Windows 11 | Intel / AMD 64 位 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Setup-0.3.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Setup-0.3.0.exe.sha256) |
-| macOS 13 起 | Apple 芯片 | [Apple 芯片 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg.sha256) |
-| macOS 13 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg.sha256) |
+| macOS 15 起 | Apple 芯片 | [Apple 芯片 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-arm64.dmg.sha256) |
+| macOS 15 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg.sha256) |
 | Ubuntu 24.04 桌面 | Intel / AMD 64 位 | [Ubuntu x64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb.sha256) |
 | Ubuntu 24.04 桌面 | ARM64 | [Ubuntu ARM64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb.sha256) |
 | Windows 7 SP1 起 · **实验性兼容版** | x86 / x64 | [兼容版 x86 / x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe.sha256) |
+
+> **Mac 兼容性更正**　已发布的 v0.3.0 使用 PySide6 6.10.3。核对 Intel 和 Apple 芯片对应的动态库后，发现最低系统要求为 macOS 15。请勿在 macOS 13、14 使用这两个旧安装包。
 
 **不知道怎么选？** Mac 在“关于本机”查看芯片，Ubuntu 在“设置 → 系统 → 关于”查看处理器。两种 Windows 安装程序未签名，Mac 版未经 Apple 公证。请先核对 [安装要求与安全提示](docs/desktop-packages.md)。
 

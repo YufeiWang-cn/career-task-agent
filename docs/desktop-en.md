@@ -4,6 +4,8 @@
 
 This guide covers the current source and preview builds. The six installers already published for v0.3.0 predate the language switch, Windows ARM64 and the additional Linux compatibility package. Check the build folder and SHA-256 before installing. Preview packages may carry the same product version as the release.
 
+The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. Do not use those images on macOS 13 or 14. The table below applies to preview builds only.
+
 ## Choose a package
 
 | Device | Package | How to install |

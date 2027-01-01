@@ -79,11 +79,17 @@ jobs:
         run: |
           packages=$(python -I packaging/linux/build.py --apt-packages --baseline ${{ matrix.baseline }})
           read -ra deps <<< "$packages"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${deps[@]}"
+          options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${options[@]}" update
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "${options[@]}" install -y --no-install-recommends "${deps[@]}"
       - name: 安装构建依赖
-        if: matrix.variant != 'jammy-arm64'
+        if: runner.os == 'Linux' && matrix.variant != 'jammy-arm64'
         run: python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging pillow
+      - name: 安装 macOS 13 双架构兼容依赖
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install . 'pyinstaller==6.22.3' packaging pillow
+          python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt
       - name: 安装 Ubuntu 22.04 ARM64 兼容依赖
         if: matrix.variant == 'jammy-arm64'
         run: |

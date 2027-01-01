@@ -37,6 +37,12 @@ $platform = if ($arm) { 'win-arm64' } else { 'win-amd64' }
 & $Python -I -c "import PyInstaller, sysconfig; assert PyInstaller.__version__.split('.')[0] == '6' and sysconfig.get_platform() == '$platform'"
 if ($LASTEXITCODE -ne 0) { throw "Use a native $platform Python environment with PyInstaller 6." }
 
+# Keep other architectures and Python ABIs out of this executable's library
+# search path. Do not remove any files from a previous installation.
+$abi = & $Python -I -c "import sys; print('%d%d' % sys.version_info[:2])"
+if ($LASTEXITCODE -ne 0 -or $abi -notmatch '^3[0-9]+$') { throw 'Unknown Python ABI.' }
+$contentDir = "_runtime-$Architecture-py$abi"
+
 # On Windows 11 ARM a complete x64 build can run under emulation. Check the actual PE headers too.
 function Assert-DesktopArchitecture([string]$Path) {
     $expected = if ($arm) { 0xAA64 } else { 0x8664 }
@@ -75,6 +81,7 @@ try {
 
     $options = @(
         '--noconfirm', '--onedir', '--windowed', '--noupx',
+        '--contents-directory', $contentDir,
         '--name', 'CareerTask', '--icon', $icon, '--paths', $src,
         '--exclude-module', 'tkinter', '--exclude-module', '_tkinter',
         '--exclude-module', 'deepseek_agent.ui', '--exclude-module', 'deepseek_agent.web',
@@ -92,21 +99,21 @@ try {
     & $Python -I -m PyInstaller @options $entry
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
-    foreach ($item in @('CareerTask.exe', '_internal\deepseek_agent\icon.ico',
-                        '_internal\deepseek_agent\desktop-version.txt',
-                        '_internal\deepseek_agent\prompts\system.md',
-                        '_internal\deepseek_agent\prompts\career.md')) {
+    foreach ($item in @('CareerTask.exe', "$contentDir\deepseek_agent\icon.ico",
+                        "$contentDir\deepseek_agent\desktop-version.txt",
+                        "$contentDir\deepseek_agent\prompts\system.md",
+                        "$contentDir\deepseek_agent\prompts\career.md")) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $item) -PathType Leaf)) {
             throw "Incomplete PyInstaller output: $item"
         }
     }
     Assert-DesktopArchitecture (Join-Path $bundle 'CareerTask.exe')
-    Assert-DesktopArchitecture (Join-Path $bundle '_internal\PySide6\Qt6Core.dll')
-    $runtime = @(Get-ChildItem -LiteralPath (Join-Path $bundle '_internal') -File |
+    Assert-DesktopArchitecture (Join-Path $bundle "$contentDir\PySide6\Qt6Core.dll")
+    $runtime = @(Get-ChildItem -LiteralPath (Join-Path $bundle $contentDir) -File |
         Where-Object { $_.Name -match '^python3[0-9]+\.dll$' })
     if ($runtime.Count -ne 1) { throw 'Expected one native Python runtime.' }
     Assert-DesktopArchitecture $runtime[0].FullName
-    $versionFile = Join-Path $bundle '_internal\deepseek_agent\desktop-version.txt'
+    $versionFile = Join-Path $bundle "$contentDir\deepseek_agent\desktop-version.txt"
     if ((Get-Content -LiteralPath $versionFile -Raw -Encoding ASCII).Trim() -ne $version) {
         throw 'Bundled desktop version differs from the installer.'
     }

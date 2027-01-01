@@ -8,11 +8,13 @@
 
 | 系统 | 处理器 | 文件名后缀 | 构建条件 |
 |---|---|---|---|
-| macOS 13 及以上 | Apple 芯片 | `-macos-arm64.dmg` | macOS 26 ARM64 原生构建 |
-| macOS 13 及以上 | Intel | `-macos-x86_64.dmg` | macOS 15 Intel 原生构建 |
+| macOS 13 及以上 | Apple 芯片 | `-macos-arm64.dmg` | macOS 26 ARM64 原生构建，Qt 6.8.0 |
+| macOS 13 及以上 | Intel | `-macos-x86_64.dmg` | macOS 15 Intel 原生构建，Qt 6.8.0 |
 | Ubuntu 22.04、24.04 或 Debian 12、13 | Intel / AMD 64 位 | `-linux-amd64.deb` | glibc 2.35 及以上 |
 | Ubuntu 24.04 或 Debian 13 | ARM64 | `-linux-arm64.deb` | glibc 2.39 及以上 |
 | Ubuntu 22.04 或 Debian 12 | ARM64 | `-linux-jammy-arm64.deb` | glibc 2.35 及以上，单独使用 Qt 6.8.0 |
+
+Mac 构建固定使用 PySide6 与 shiboken6 6.8.0.2。6.10.3 的官方安装文件标注 macOS 13，但其中部分原生库在 Intel 和 Apple 芯片上均要求 macOS 15。请勿据此表推断已发布 v0.3.0 在 macOS 13 或 14 上可用。
 
 ### 安装、升级和卸载
 
@@ -36,7 +38,7 @@
 python -I packaging/linux/build.py --apt-packages --baseline 22.04
 ```
 
-标准构建和旧系统 ARM64 构建使用不同的虚拟环境。以下每组命令只选目标对应的一组。
+不同系统应分别创建虚拟环境。参见下方的[依赖与构建命令](#build-commands)。
 
 ## macOS and Linux packages
 
@@ -44,11 +46,13 @@ The table below describes the **current source tree**. The public [v0.3.0 releas
 
 | Operating system | CPU | Filename suffix | Build target |
 |---|---|---|---|
-| macOS 13 or later | Apple silicon | `-macos-arm64.dmg` | Native macOS 26 ARM64 runner |
-| macOS 13 or later | Intel | `-macos-x86_64.dmg` | Native macOS 15 Intel runner |
+| macOS 13 or later | Apple silicon | `-macos-arm64.dmg` | Native macOS 26 ARM64 runner, Qt 6.8.0 |
+| macOS 13 or later | Intel | `-macos-x86_64.dmg` | Native macOS 15 Intel runner, Qt 6.8.0 |
 | Ubuntu 22.04 / 24.04 or Debian 12 / 13 | Intel / AMD x64 | `-linux-amd64.deb` | glibc 2.35 or later |
 | Ubuntu 24.04 or Debian 13 | ARM64 | `-linux-arm64.deb` | glibc 2.39 or later |
 | Ubuntu 22.04 or Debian 12 | ARM64 | `-linux-jammy-arm64.deb` | glibc 2.35 or later, dedicated Qt 6.8.0 build |
+
+Mac builds pin PySide6 and shiboken6 to 6.8.0.2. The official 6.10.3 wheels advertise macOS 13, yet some native libraries require macOS 15 on both Intel and Apple silicon. The table does not establish that the published v0.3.0 packages work on macOS 13 or 14.
 
 ### Install, upgrade and remove
 
@@ -68,7 +72,16 @@ Run the [manual workflow](../.github/workflows/desktop-packages.yml) on `master_
 
 Activate a fresh Python 3.12 virtual environment at the repository root. Match the CPU to the requested target. For Linux, install the packages listed by `python -I packaging/linux/build.py --apt-packages --baseline 22.04`, substituting `24.04` for standard ARM64. Choose one set of dependencies and one build command below. Use separate virtual environments for standard and Jammy ARM64 builds.
 
-**标准依赖 / Standard dependencies**
+### Build commands
+
+**macOS 两种架构 / Both Mac architectures**
+
+```bash
+python -m pip install . 'pyinstaller==6.22.3' packaging pillow
+python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt
+```
+
+**标准 Linux 依赖 / Standard Linux dependencies**
 
 ```bash
 python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging pillow

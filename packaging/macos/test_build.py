@@ -1,6 +1,8 @@
 """Exercise deployment checks without macOS tools or a signing identity."""
 
 import importlib.util
+import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,40 @@ Load command 1
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_pins_and_licenses_match_both_macos_wheels(self):
+        packages = Path(__file__).resolve().parent
+        requirements = (packages / "macos13.txt").read_text(encoding="utf-8")
+        for package in ("PySide6-Essentials", "shiboken6"):
+            pin = re.escape(f"{package}=={build.PYSIDE}")
+            self.assertRegex(requirements, rf"(?m)^{pin} --hash=sha256:[a-f0-9]{{64}}$")
+        path = packages.parent / "notices.py"
+        spec = importlib.util.spec_from_file_location("packaging_notices", path)
+        assert spec and spec.loader
+        notices = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(notices)
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(sys, "platform", "darwin"),
+            patch.object(notices.metadata, "version", return_value=build.PYSIDE),
+        ):
+            root = Path(temp)
+            for name in ("QtCore", "QtGui", "QtWidgets"):
+                lib = root / build.APP / "Contents/Frameworks" / f"{name}.framework/Versions/A"
+                lib.mkdir(parents=True)
+                (lib / name).touch()
+            text = notices._qt_notices(root, True, macos13=True)
+            self.assertIn("Contents/Frameworks", text)
+            self.assertIn("PySide6-6.8.0.2-src/pyside-setup-everywhere-src-6.8.0.tar.xz", text)
+            self.assertIn("/6.8/6.8.0/submodules/qtbase-everywhere-src-6.8.0.tar.xz", text)
+            with self.assertRaisesRegex(ValueError, "6.10.3"):
+                notices._qt_notices(root, True)
+            with patch.object(sys, "platform", "win32"), self.assertRaisesRegex(ValueError, "macOS"):
+                notices._qt_notices(root, True, macos13=True)
+        attribution = notices.LICENSES / f"Qt-Third-Party-{notices.COMPAT_QT}.txt"
+        text = attribution.read_text(encoding="utf-8")
+        self.assertIn("QEventDispatcher on macOS", text)
+        self.assertIn("Cocoa Platform Plugin", text)
+
     def test_reads_macos_deployment_target_instead_of_sdk_or_other_versions(self):
         self.assertEqual(build.deployment_target(MODERN), (13, 0, 0))
         self.assertEqual(build.deployment_target(MODERN.replace("MACOS", "1")), (13, 0, 0))

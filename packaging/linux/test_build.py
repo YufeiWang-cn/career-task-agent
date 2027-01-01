@@ -92,7 +92,7 @@ class PackageTests(unittest.TestCase):
             machine.return_value = "x86_64"
             with self.assertRaisesRegex(ValueError, "ARM64 Linux"):
                 notices._qt_notices(stage, True, jammy_arm64=True)
-        license_file = build.HERE / f"Qt-Third-Party-{notices.JAMMY_QT}.txt"
+        license_file = notices.LICENSES / f"Qt-Third-Party-{notices.COMPAT_QT}.txt"
         self.assertIn("qtbase-everywhere-src-6.8.0.tar.xz", license_file.read_text(encoding="utf-8"))
 
     def test_control_and_menu_match_the_payload(self) -> None:

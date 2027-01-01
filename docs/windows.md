@@ -208,9 +208,9 @@ v0.2.1 起，安装版的 **关于 → 管理安装** 可打开 Windows 应用�
 
 ## 从源码构建
 
-安装版从固定位置的 `_internal\deepseek_agent\desktop-version.txt` 读取构建版本。覆盖升级时该文件随程序一起更新，即使安装目录保留了旧版 Python 包信息，“关于”和“检查更新”也会显示新版本。
+预览构建从 `_runtime-架构-py版本\deepseek_agent\desktop-version.txt` 读取版本，旧版 v0.3.0 使用 `_internal`。不同架构和 Python 运行库分开存放，升级时不主动清空安装目录。覆盖升级时该文件随程序一起更新，即使安装目录保留了旧版 Python 包信息，“关于”和“检查更新”也会显示新版本。
 
-在 Windows x64 安装 Python 3.10 和 Inno Setup 6。使用独立虚拟环境和 PowerShell，从仓库根目录执行。以下路径示例按本机安装位置调整。
+在 Windows x64 安装 Python 3.10 或 3.12 和 Inno Setup 6。ARM64 目标需在原生 ARM64 Python 3.12 下运行，给构建脚本传入 `-Architecture arm64`。使用独立虚拟环境和 PowerShell，从仓库根目录执行。以下路径示例按本机安装位置调整。
 
 ```powershell
 python -m venv .venv

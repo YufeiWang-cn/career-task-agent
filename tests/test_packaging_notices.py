@@ -32,6 +32,8 @@ class PackagingNoticeTests(unittest.TestCase):
     def test_inventory_matches_native_file_layouts(self):
         cases = (
             "_internal/Qt6{0}.dll",
+            "_runtime-x64-py310/PySide6/Qt6{0}.dll",
+            "_runtime-arm64-py312/PySide6/Qt6{0}.dll",
             "_internal/PySide6/Qt/lib/libQt6{0}.so.6",
             "CareerTask.app/Contents/Frameworks/Qt{0}.framework/Versions/A/Qt{0}",
         )

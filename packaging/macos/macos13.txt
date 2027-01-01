@@ -1,0 +1,4 @@
+# Both universal2 wheels are shared by Apple silicon and Intel. The 6.10.3
+# bindings contain Mach-O slices targeting 15.0 despite their macosx_13_0 tag.
+PySide6-Essentials==6.8.0.2 --hash=sha256:3df4ed75bbb74d74ac338b330819b1a272e7f5cec206765c7176a197c8bc9c79
+shiboken6==6.8.0.2 --hash=sha256:9019e1fcfeed8bb350222e981748ef05a2fec11e31ddf616657be702f0b7a468

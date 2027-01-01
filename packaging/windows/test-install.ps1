@@ -73,7 +73,14 @@ function Assert-Installation([string]$ExpectedVersion, [string]$ExpectedLanguage
     $installed = if ($Legacy) {
         [Reflection.AssemblyName]::GetAssemblyName($binary).Version.ToString(3)
     } else {
-        $stamp = Join-Path $root '_internal\deepseek_agent\desktop-version.txt'
+        if ($ExpectedVersion -eq $priorVersion) {
+            $folder = '_internal'
+        } else {
+            $abi = python -I -c "import sys; print('%d%d' % sys.version_info[:2])"
+            if ($LASTEXITCODE -ne 0 -or $abi -notmatch '^3[0-9]+$') { throw 'Missing ABI.' }
+            $folder = "_runtime-$($env:TARGET_ARCH)-py$abi"
+        }
+        $stamp = Join-Path $root "$folder\deepseek_agent\desktop-version.txt"
         [IO.File]::ReadAllText($stamp).Trim()
     }
     if ($installed -ne $ExpectedVersion) { throw 'Unexpected installed program version.' }

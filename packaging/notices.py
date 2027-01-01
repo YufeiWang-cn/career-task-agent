@@ -14,8 +14,8 @@ from packaging.utils import canonicalize_name
 
 LICENSES = Path(__file__).with_name("licenses")
 QT = "6.10.3"
-JAMMY_QT = "6.8.0"
-JAMMY_PYSIDE = "6.8.0.2"
+COMPAT_QT = "6.8.0"
+COMPAT_PYSIDE = "6.8.0.2"
 QT_DISTRIBUTIONS = ("PySide6-Essentials", "shiboken6")
 QT_BASE = {
     "Core", "Gui", "Widgets", "Network", "OpenGL", "OpenGLWidgets", "PrintSupport",
@@ -46,18 +46,32 @@ def _qt_inventory(root: Path) -> tuple[set[str], set[str]]:
     return modules, plugins
 
 
-def _qt_notices(stage: Path, check: bool, *, jammy_arm64: bool = False) -> str:
+def _runtime_directory(stage: Path) -> Path:
+    apps = list(stage.glob("*.app"))
+    if apps:
+        return apps[0] / "Contents"
+    runtimes = [path for path in stage.glob("_runtime-*-py*") if path.is_dir()]
+    if len(runtimes) > 1:
+        raise ValueError("Multiple Windows runtime directories in the staged bundle")
+    return runtimes[0] if runtimes else stage / "_internal"
+
+
+def _qt_notices(
+    stage: Path, check: bool, *, jammy_arm64: bool = False, macos13: bool = False,
+) -> str:
     if jammy_arm64 and (sys.platform != "linux" or platform.machine() != "aarch64"):
         raise ValueError("The Jammy PySide6 build is restricted to ARM64 Linux")
-    qt = JAMMY_QT if jammy_arm64 else QT
-    binding = JAMMY_PYSIDE if jammy_arm64 else QT
+    if macos13 and sys.platform != "darwin":
+        raise ValueError("The macOS 13 PySide6 build is restricted to macOS")
+    qt = COMPAT_QT if jammy_arm64 or macos13 else QT
+    binding = COMPAT_PYSIDE if jammy_arm64 or macos13 else QT
     for package in QT_DISTRIBUTIONS:
         if metadata.version(package) != binding:
             raise ValueError(f"Review Qt notices before changing {package} from {binding}")
 
     sources = {"qtbase"}
-    apps = list(stage.glob("*.app"))
-    internal = apps[0] / "Contents" if apps else stage / "_internal"
+    internal = _runtime_directory(stage)
+    runtime = "Contents/Frameworks" if internal.name == "Contents" else internal.name
     if check or internal.exists() or (stage / "CareerTask.exe").exists():
         modules, plugins = _qt_inventory(internal)
         if not {"Core", "Gui", "Widgets"} <= modules:
@@ -99,15 +113,15 @@ PySide6-Essentials {binding}、shiboken6 {binding} 与 Qt {qt} 使用 GNU LGPL v
 PySide6-Essentials, shiboken6 and Qt are dynamically linked under GNU LGPL v3.
 You may modify and replace them with compatible builds and reverse engineer
 the program to debug those modifications. Quit the app and preserve file names
-and paths under _internal or, on macOS, Contents/Frameworks. Re-sign local
+and paths under {runtime}. Re-sign local
 macOS copies after changes. Keep the same architecture and binary interface.
 The LGPL v3 and GPL v3 texts follow. The links below provide the corresponding
 sources, build scripts and third-party licenses.
 
 程序通过独立的动态库加载这些组件。你可以修改这些库，用接口兼容的修改版替换它们，
-并为调试这些修改对程序进行逆向工程。关闭程序后，在安装目录的 _internal 下按原文件名
-和目录结构替换动态库、扩展和插件。macOS 使用应用包内的 Contents/Frameworks，
-替换后需重新签名本地副本。请保持架构及二进制接口兼容。
+并为调试这些修改对程序进行逆向工程。关闭程序后，在 {runtime} 下按原文件名
+和目录结构替换动态库、扩展和插件。macOS 替换后需重新签名本地副本。
+请保持架构及二进制接口兼容。
 本文件收录 GNU LGPL v3 及其引用的 GNU GPL v3 全文。
 
 对应版本的源代码、构建脚本及库内第三方许可可从下列 Qt 官方发布包获取。
@@ -156,7 +170,9 @@ def _package_notices(dist: metadata.Distribution) -> str:
     return "\n\n".join(sections)
 
 
-def generate(stage: Path, *, check_qt: bool = False, jammy_arm64: bool = False) -> None:
+def generate(
+    stage: Path, *, check_qt: bool = False, jammy_arm64: bool = False, macos13: bool = False,
+) -> None:
     python_version = ".".join(map(str, sys.version_info[:3]))
     license_path = Path(sys.base_prefix) / "LICENSE.txt"
     if not license_path.is_file():
@@ -168,7 +184,7 @@ def generate(stage: Path, *, check_qt: bool = False, jammy_arm64: bool = False) 
     }[sys.platform]
     sections = [
         "职行助手 CareerTask Agent\n第三方组件与许可 / Third-party notices",
-        _qt_notices(stage, check_qt, jammy_arm64=jammy_arm64),
+        _qt_notices(stage, check_qt, jammy_arm64=jammy_arm64, macos13=macos13),
         "Python " + python_version + "\nhttps://www.python.org/\n\n"
         + license_path.read_text(encoding="utf-8-sig"),
         "Python 依赖、可选组件和构建工具\n"
@@ -179,10 +195,8 @@ def generate(stage: Path, *, check_qt: bool = False, jammy_arm64: bool = False) 
         + installer,
         *(_package_notices(dist) for dist in _packages()),
     ]
-    qt_license = (
-        LICENSES.parent / "linux" / f"Qt-Third-Party-{JAMMY_QT}.txt"
-        if jammy_arm64 else LICENSES / f"Qt-Third-Party-{QT}.txt"
-    )
+    qt_version = COMPAT_QT if jammy_arm64 or macos13 else QT
+    qt_license = LICENSES / f"Qt-Third-Party-{qt_version}.txt"
     for path in (LICENSES / "LGPL-3.0.txt", LICENSES / "GPL-3.0.txt", qt_license):
         text = path.read_text(encoding="utf-8")
         if not text.strip():
@@ -197,6 +211,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path, help="PyInstaller onedir root")
     parser.add_argument("--check-qt", action="store_true", help="Require a staged Qt installation")
-    parser.add_argument("--jammy-arm64", action="store_true", help="Linux ARM64 with Qt 6.8.0")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--jammy-arm64", action="store_true", help="Linux ARM64 with Qt 6.8.0")
+    target.add_argument("--macos13", action="store_true", help="macOS 13 with Qt 6.8.0")
     args = parser.parse_args()
-    generate(args.stage, check_qt=args.check_qt, jammy_arm64=args.jammy_arm64)
+    generate(args.stage, check_qt=args.check_qt, jammy_arm64=args.jammy_arm64, macos13=args.macos13)
