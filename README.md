@@ -113,7 +113,9 @@
 
 接入流式界面时，如果连接在发送步数上限提示时断开，可[读取本轮状态和工具结果](docs/developers.md#上限提示发送失败时核对结果)，避免重复执行。
 
-项目要求 Python 3.10 及以上。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请先看[分平台依赖](docs/desktop-zh.md#从源码启动)，这些环境需要单独安装 Qt，请勿安装下文中的 `desktop` 依赖组。其他环境可在仓库根目录执行以下命令。离线示例使用临时目录，无需模型密钥。
+日常开发推荐使用 Python 3.10，最低要求也为 Python 3.10。双语桌面指南的示例使用 Python 3.12，与跨平台打包工作流一致。
+
+所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请先看[分平台依赖](docs/desktop-zh.md#从源码启动)，这些环境需要单独安装 Qt，请勿安装下文中的 `desktop` 依赖组。其他环境可在仓库根目录执行以下命令。离线示例使用临时目录，无需模型密钥。
 
 ```powershell
 python -m pip install -e ".[desktop]"
