@@ -29,7 +29,7 @@ The default v0.4.1 desktop app uses Qt and supports **English and Simplified Chi
 
 [Download the latest source ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [Choose your platform](docs/desktop-en.md#choose-an-installer) · [Platform and build notes](docs/desktop-platforms.md#macos-and-linux-packages)
 
-> [v0.4.1 release notes](docs/releases/v0.4.1.md) · [Find your installer](#download-v041). Run classic Tk and the Web workspace from source. They share the Qt language preference. In Tk, switch next to **Find**. The [older v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only.
+> [v0.4.1 release notes](docs/releases/v0.4.1.md) · [Find your installer](#download-v041). Run the Web workspace from source. It shares the Qt language preference. The [older v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only.
 
 **Balance and usage** · The v0.4.1 Qt app shows your DeepSeek balance in the workspace. Open [Usage](docs/desktop-en.md#balance-and-token-usage) for local token counts by day, week, date range or model. **Account ↗** opens the official platform. The screenshots use demo figures.
 
@@ -74,7 +74,7 @@ Open a dedicated project folder. Explore the workspace, review code, plan a chan
 
 Rejecting a single operation skips that request. Stopping the turn also cancels later steps. Completed actions stay in effect. After an interruption, check any uncertain results before retrying. Use **F11** for full-screen reading and **Ctrl+F** to search in Qt.
 
-Under **Settings → Developer mode**, adjust tool loading, budgets and custom instructions or inspect the current run. Operations that need approval still ask first. Optional search and Docker command isolation are configured separately in the source CLI, Web and classic Tk clients.
+Under **Settings → Developer mode**, adjust tool loading, budgets and custom instructions or inspect the current run. Operations that need approval still ask first. Optional search and Docker command isolation are configured separately in the CLI and Web clients when running from source.
 
 ## Quick start
 
@@ -83,8 +83,7 @@ Under **Settings → Developer mode**, adjust tool loading, budgets and custom i
 | Client | Where to switch languages | Availability |
 | --- | --- | --- |
 | Standard Qt | Top right at first setup, then bottom right next to **About** | [Install v0.4.1](docs/desktop-en.md#choose-an-installer) or run from source. The updater lists official releases only. Check the commit and SHA-256 for any [preview](docs/desktop-en.md#choose-a-preview-package). |
-| Classic Tk | Next to **Find** at the top | Run from source. Qt and Tk share the local language preference. Reopen the other app to pick up a change. |
-| Optional Web | **English** or **简体中文** next to the model selector at the top | Launch separately from source. Web shares the Qt and Tk preference and reads it when the service starts. |
+| Optional Web | **English** or **简体中文** next to the model selector at the top | Launch separately from source. Web reads the language preference it shares with Qt when the service starts. |
 
 ### Download v0.4.1
 
@@ -169,7 +168,7 @@ When you [switch reports](docs/career.md#核对当前报告的操作提示) in t
 
 Check the tool name, destination and arguments before allowing a write. Rejecting skips one request. Stopping ends the rest of the turn and keeps a record of completed actions. Local commands run with your system user's permissions. Enable them only in trusted folders.
 
-The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.md) runs separately from the v0.4.1 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI and classic Tk in the same mode. Qt saves its own chats per workspace.
+The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.md) runs separately from the v0.4.1 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI in the same mode. Qt saves its own chats per workspace.
 
 <details>
 <summary>Review a Web tool request and work in a narrow window</summary>
@@ -200,16 +199,15 @@ python main.py
 
 The example uses a temporary directory and needs no API key. The last command opens Qt. Enter your own [DeepSeek API key](https://platform.deepseek.com/api_keys) for live requests. Close any installed copy first because it shares the local profile. Qt Widgets runs in its own window without a browser or local port. Avoid opening the same workspace twice.
 
-**Desktop improvements in v0.4.1** (classic Tk runs from source)
+**Desktop improvements in v0.4.1**
 
-- Qt and classic Tk check interrupted turns and chats. Rolled-back questions can return to the editor. If a tool might have run, check the record before repeating it.
+- Qt checks interrupted turns and chats. Rolled-back questions can return to the editor. If a tool might have run, check the record before repeating it.
 - In Qt, use [Find](docs/windows.md#在详情和审批窗口中查找) in code, tool or patch approval windows to jump to a function, field or file name.
 - If **Stop and quit** encounters a save error or conflict, return to Qt to [recover the rolled-back question](docs/windows.md#停止或断流时找回问题).
 
 | Entry point | Career | General |
 | --- | --- | --- |
 | Native desktop | `python main.py` and select Career | Choose General in Settings |
-| Classic Tk | `python main.py classic --career` | `python main.py classic` |
 | [Command line](docs/usage.md#保存并退出命令行) | `python main.py cli --career` | `python main.py cli` |
 | Optional Web workspace | `python main.py web --career` | `python main.py web` |
 
@@ -217,14 +215,14 @@ The optional clients have their own [source configuration](docs/usage.md) (Chine
 
 ### Inside the agent
 
-All four clients use the same runtime. The interface handles interaction, the runtime coordinates the model, plan and tools, and the career layer tracks evidence and persistence. See the [architecture and design decisions](docs/architecture.md).
+Qt, Web and the CLI use the same runtime. The interface handles interaction, the runtime coordinates the model, plan and tools, and the career layer tracks evidence and persistence. See the [architecture and design decisions](docs/architecture.md).
 
 | Component | What it does |
 | --- | --- |
 | [Qt workspace](src/deepseek_agent/desktop/window.py) | Keeps interaction on the Qt event loop and runs the agent on a worker thread. Text updates arrive in batches. The first page contains the latest 60 messages. Each workspace keeps its own chats, plans and career profile. |
 | [Tool discovery](src/deepseek_agent/tools/discovery.py) | Offers optional on-demand tool loading with `AGENT_TOOL_MODE=search`. The default supplies complete definitions. In General mode with search offline, the first request goes from 10 tool definitions to 6, or 6,291 to 3,450 bytes of compact UTF-8 JSON. Discovery can add a model round trip. |
 | [Tool feedback](src/deepseek_agent/runtime/tool_feedback.py) | Detects repeated requests by tool name and normalized arguments. Blocks identical retries after repeated failures or an uncertain result. The cutoff is two consecutive failures. A rejected or uncertain operation cannot run again with the same arguments in that turn. |
-| [Search and verify sources](docs/usage.md#联网搜索和正文核验) | Configure Tavily in the source CLI, Web or classic Tk client to search Chinese and English sources in parallel and check page text in batches. Stopping need not wait for the network. A timeout before submission leaves the automatic allowance intact. Submitted requests may incur charges. |
+| [Search and verify sources](docs/usage.md#联网搜索和正文核验) | When running from source, configure Tavily in the CLI or Web client to search Chinese and English sources in parallel and check page text in batches. Stopping need not wait for the network. A timeout before submission leaves the automatic allowance intact. Submitted requests may incur charges. |
 | [Streaming workspace](docs/workbench.md#工具审批) | NDJSON separates text, tools, plans and final status. Start with the latest 60 messages and load earlier pages on demand. After stopping, distinguish completed, rejected, skipped and uncertain operations. |
 | [Career context](src/deepseek_agent/career/context.py) | Tracks facts and their dependencies in SQLite and selects relevant evidence for the conversation. The profile JSON attached automatically is limited to 8,000 characters. Retrieve full sources separately. |
 | [Offline evaluation](evals/career/README.md) (Chinese) | Checks state changes, tool calls and exports against 14 synthetic cases across 30 turns. Live model quality requires separate evaluation. |

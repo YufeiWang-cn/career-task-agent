@@ -15,7 +15,7 @@ from deepseek_agent.career.presentation import review_status
 from deepseek_agent.career.rendering import render_resume_draft, render_review
 from deepseek_agent.desktop_profile import DesktopProfile, ProfileError
 from deepseek_agent.i18n import get_language, load_language, set_language, tr, using_language
-from deepseek_agent.i18n import desktop, messages, runtime, tk, tools
+from deepseek_agent.i18n import desktop, messages, runtime, tools
 from deepseek_agent.memory import Session
 from deepseek_agent.tools import WriteTextFileTool
 from deepseek_agent.updates import UpdateError, _installer_names, check_update
@@ -55,7 +55,7 @@ class LanguageTests(unittest.TestCase):
 
         with using_language("en"):
             seen = set()
-            for catalog in (desktop, messages, runtime, tools, tk):
+            for catalog in (desktop, messages, runtime, tools):
                 self.assertFalse(seen.intersection(catalog.MESSAGES))
                 seen.update(catalog.MESSAGES)
                 for key, translation in catalog.MESSAGES.items():

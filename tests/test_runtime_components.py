@@ -11,7 +11,7 @@ add_src_to_path()
 from deepseek_agent.plan_runtime import PlanRuntime
 from deepseek_agent.planning import TaskPlan
 from deepseek_agent.runtime import AgentEvent, RunStatus, TurnOutcome
-from deepseek_agent.ui.chat_runner import AgentChatRunner
+from deepseek_agent.presentation.chat_runner import AgentChatRunner
 
 
 class PlanRuntimeTests(unittest.TestCase):

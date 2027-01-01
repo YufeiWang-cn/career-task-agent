@@ -136,8 +136,8 @@ def build_app(stage: Path, image: Path, release: str, arch: str) -> None:
     for package in ("pypdf", "python-dotenv"):
         command.extend(("--copy-metadata", package))
     for module in (
-        "tkinter", "_tkinter", "deepseek_agent.ui", "deepseek_agent.web",
-        "deepseek_agent.web_app", "deepseek_agent.gui_app",
+        "PIL.ImageTk", "tkinter", "_tkinter",
+        "deepseek_agent.web", "deepseek_agent.web_app",
         "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
     ):
         command.extend(("--exclude-module", module))

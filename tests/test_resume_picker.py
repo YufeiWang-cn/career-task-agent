@@ -1,4 +1,4 @@
-"""不创建 Tk 窗口，只在临时目录中验证文件选择与有确认的副本准备。"""
+"""使用临时目录和文件选择回调验证简历导入前的检查与副本准备。"""
 
 import os
 import stat
@@ -12,7 +12,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.ui import resume_picker as picker
+from deepseek_agent.career import resume_selection as picker
 
 
 class ResumePickerTests(unittest.TestCase):
@@ -22,20 +22,12 @@ class ResumePickerTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.workspace = self.root / "工作区"
         self.workspace.mkdir()
-        self.parent = Mock()
-        self.choose = self.mock(picker.filedialog, "askopenfilename")
-        self.approve = self.mock(picker.messagebox, "askyesno")
-        self.approve.return_value = True
-        self.error = self.mock(picker.messagebox, "showerror")
-
-    def mock(self, module, name):
-        item = patch.object(module, name)
-        self.addCleanup(item.stop)
-        return item.start()
+        self.choose = Mock()
+        self.approve = Mock(return_value=True)
 
     def pick(self, path):
         self.choose.return_value = str(path) if isinstance(path, Path) else path
-        return picker.prepare_resume(self.parent, self.workspace)
+        return picker.select_resume(self.workspace, self.choose, self.approve)
 
     def test_workspace_selection_is_relative_and_requires_no_copy_or_read(self):
         nested = self.workspace / "材料"
@@ -45,7 +37,7 @@ class ResumePickerTests(unittest.TestCase):
         with patch.object(Path, "open", side_effect=AssertionError("unexpected read")):
             self.assertEqual(self.pick(file), "材料/我的简历.PDF")
         self.approve.assert_not_called()
-        self.error.assert_not_called()
+        self.choose.assert_called_once_with(self.workspace)
         self.assertEqual(list(self.workspace.iterdir()), [nested])
 
     def test_cancel_or_refusal_does_not_read_or_copy(self):
@@ -57,8 +49,8 @@ class ResumePickerTests(unittest.TestCase):
         with patch.object(Path, "open", side_effect=AssertionError("read before approval")):
             self.assertIsNone(self.pick(file))
         self.approve.assert_called_once()
-        self.assertEqual(self.approve.call_args.kwargs["default"], "no")
-        self.error.assert_not_called()
+        self.assertIn(file.name, self.approve.call_args.args[0])
+        self.assertIn(str(self.workspace), self.approve.call_args.args[0])
         self.assertEqual(list(self.workspace.iterdir()), [])
 
     def test_confirmed_copy_round_trips_bytes_without_original_name_or_overwrite(self):
@@ -83,7 +75,6 @@ class ResumePickerTests(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), b"synthetic\x00content")
                 self.assertEqual(existing.read_bytes(), b"keep")
         self.assertEqual(self.approve.call_count, 8)
-        self.error.assert_not_called()
 
     def test_size_limit_uses_same_decimal_bytes_as_document_reader(self):
         source = self.root / "resume.md"
@@ -92,9 +83,9 @@ class ResumePickerTests(unittest.TestCase):
         self.assertIsNotNone(copy)
         self.assertEqual((self.workspace / copy).stat().st_size, 5_000_000)
         source.write_bytes(b"x" * 5_000_001)
-        self.assertIsNone(self.pick(source))
+        with self.assertRaisesRegex(picker.ResumeSelectionError, "5 MB"):
+            self.pick(source)
         self.approve.assert_called_once()
-        self.assertIn("5 MB", self.error.call_args.args[1])
 
     def test_sensitive_internal_hidden_and_non_document_paths_are_rejected(self):
         for file in (
@@ -109,11 +100,13 @@ class ResumePickerTests(unittest.TestCase):
             with self.subTest(file=file.name):
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(b"never copied")
-                self.assertIsNone(self.pick(file))
+                with self.assertRaises(picker.ResumeSelectionError):
+                    self.pick(file)
         folder = self.root / "folder.docx"
         folder.mkdir()
-        self.assertIsNone(self.pick(folder))
-        self.assertIsNone(self.pick(("a.txt", "b.txt")))
+        for invalid in (folder, ("a.txt", "b.txt"), self.root / "missing.pdf"):
+            with self.subTest(path=invalid), self.assertRaises(picker.ResumeSelectionError):
+                self.pick(invalid)
         self.approve.assert_not_called()
 
     def test_network_and_device_paths_are_rejected_before_source_metadata_access(self):
@@ -124,8 +117,8 @@ class ResumePickerTests(unittest.TestCase):
                 r"\\.\pipe\resume.txt",
                 "relative.pdf",
             ):
-                with self.subTest(path=path):
-                    self.assertIsNone(self.pick(path))
+                with self.subTest(path=path), self.assertRaises(picker.ResumeSelectionError):
+                    self.pick(path)
         self.approve.assert_not_called()
 
     def test_mapped_drive_and_windows_hidden_or_reparse_attributes_are_rejected(self):
@@ -135,7 +128,8 @@ class ResumePickerTests(unittest.TestCase):
             kernel = Mock()
             kernel.GetDriveTypeW.side_effect = [3, 4]
             with patch.object(picker.ctypes, "WinDLL", return_value=kernel):
-                self.assertIsNone(self.pick(source))
+                with self.assertRaises(picker.ResumeSelectionError):
+                    self.pick(source)
         original = Path.lstat
         for attribute in (stat.FILE_ATTRIBUTE_HIDDEN, stat.FILE_ATTRIBUTE_REPARSE_POINT):
 
@@ -145,7 +139,8 @@ class ResumePickerTests(unittest.TestCase):
                 return original(path)
 
             with patch.object(Path, "lstat", metadata):
-                self.assertIsNone(self.pick(source))
+                with self.assertRaises(picker.ResumeSelectionError):
+                    self.pick(source)
         self.approve.assert_not_called()
 
     def test_source_replaced_while_waiting_does_not_get_copied(self):
@@ -159,16 +154,17 @@ class ResumePickerTests(unittest.TestCase):
             return True
 
         self.approve.side_effect = replace
-        self.assertIsNone(self.pick(file))
+        with self.assertRaises(picker.ResumeSelectionError):
+            self.pick(file)
         self.assertEqual(list(self.workspace.iterdir()), [])
-        self.error.assert_called_once()
+        self.approve.assert_called_once()
 
     def test_unavailable_destination_cleans_new_file_and_preserves_source(self):
         file = self.root / "cv.txt"
         file.write_bytes(b"original")
         with patch.object(picker.WorkspaceGuard, "is_accessible", return_value=False):
-            self.assertIsNone(self.pick(file))
+            with self.assertRaises(picker.ResumeSelectionError):
+                self.pick(file)
         self.approve.assert_called_once()
-        self.error.assert_called_once()
         self.assertEqual(list(self.workspace.iterdir()), [])
         self.assertEqual(file.read_bytes(), b"original")

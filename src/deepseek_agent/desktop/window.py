@@ -538,7 +538,7 @@ class WorkspaceWindow(QMainWindow):
         self.bridge.cancel.clear()
         self.lock(True)
         runner = AgentChatRunner(
-            self.agent, self.bridge.events, self.bridge.cancel, include_recovery=True,
+            self.agent, self.bridge.events, self.bridge.cancel,
         )
         self.worker = threading.Thread(target=runner.run, args=(text,), daemon=True)
         try:

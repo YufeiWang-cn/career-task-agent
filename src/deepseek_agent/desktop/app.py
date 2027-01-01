@@ -105,7 +105,7 @@ def self_check() -> None:
                     raise RuntimeError(tr("控件绘制失败"))
             main.agent.save_session()
             main.deleteLater()
-        if "tkinter" in sys.modules or "deepseek_agent.web.server" in sys.modules:
+        if "deepseek_agent.web.server" in sys.modules or "deepseek_agent.cli" in sys.modules:
             raise RuntimeError(tr("桌面入口意外加载其他前端"))
 
 

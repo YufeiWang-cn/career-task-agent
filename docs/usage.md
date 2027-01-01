@@ -2,13 +2,13 @@
 
 ## 选择使用方式
 
-[v0.4.1 标准安装包](desktop-packages.md)默认使用 Qt，支持切换简体中文和 English。经典 Tk 和 Web 工作台从源码启动，与 Qt 共享本机语言偏好。[查看桌面截图与启动步骤](desktop-zh.md)。从源码启动时，所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
+[v0.4.1 标准安装包](desktop-packages.md)默认使用 Qt，支持切换简体中文和 English。Web 工作台从源码启动，与 Qt 共享本机语言偏好。[查看桌面截图与启动步骤](desktop-zh.md)。从源码启动时，所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
 
 | 使用方式 | 启动与配置 |
 | --- | --- |
 | [Windows 安装版](windows.md)、[Mac 和 Linux 安装版](desktop-platforms.md) | 打开“职行助手”，按窗口提示填写密钥、选择工作区和模式，无需另装 Python。 |
 | 源码运行 Qt 桌面端 | 按上方的分平台说明安装 Qt，其余系统在项目根目录执行 `python -m pip install -e ".[desktop]"`。然后执行 `python main.py`。与安装版共用 Qt 界面和本机设置。 |
-| 开发者入口 | 用 `python main.py cli`、`python main.py web` 或 `python main.py classic` 分别启动命令行、浏览器工作台或经典 Tk 桌面端。通过环境变量或项目根目录的 `.env` 配置。经典桌面端需要 Tk。 |
+| 开发者入口 | 用 `python main.py cli` 启动命令行，或用 `python main.py web` 启动浏览器工作台。通过环境变量或项目根目录的 `.env` 配置。 |
 | 在自己的程序中调用 | 见 [Python API 与离线示例](developers.md)。 |
 
 ### 卸载标准版
@@ -19,7 +19,7 @@
 
 v0.4.1 Windows 安装程序支持卸载时选择 **清除个人设置**，默认不勾选。先退出应用，在 Windows 的“已安装的应用”中选择 CareerTask Agent，按向导继续。只有勾选并确认卸载，且卸载程序检查到主程序已移除时，才会清除设置。取消卸载、静默卸载或覆盖升级均保留设置。已发布的 v0.3.0 安装包没有这个选项。
 
-- 清除范围限于 `%LOCALAPPDATA%\CareerTask` 下的 `settings.json` 和 `language.txt`，包括本机保存的 API 密钥、模式、工作区路径、开发者选项和语言偏好。密钥仍可在 DeepSeek 平台使用。Qt 源码版与安装版共用设置，经典 Tk 和 Web 工作台也共用语言偏好。
+- 清除范围限于 `%LOCALAPPDATA%\CareerTask` 下的 `settings.json` 和 `language.txt`，包括本机保存的 API 密钥、模式、工作区路径、开发者选项和语言偏好。密钥仍可在 DeepSeek 平台使用。Qt 源码版与安装版共用设置，Web 工作台也共用语言偏好。
 - 无论是否勾选，会话、求职档案、用量记录、日志、简历和工作区文件均保留。清除设置后重新安装，填写密钥并选择原工作区和模式即可找回对应会话。
 
 ### Qt 桌面端
@@ -121,7 +121,7 @@ docker image inspect python:3.10-slim
 
 ### 开发者入口的项目配置
 
-以下环境变量适用于 `cli`、`web`、`classic` 及读取项目配置的评测命令。Qt 桌面端请直接使用“模式与设置”。
+以下环境变量适用于 `cli`、`web` 及读取项目配置的评测命令。Qt 桌面端请直接使用“模式与设置”。
 
 使用真实模型时，在项目根目录将 `.env.example` 复制为 `.env`，把 `DEEPSEEK_API_KEY` 的占位值替换为自己的 DeepSeek API Key。也可直接设置进程环境变量，其值优先于 `.env`。不要将密钥或 `.env` 提交到版本库。
 
@@ -166,11 +166,11 @@ docker image inspect python:3.10-slim
 
 模型调用还受独立次数预算约束：`AGENT_MAX_MODEL_CALLS_PER_TURN` 默认为 `20`，包含重试和收尾，每次调用前扣减，失败不退还；下一条用户消息重新获得本轮额度。`DEEPSEEK_MAX_OUTPUT_TOKENS` 默认为 `4096`，通过供应商的 `max_tokens` 限制单次生成；长度截断继续按异常处理，不把不完整工具调用当作成功。两项配置均为正整数。
 
-调用额度耗尽时任务以 `budget_exhausted` 停止，由本地代码提示原因，不再请求模型生成总结。已完成的工具操作和会话记录保留，Qt 显示“已达调用上限”，经典桌面端显示“未完成”。这不等于任务已完成，也不是精确金额预算；失败或中断且没有供应商 usage 时，用量标记为未知，已观测文本的估算仍保留。第三方兼容端点是否遵守输出上限需单独验证。
+调用额度耗尽时任务以 `budget_exhausted` 停止，由本地代码提示原因，不再请求模型生成总结。已完成的工具操作和会话记录保留，Qt 显示“已达调用上限”。这不等于任务已完成，也不是精确金额预算；失败或中断且没有供应商 usage 时，用量标记为未知，已观测文本的估算仍保留。第三方兼容端点是否遵守输出上限需单独验证。
 
 ### 联网搜索和正文核验
 
-在源码的通用模式中，命令行、Web 工作台和经典桌面端可以使用 Tavily。前往 [Tavily 控制台](https://app.tavily.com) 获取 API Key，在项目的 `.env` 中取消 `TAVILY_API_KEY` 的注释并替换占位值。重启后可用命令行的 `/tools` 查看 `web_search` 和 `read_web_page`。不配置密钥时，这两个工具都不会启用，其他离线功能仍可使用。Qt 桌面端不读取此配置。
+在源码的通用模式中，命令行和 Web 工作台可以使用 Tavily。前往 [Tavily 控制台](https://app.tavily.com) 获取 API Key，在项目的 `.env` 中取消 `TAVILY_API_KEY` 的注释并替换占位值。重启后可用命令行的 `/tools` 查看 `web_search` 和 `read_web_page`。不配置密钥时，这两个工具都不会启用，其他离线功能仍可使用。Qt 桌面端不读取此配置。
 
 > 搜索词、核对问题和 URL 会发给第三方。请勿在其中包含 API Key、Token、密码、个人隐私或工作区敏感内容。
 
@@ -222,10 +222,9 @@ docker image inspect python:3.10-slim
 | `python main.py` | 原生 Qt 桌面应用。在“模式与设置”选择求职或通用模式。 |
 | `python main.py cli` | 命令行对话 |
 | `python main.py web` | [浏览器工作台](workbench.md)，支持 `--port` 和 `--no-browser` |
-| `python main.py classic` | 经典 Tk 桌面端，使用项目配置 |
 | `python main.py eval --help` | 查看端到端评测参数 |
 
-`cli`、`web`、`classic` 默认使用通用模式，可追加 `--career` 或设置 `AGENT_MODE=career`。三个入口共用项目目录下的 `data/`。求职模式将档案数据库、会话、项目和运行记录放在 `data/career/<档案 ID>/` 中。
+`cli` 和 `web` 默认使用通用模式，可追加 `--career` 或设置 `AGENT_MODE=career`。这两个入口共用项目目录下的 `data/`。求职模式将档案数据库、会话、项目和运行记录放在 `data/career/<档案 ID>/` 中。
 
 ### 原生桌面操作
 
@@ -235,10 +234,6 @@ docker image inspect python:3.10-slim
 - 工具参数、结果和助手回复可点“全屏查看”。用 `F11` 切换全屏，`Esc` 退出。确认补丁前可查看增删差异，拒绝或停止本轮。
 - 切换会话时，未发送的草稿暂存在当前窗口。按 `Ctrl+,` 打开“模式与设置”之前，请先结束当前任务，并发送或清空各会话草稿。
 - 切换设置时若遇到会话冲突，会留在原工作区。按[设置未更改时的提示](windows.md#切换设置时看到设置未更改)核对内容，处理后需要重新打开设置才能切换。
-
-### 经典桌面端
-
-运行 `python main.py classic`。经典界面保留流式对话、折叠工具卡片、补丁预览、项目管理及求职窗口。输入框按 `Enter` 发送，`Shift+Enter` 换行。
 
 ### 命令行界面
 
@@ -414,13 +409,13 @@ python -m coverage report
 
 GitHub Actions 会读取 `.python-version` 中的推荐版本，并自动执行上述质量检查。
 
-本地回归与 CI 使用 `tests/run_suite.py`，在主线程回收 Tk 测试遗留的引用环。Qt 用例使用 `offscreen` 平台，缺少 PySide6 时会跳过。可用 `python tests/run_suite.py --pattern test_source_startup.py` 单独验证入口。
+本地回归与 CI 使用 `tests/run_suite.py`。Qt 用例使用 `offscreen` 平台，缺少 PySide6 时会跳过。可用 `python tests/run_suite.py --pattern test_source_startup.py` 单独验证入口。
 
 ## 学生求职模式
 
 在桌面端点“导入简历”，选择 PDF、DOCX、TXT 或 MD 文件。选择工作区外的文件时，先确认是否复制副本，再检查输入框并发送。“求职记忆”可按内容查看来源或删除所选事实。纠正或删除后，引用旧事实的报告会过期。打开“求职报告”可核对证据、审阅修改并导出 Markdown。
 
-在 Qt 的“模式与设置”中选择“求职助手”。开发者入口可运行 `python main.py cli --career`、`python main.py web --career` 或 `python main.py classic --career`。档案摘要最多 8,000 个字符，完整查询方式见[求职模式指南](career.md#模型每轮能看到哪些资料)。
+在 Qt 的“模式与设置”中选择“求职助手”。开发者入口可运行 `python main.py cli --career` 或 `python main.py web --career`。档案摘要最多 8,000 个字符，完整查询方式见[求职模式指南](career.md#模型每轮能看到哪些资料)。
 
 
 ### 求职模型评测入口

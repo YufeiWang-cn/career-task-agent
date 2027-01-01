@@ -10,14 +10,14 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent import cli, gui_app
+from deepseek_agent import cli
 from deepseek_agent.agent import Agent
 from deepseek_agent.career.documents import DocumentReader
 from deepseek_agent.career.service import CareerService
@@ -33,7 +33,6 @@ from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.tool_execution import ToolExecutor, ToolExecutionStatus
 from deepseek_agent.tools import ToolRegistry, ToolExecutionError
-from deepseek_agent.ui.tk_app import AgentApp
 from deepseek_agent.workspace import WorkspaceAccessError, WorkspaceGuard
 
 
@@ -672,36 +671,7 @@ class CareerTests(unittest.TestCase):
             application.handle_command("/memory")
         self.assertEqual(agent.career_snapshot()["facts"], [])
 
-    def test_gui_import_only_prepares_prompt_and_rejects_missing_outside_file(self):
-        app = AgentApp.__new__(AgentApp)
-        app._root = Mock()
-        # Windows 默认临时目录可能位于隐藏的 AppData 下，文件选择器拒绝隐藏路径。
-        visible = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
-        self.addCleanup(visible.cleanup)
-        app._workspace_root = Path(visible.name)
-        app._is_busy = Mock(return_value=False)
-        app._use_prompt_suggestion = Mock()
-        app._status = Mock()
-        (app._workspace_root / "resume.pdf").write_bytes(b"synthetic")
-        with patch(
-            "deepseek_agent.ui.resume_picker.filedialog.askopenfilename",
-            return_value=str(app._workspace_root / "resume.pdf"),
-        ):
-            app._import_career_resume()
-        self.assertIn("resume.pdf", app._use_prompt_suggestion.call_args[0][0])
-        app._use_prompt_suggestion.reset_mock()
-        with (
-            patch(
-                "deepseek_agent.ui.resume_picker.filedialog.askopenfilename",
-                return_value=str(self.root.parent / (self.root.name + "-outside.pdf")),
-            ),
-            patch("deepseek_agent.ui.tk_app.messagebox.showerror") as error,
-        ):
-            app._import_career_resume()
-        error.assert_called_once()
-        app._use_prompt_suggestion.assert_not_called()
-
-    def test_career_entry_points_keep_existing_interfaces(self):
+    def test_career_cli_starts_agent_in_career_mode(self):
         with (
             patch.object(cli.Settings, "from_env", return_value=self.settings),
             patch.object(cli, "build_file_logger"),
@@ -710,13 +680,6 @@ class CareerTests(unittest.TestCase):
         ):
             cli.career_main()
         self.assertEqual(agent.call_args[0][0].agent_mode, "career")
-        with (
-            patch.object(gui_app.Settings, "from_env", return_value=self.settings),
-            patch.object(gui_app, "build_file_logger"),
-            patch.object(gui_app, "run_gui") as gui,
-        ):
-            gui_app.career_main()
-        self.assertEqual(gui.call_args[0][0].agent_mode, "career")
 
     def test_mode_configuration_and_profile_path_validation(self):
         with (
@@ -809,44 +772,6 @@ class CareerTests(unittest.TestCase):
         snapshot = self.store.snapshot()
         self.assertEqual(snapshot["reviews"][0]["id"], report["id"])
         self.assertTrue(snapshot["reviews"][0]["stale"])
-
-    def test_real_tk_career_controls_and_zero_resume_entry(self):
-        import tkinter as tk
-        from tkinter import ttk
-
-        try:
-            root = tk.Tk()
-        except tk.TclError as error:
-            self.skipTest(f"Tk 不可用：{error}")
-        root.withdraw()
-        app = None
-        try:
-            with patch("deepseek_agent.ui.tk_app.Agent", return_value=self.agent()):
-                app = AgentApp(root, self.settings)
-            root.update_idletasks()
-
-            def widgets(parent):
-                for name in root.tk.splitlist(root.tk.call("winfo", "children", parent._w)):
-                    widget = root.nametowidget(name)
-                    yield widget
-                    yield from widgets(widget)
-
-            buttons = {
-                widget.cget("text"): widget
-                for widget in widgets(root)
-                if isinstance(widget, (tk.Button, ttk.Button))
-            }
-            self.assertIn("导入简历", buttons)
-            self.assertIn("求职记忆", buttons)
-            buttons["从零整理"].invoke()
-            self.assertIn("我还没有简历", app._input.get("1.0", "end"))
-            buttons["简历诊断"].invoke()
-            self.assertIn("诊断我的简历", app._input.get("1.0", "end"))
-        finally:
-            if app is not None:
-                app._on_close()
-            elif root.winfo_exists():
-                root.destroy()
 
 
 if __name__ == "__main__":

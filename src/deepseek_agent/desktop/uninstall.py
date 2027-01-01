@@ -33,7 +33,7 @@ class UninstallDialog(QDialog):
         self.choice.setChecked(False)
         for text in (
             action + tr("请先关闭其他正在运行的职行助手窗口。"),
-            tr("默认保留设置。勾选后，仅在系统卸载成功时清除本用户的模式、工作区路径、开发者设置和语言偏好。经典窗口也会重置语言。"),
+            tr("默认保留设置。勾选后，仅在系统卸载成功时清除本用户的模式、工作区路径、开发者设置和语言偏好。Web 工作台也会重置语言。"),
             tr("会话、求职档案、用量记录、日志和工作区文件都会保留。"),
         ):
             label = QLabel(text)

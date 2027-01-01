@@ -12,9 +12,8 @@
 
 | 界面 | 空闲时切换 | 记忆方式 |
 | --- | --- | --- |
-| 标准 Qt | 首次设置页右上角，或工作台右下角“关于”旁。点 **English / 中文** 切至英文，点 **简体中文** 切回。 | 和经典 Tk 共享本机当前用户的选择。 |
-| 经典 Tk（源码） | 顶部“查找”左侧的 **English** 或 **中文**。 | 和 Qt 共享，重新打开另一个窗口时生效。 |
-| [可选 Web 工作台](workbench.md)（源码） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt、Tk 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
+| 标准 Qt | 首次设置页右上角，或工作台右下角“关于”旁。点 **English / 中文** 切至英文，点 **简体中文** 切回。 | 和 Web 工作台共享本机当前用户的选择。 |
+| [可选 Web 工作台](workbench.md)（源码） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
 
 Windows 安装向导的语言用于安装和卸载，应用内可单独选择。系统文件对话框跟随操作系统。
 
@@ -33,7 +32,7 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 
 ## 获取双语版
 
-[下载 v0.4.1 安装包和 SHA-256](../README.md#下载-v041)，按[系统与处理器](#选择安装包)选一份。安装后直接使用 Qt，无需另装 Python。经典 Tk 和 Web 工作台需[从源码启动](#从源码启动)。应用内“检查更新”仅显示正式发布。
+[下载 v0.4.1 安装包和 SHA-256](../README.md#下载-v041)，按[系统与处理器](#选择安装包)选一份。安装后直接使用 Qt，无需另装 Python。Web 工作台需[从源码启动](#从源码启动)。应用内“检查更新”仅显示正式发布。
 
 两款 Mac 包均以 macOS 13 为最低目标。v0.4.1 新增 Windows 11 原生 ARM64 包，以及适用于 Ubuntu 22.04、Debian 12 的 Linux ARM64 包。**旧版 v0.3.0 安装包不含语言切换。** 旧版 Mac 包要求 macOS 15，请勿在 macOS 13 或 14 使用。
 
@@ -49,7 +48,7 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。经典 Tk 另需 Tk 和[源码配置](usage.md)，用 `python main.py classic --career` 启动求职模式。[Web 工作台](workbench.md)使用相同的源码配置。运行 `python main.py web` 进入通用模式，运行 `python main.py web --career` 进入求职模式。
+执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。[Web 工作台](workbench.md)使用独立的[源码配置](usage.md)。运行 `python main.py web` 进入通用模式，运行 `python main.py web --career` 进入求职模式。
 
 ## 选择安装包
 
@@ -84,7 +83,7 @@ Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来�
 
 可以先问“只读查看项目，列出入口与主要依赖，等我确认计划后再修改”。批准前检查工具参数、路径和差异。代码、工具结果与差异都可全屏查看。Qt 中按 F11 切换全屏，Ctrl+F 查找，Ctrl+L 回到输入框。
 
-“模式与设置 → 开发者模式”可调节工具加载方式、预算和自定义指令，敏感操作仍需确认。安装版默认使用 Qt，经典 Tk 从源码运行，见[开发者说明](developers.md)。
+“模式与设置 → 开发者模式”可调节工具加载方式、预算和自定义指令，敏感操作仍需确认。安装版默认使用 Qt。其他源码入口见[开发者说明](developers.md)。
 
 ## 升级、卸载与备份
 

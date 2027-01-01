@@ -1,4 +1,4 @@
-"""在后台线程运行 Agent，为两种桌面界面提供一致的队列事件。"""
+"""在后台线程运行 Agent，将对话事件和恢复决定交给桌面工作台。"""
 
 import queue
 import threading
@@ -19,13 +19,10 @@ class AgentChatRunner:
         agent: Agent,
         event_queue: queue.Queue[tuple[str, Any]],
         cancel: threading.Event,
-        *,
-        include_recovery: bool = False,
     ) -> None:
         self._agent = agent
         self._event_queue = event_queue
         self._cancel = cancel
-        self._include_recovery = include_recovery
 
     def run(self, prompt: str) -> None:
         """执行一轮对话，并保证 GUI 总能收到明确的终止事件。"""
@@ -46,10 +43,8 @@ class AgentChatRunner:
             recovery = decide_recovery(
                 session_id, previous, current, error, preserved=preserved,
             )
-            # 旧调用方仍接收布尔值，两个桌面界面使用同一份完整恢复决定。
-            detail = recovery if self._include_recovery else recovery.history_preserved
             if isinstance(error, AgentCancelledError):
-                self._put("cancelled", (str(error), detail))
+                self._put("cancelled", (str(error), recovery))
                 return
             message: str | SessionConflictError
             if isinstance(error, SessionConflictError):
@@ -65,7 +60,7 @@ class AgentChatRunner:
                 message = tr("读写失败。请先核对工具记录和会话保存状态，避免重复执行。")
             else:
                 message = str(error)
-            self._put("error", (message, detail))
+            self._put("error", (message, recovery))
         else:
             if outcome.status is RunStatus.BUDGET_EXHAUSTED:
                 self._put("budget_exhausted", outcome)

@@ -246,7 +246,7 @@ MESSAGES: dict[str, str] = {
     "退出后将请求系统授权，移除 career-task-agent 软件包。": "After you quit, the system will ask for permission to remove the career-task-agent package. ",
     "请先关闭其他正在运行的职行助手窗口。": "Close any other CareerTask windows first.",
     "清除个人设置": "Clear personal settings",
-    "默认保留设置。勾选后，仅在系统卸载成功时清除本用户的模式、工作区路径、开发者设置和语言偏好。经典窗口也会重置语言。": "Settings are kept by default. If selected, your mode, workspace path, developer settings and language preference are cleared only after removal succeeds. The classic client shares this language preference.",
+    "默认保留设置。勾选后，仅在系统卸载成功时清除本用户的模式、工作区路径、开发者设置和语言偏好。Web 工作台也会重置语言。": "Settings are kept by default. If selected, your mode, workspace path, developer settings and language preference are cleared only after removal succeeds. The Web workspace shares this language preference.",
     "会话、求职档案、用量记录、日志和工作区文件都会保留。": "Chats, career profiles, usage history, logs and workspace files will be kept.",
     "请等待当前任务结束后再打开卸载选项。": "Wait for the current task to finish before opening uninstall options.",
     "退出并卸载": "Quit and uninstall",

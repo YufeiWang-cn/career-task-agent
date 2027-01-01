@@ -71,9 +71,8 @@ def _english() -> dict[str, str]:
     from .messages import MESSAGES as messages
     from .runtime import MESSAGES as runtime
     from .tools import MESSAGES as tools
-    from .tk import MESSAGES as tk
 
-    return {**tk, **tools, **runtime, **messages, **desktop}
+    return {**tools, **runtime, **messages, **desktop}
 
 
 def variants(key: str) -> tuple[str, str]:

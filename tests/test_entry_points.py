@@ -1,4 +1,4 @@
-"""验证命令行和桌面入口能够正确完成依赖组装。"""
+"""验证命令行入口的依赖组装与退出状态。"""
 
 import unittest
 from types import SimpleNamespace
@@ -8,7 +8,7 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent import cli, gui_app
+from deepseek_agent import cli
 
 
 class EntryPointTests(unittest.TestCase):
@@ -39,19 +39,6 @@ class EntryPointTests(unittest.TestCase):
         with patch.object(cli, "main", return_value=1) as main:
             self.assertEqual(cli.career_main(), 1)
         main.assert_called_once_with(mode="career")
-
-    def test_gui_entry_point_builds_logger_and_starts_gui(self) -> None:
-        settings = SimpleNamespace(log_level="DEBUG")
-        logger = Mock()
-
-        with (
-            patch.object(gui_app.Settings, "from_env", return_value=settings),
-            patch.object(gui_app, "build_file_logger", return_value=logger),
-            patch.object(gui_app, "run_gui") as run_gui,
-        ):
-            gui_app.main()
-
-        run_gui.assert_called_once_with(settings, logger=logger)
 
 
 if __name__ == "__main__":

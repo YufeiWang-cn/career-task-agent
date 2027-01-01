@@ -33,7 +33,7 @@ from deepseek_agent.models import TextDelta, ToolCallRequest
 from deepseek_agent.runtime import AgentEventType
 from deepseek_agent.tools import ToolRegistry
 from deepseek_agent.tool_execution import ToolExecutor, ToolExecutionStatus
-from deepseek_agent.ui.chat_runner import AgentChatRunner
+from deepseek_agent.presentation.chat_runner import AgentChatRunner
 
 
 class Allow:

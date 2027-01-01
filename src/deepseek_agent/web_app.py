@@ -1,4 +1,4 @@
-"""本地 Web 工作台入口，复用 CLI 和 Tk 的 Agent 装配。"""
+"""本地 Web 工作台入口，复用命令行客户端的 Agent 装配。"""
 
 import argparse
 import webbrowser
@@ -15,7 +15,7 @@ from .web.server import LocalServer
 
 def run_web(settings: Settings, logger: Logger | None = None, *,
             port: int = 0, open_browser: bool = True) -> None:
-    # 语言偏好与 Qt、Tk 共用。待全部 HTTP 工作线程结束，再还原调用方的语言。
+    # 语言偏好与 Qt 共用。待全部 HTTP 工作线程结束，再还原调用方的语言。
     previous = get_language()
     try:
         load_language()

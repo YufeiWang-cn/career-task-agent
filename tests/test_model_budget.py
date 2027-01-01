@@ -34,7 +34,7 @@ from deepseek_agent.evaluation.career_runner import CareerEvalRunner
 from deepseek_agent.evaluation.career_cases import load_career_cases
 from deepseek_agent.evaluation.career_cli import run as run_eval
 from deepseek_agent.config import PROJECT_ROOT
-from deepseek_agent.ui.chat_runner import AgentChatRunner
+from deepseek_agent.presentation.chat_runner import AgentChatRunner
 
 
 class FakeModel:
@@ -274,7 +274,7 @@ class ModelBudgetTests(unittest.TestCase):
         self.assertTrue(any(m.get("role") == "tool" for m in restarted.history()))
         self.assertTrue(any("额度" in str(m.get("content", "")) for m in restarted.history()))
 
-    def test_tk_runner_reports_budget_stop_instead_of_done(self):
+    def test_desktop_runner_reports_budget_stop_instead_of_done(self):
         events = queue.Queue()
         agent = self.agent(FakeModel("tool"), max_model_calls_per_turn=1)
         AgentChatRunner(agent, events, threading.Event()).run("计算")

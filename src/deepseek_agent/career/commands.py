@@ -1,4 +1,4 @@
-"""界面和模型工具共用的业务命令；不包含模型、SQL 或 Tk 对象。"""
+"""界面和模型工具共用的业务命令，独立于模型、SQL 和界面组件。"""
 
 from dataclasses import dataclass, field
 

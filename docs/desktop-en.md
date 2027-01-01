@@ -14,9 +14,8 @@ Wait for the current task to finish before switching.
 
 | Interface | Where to switch | What persists |
 | --- | --- | --- |
-| Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt and Tk share your local preference. |
-| Classic Tk (source only) | **English** or **中文** next to **Find** at the top. | Reopen the other app to pick up the shared preference. |
-| [Optional Web workspace](workbench.md) (source only) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the shared Qt and Tk preference at startup. Finish the current task and any approvals before switching. |
+| Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt shares your local preference with the Web workspace. |
+| [Optional Web workspace](workbench.md) (source only) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the preference it shares with Qt at startup. Finish the current task and any approvals before switching. |
 
 The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system.
 
@@ -35,7 +34,7 @@ The screenshots use fictional balances and usage. CareerTask checks the [balance
 
 ## Get the bilingual app
 
-[Download v0.4.1 and its SHA-256 file](../README.en.md#download-v041). Choose one package for your [system and processor](#choose-an-installer). The installer includes Qt and Python. [Run from source](#run-from-source) for classic Tk or the Web workspace. The updater lists official releases only.
+[Download v0.4.1 and its SHA-256 file](../README.en.md#download-v041). Choose one package for your [system and processor](#choose-an-installer). The installer includes Qt and Python. [Run from source](#run-from-source) for the Web workspace. The updater lists official releases only.
 
 The v0.4.1 Mac packages target macOS 13 or later. This release adds native Windows 11 ARM64 and a Linux ARM64 package for Ubuntu 22.04 and Debian 12. **The older v0.3.0 installers lack language switching.** Their Mac downloads require macOS 15. Do not use those images on macOS 13 or 14.
 
@@ -55,7 +54,7 @@ If the maintainer offers a preview, [check the package and build](#choose-a-prev
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. Classic Tk requires Tk and a [separate configuration](usage.md). Run `python main.py classic --career` for Career mode. The [Web workspace](workbench.md) uses the same source configuration. Run `python main.py web` for General or `python main.py web --career` for Career.
+Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. The [Web workspace](workbench.md) uses a [separate configuration](usage.md). Run `python main.py web` for General or `python main.py web --career` for Career.
 
 ## Choose an installer
 
@@ -90,7 +89,7 @@ Review source quotations before saving facts in **Career memory**. In **Career r
 
 Ask “Read this project without editing it. List the entry points and main dependencies. Propose a plan and wait for my approval.” Inspect tool arguments, file paths and proposed changes before approving. Use **Full screen** to read code, differences and tool results. In Qt, F11 toggles full screen, Ctrl+F finds text, and Ctrl+L focuses the editor.
 
-Use **Settings → Developer mode** for tool loading, model budgets and custom instructions. Approvals still apply. The classic Tk interface is available from the source installation. The standard installers start Qt. See the [developer guide](developers.md) for source entry points.
+Use **Settings → Developer mode** for tool loading, model budgets and custom instructions. Approvals still apply. The standard installers start Qt. See the [developer guide](developers.md) for source entry points.
 
 ## Updates, removal and data
 

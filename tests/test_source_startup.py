@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -49,8 +49,8 @@ class SourceStartupTests(unittest.TestCase):
 
     def test_all_commands_find_this_checkout_from_other_working_directory(self):
         for command in (
-            [], ["cli"], ["classic"], ["web"], ["eval"],
-            ["cli", "--career"], ["classic", "--career"], ["web", "--career"],
+            [], ["cli"], ["web"], ["eval"],
+            ["cli", "--career"], ["web", "--career"],
         ):
             with self.subTest(command=command):
                 self.check_from_elsewhere([sys.executable, "-B", str(ENTRY), *command])
@@ -89,10 +89,10 @@ class SourceStartupTests(unittest.TestCase):
                 patch.dict(os.environ, {"CAREER_PYTHON": "", "PYTHONHOME": "wrong"}),
                 patch.object(launcher.subprocess, "call", return_value=7) as call,
             ):
-                self.assertEqual(launcher.launch_agent(["classic", "--career", "--check"]), 7)
+                self.assertEqual(launcher.launch_agent(["cli", "--career", "--check"]), 7)
             self.assertEqual(
                 call.call_args.args[0],
-                [str(interpreter), str(ENTRY), "classic", "--career", "--check"],
+                [str(interpreter), str(ENTRY), "cli", "--career", "--check"],
             )
             self.assertEqual(call.call_args.kwargs["cwd"], str(ROOT))
             env = call.call_args.kwargs["env"]
@@ -154,18 +154,24 @@ class SourceStartupTests(unittest.TestCase):
         self.assertIn(sys.executable, str(caught.exception))
         self.assertIn("-m pip install", str(caught.exception))
 
-    def test_classic_and_cli_dispatch_optional_mode_and_reject_unknown_flags(self):
-        for name, module in (("classic", "gui_app"), ("cli", "cli")):
-            with patch.object(deepseek_agent, module, create=True) as entry:
-                entry.main.return_value = 0 if name == "cli" else None
-                self.assertEqual(launcher.main([name]), 0)
-                entry.main.assert_called_once_with(mode=None)
-                entry.main.reset_mock()
-                self.assertEqual(launcher.main([name, "--career"]), 0)
-                entry.main.assert_called_once_with(mode="career")
-                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                    launcher.main([name, "--unknown"])
-                entry.main.assert_called_once_with(mode="career")
+    def test_cli_dispatches_optional_mode_and_rejects_unknown_flags(self):
+        with patch.object(deepseek_agent, "cli", create=True) as entry:
+            entry.main.return_value = 0
+            self.assertEqual(launcher.main(["cli"]), 0)
+            entry.main.assert_called_once_with(mode=None)
+            entry.main.reset_mock()
+            self.assertEqual(launcher.main(["cli", "--career"]), 0)
+            entry.main.assert_called_once_with(mode="career")
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                launcher.main(["cli", "--unknown"])
+            entry.main.assert_called_once_with(mode="career")
+
+    def test_help_lists_only_supported_source_commands(self):
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as caught:
+            launcher.main(["--help"])
+        self.assertEqual(caught.exception.code, 0)
+        self.assertIn("{cli,web,eval}", output.getvalue())
 
     def test_cli_preserves_unsaved_exit_status_in_both_modes(self):
         with patch.object(deepseek_agent, "cli", create=True) as entry:
@@ -196,7 +202,7 @@ class SourceStartupTests(unittest.TestCase):
     def test_health_check_names_the_actual_interpreter_for_missing_dependency(self):
         with patch.object(launcher.importlib, "import_module", side_effect=ImportError("missing")):
             with self.assertRaises(SystemExit) as caught:
-                launcher.main(["classic", "--career", "--check"])
+                launcher.main(["cli", "--career", "--check"])
         self.assertIn(sys.executable, str(caught.exception))
         self.assertIn("-m pip install -e", str(caught.exception))
 

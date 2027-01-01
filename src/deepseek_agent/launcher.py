@@ -89,7 +89,7 @@ def _desktop() -> int:
         raise SystemExit(
             '当前解释器无法加载桌面组件 PySide6。请在 PowerShell 执行\n'
             f'& "{sys.executable}" -m pip install {install}\n'
-            '也可用 cli、web 或 classic 子命令启动其他界面。'
+            '也可用 cli 或 web 子命令启动其他界面。'
         ) from error
     return desktop.main()
 
@@ -97,12 +97,12 @@ def _desktop() -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="职行助手。默认启动 Qt 桌面应用。", allow_abbrev=False,
-        epilog="cli、web、classic 支持 --career。使用子命令的 --help 查看详情。",
+        epilog="cli 和 web 支持 --career。使用子命令的 --help 查看详情。",
     )
     parser.add_argument("--check", action="store_true", help="只检查解释器、源码和依赖")
     parser.add_argument(
-        "command", nargs="?", choices=("cli", "web", "classic", "eval"),
-        help="命令行、浏览器工作台、经典 Tk 桌面端或端到端评测",
+        "command", nargs="?", choices=("cli", "web", "eval"),
+        help="命令行、浏览器工作台或端到端评测",
     )
     parser.add_argument("arguments", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     options = parser.parse_args(argv)
@@ -123,11 +123,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     mode = argparse.ArgumentParser(prog=f"{parser.prog} {options.command}", allow_abbrev=False)
     mode.add_argument("--career", action="store_true", help="使用求职档案")
     selected = "career" if mode.parse_args(args).career else None
-    if options.command == "classic":
-        from . import gui_app
-
-        gui_app.main(mode=selected)
-        return 0
 
     from . import cli
 

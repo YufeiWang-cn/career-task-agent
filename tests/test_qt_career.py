@@ -44,6 +44,7 @@ class CareerQtTests(unittest.TestCase):
         self.addCleanup(self.parent.deleteLater)
         self.resume = self.store.import_document("resume", "合成简历", "设计接口。完成测试。")
         self.fact = self.save_fact()
+        self.confirm_prompt = career._confirm
         self.confirm = self.mock(career, "_confirm", False)
         self.error = self.mock(career, "_error", None)
         self.open_file = self.mock(career.QFileDialog, "getOpenFileName", ("", ""))
@@ -87,6 +88,23 @@ class CareerQtTests(unittest.TestCase):
         self.assertIsNone(choose(self.root / "secret.txt"))
         self.assertEqual(self.confirm.call_count, 2)
         self.error.assert_called_once()
+
+    def test_copy_resume_defaults_to_cancel_and_requires_explicit_consent(self):
+        source = self.root / "outside.txt"
+        source.write_bytes(b"synthetic resume")
+        self.open_file.return_value = str(source), ""
+        self.confirm.side_effect = self.confirm_prompt
+
+        def check_choice(box):
+            self.assertEqual(box.buttonRole(box.defaultButton()), box.ButtonRole.RejectRole)
+            self.assertIs(box.defaultButton(), box.escapeButton())
+            box.defaultButton().click()
+
+        with patch.object(career.QMessageBox, "exec", check_choice):
+            self.assertIsNone(career.choose_resume(self.parent, self.workspace))
+        self.confirm.assert_called_once()
+        self.error.assert_not_called()
+        self.assertEqual(list(self.workspace.iterdir()), [])
 
     def test_memory_selected_content_and_delete(self):
         other = self.save_fact("完成测试。", "验收")
@@ -138,6 +156,30 @@ class CareerQtTests(unittest.TestCase):
         self.assertEqual(self.store.review(report["id"])["status"], "accepted")
         dialog._reject.click()
         self.assertEqual(self.store.review(report["id"])["status"], "rejected")
+
+    def test_reading_body_and_sources_does_not_change_the_archive(self):
+        report = self.save_review()
+        generation = self.store.generation
+        dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
+        self.assertEqual(dialog._list.topLevelItemCount(), 1)
+        self.assertEqual(dialog._selected(), report["id"])
+        self.assertTrue(dialog._body.isReadOnly())
+        self.assertTrue(dialog._evidence.isReadOnly())
+        self.assertIn(self.fact["source_quote"], dialog._evidence.toPlainText())
+        self.assertIn(self.fact["source_id"], dialog._evidence.toPlainText())
+        self.assertEqual(self.store.generation, generation)
+
+    def test_outdated_report_remains_readable_and_can_only_be_rejected(self):
+        self.save_review()
+        dialog = career.CareerReportDialog(self.parent, self.app, self.workspace)
+        self.save_fact("完成测试。")
+        dialog.refresh()
+        self.assertIn("已更新", dialog._evidence.toPlainText())
+        self.assertIn("已过期", dialog._heading.text())
+        self.assertIn("说明设计思路", dialog._body.toPlainText())
+        self.assertFalse(dialog._accept.isEnabled())
+        self.assertFalse(dialog._export.isEnabled())
+        self.assertTrue(dialog._reject.isEnabled())
 
     def test_export_notice_does_not_follow_selection_between_identical_titles(self):
         self.save_review("同名建议")

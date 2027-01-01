@@ -149,12 +149,11 @@ def freeze(stage: Path, bundle: Path, release: str, *, jammy_arm: bool) -> None:
         "openai",
     ]
     for module in (
+        "PIL.ImageTk",
         "tkinter",
         "_tkinter",
-        "deepseek_agent.ui",
         "deepseek_agent.web",
         "deepseek_agent.web_app",
-        "deepseek_agent.gui_app",
         "PySide6.QtWebEngineCore",
         "PySide6.QtWebEngineWidgets",
     ):

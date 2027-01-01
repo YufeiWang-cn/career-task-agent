@@ -30,7 +30,7 @@ Mac 构建固定使用 PySide6 与 shiboken6 6.8.0.2。6.10.3 的官方安装文
 2. **清除个人设置**默认不勾选。选择后，点击**退出并卸载**。若提示有未发送的草稿，请先确认是否退出。
 3. Mac 会请求系统把当前应用移到废纸篓。请从系统或个人“应用程序”目录里的 `CareerTask.app` 启动，磁盘映像里的副本不显示此入口。Linux 会请求系统授权移除 `career-task-agent`，需要 `pkexec`、桌面授权服务和 `dpkg`。
 
-只有勾选且系统卸载成功、原程序已移除时，才清除当前用户的 `settings.json` 和 `language.txt`，包括模式、工作区路径、开发者设置和语言偏好。源码版共用这些设置，经典 Tk 和 Web 工作台也会重置语言。Mac 和 Linux 不保存 API 密钥。取消、拒绝授权、结果无法确认或直接升级都不会触发清理。若卸载时设置已被修改，应用会保留变更并提示核对。
+只有勾选且系统卸载成功、原程序已移除时，才清除当前用户的 `settings.json` 和 `language.txt`，包括模式、工作区路径、开发者设置和语言偏好。源码版共用这些设置，Web 工作台的语言偏好也会重置。Mac 和 Linux 不保存 API 密钥。取消、拒绝授权、结果无法确认或直接升级都不会触发清理。若卸载时设置已被修改，应用会保留变更并提示核对。
 
 会话、档案、用量记录、日志和工作区文件始终保留。重装后选择原工作区和模式即可继续查看原有会话。
 
@@ -80,7 +80,7 @@ This option is available in the standard v0.4.1 packages. The published v0.3.0 p
 2. **Clear personal settings** is unchecked by default. Choose whether to clear them, then select **Quit and uninstall**. Review any unsent drafts before confirming that you want to quit.
 3. On Mac, launch `CareerTask.app` from the system or your personal Applications folder. The app asks macOS to move that copy to the Trash. The option is unavailable on the disk image. Linux requests system authorization to remove `career-task-agent` using `pkexec`, a desktop authentication agent and `dpkg`.
 
-If you opted in, the app removes only your `settings.json` and `language.txt` after the system reports success and the original program is gone. This resets the mode, workspace path, developer preferences and language. The source version shares these settings. Classic Tk and Web share the language preference. Mac and Linux do not save API keys. Cancelling, denying authorization, an unverified result or an upgrade leaves settings intact. If settings change during removal, the app keeps them and asks you to check them.
+If you opted in, the app removes only your `settings.json` and `language.txt` after the system reports success and the original program is gone. This resets the mode, workspace path, developer preferences and language. The source version shares these settings. The Web workspace shares the same language preference. Mac and Linux do not save API keys. Cancelling, denying authorization, an unverified result or an upgrade leaves settings intact. If settings change during removal, the app keeps them and asks you to check them.
 
 Chats, profiles, usage history, logs and workspace files remain. After reinstalling, select your original workspace and mode to see your chats.
 

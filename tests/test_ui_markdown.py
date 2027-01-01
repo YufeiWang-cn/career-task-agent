@@ -1,4 +1,4 @@
-"""验证 Markdown 解析和界面文本格式化。"""
+"""验证桌面端使用的 Markdown 解析和链接过滤。"""
 
 import unittest
 
@@ -6,59 +6,10 @@ from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.ui.formatting import (
-    _content_language_hint,
-    _conversation_preview,
-    _format_editor_content,
-    _split_emoji_spans,
-)
-from deepseek_agent.ui.markdown import normalize_web_url, parse_inline, parse_markdown
+from deepseek_agent.presentation.markdown import normalize_web_url, parse_inline, parse_markdown
 
 
 class UiMarkdownTests(unittest.TestCase):
-    def test_json_is_pretty_printed_for_editor(self) -> None:
-        content, language = _format_editor_content(
-            '{"path":"src/app.py","enabled":true}'
-        )
-
-        self.assertEqual(language, "json")
-        self.assertIn('\n  "path": "src/app.py"', content)
-        self.assertIn('\n  "enabled": true', content)
-
-    def test_result_language_comes_from_file_extension(self) -> None:
-        self.assertEqual(
-            _content_language_hint('{"path":"src/app.py"}'),
-            "python",
-        )
-        self.assertEqual(
-            _content_language_hint('{"path":"README.md"}'),
-            "markdown",
-        )
-
-    def test_invalid_arguments_fall_back_to_plain_text(self) -> None:
-        self.assertEqual(_content_language_hint("not json"), "text")
-        content, language = _format_editor_content("plain text", "text")
-        self.assertEqual((content, language), ("plain text", "text"))
-
-    def test_conversation_preview_is_compact_and_descriptive(self) -> None:
-        self.assertEqual(
-            _conversation_preview("  如何\n切换模型？  "),
-            "如何 切换模型？",
-        )
-        self.assertEqual(_conversation_preview("123456", limit=5), "1234…")
-
-    def test_emoji_sequences_remain_complete_spans(self) -> None:
-        spans = _split_emoji_spans("开始 👍🏽 🇨🇳 👨‍👩‍👧‍👦 1️⃣ 结束")
-
-        self.assertEqual(
-            [text for text, is_emoji in spans if is_emoji],
-            ["👍🏽", "🇨🇳", "👨‍👩‍👧‍👦", "1️⃣"],
-        )
-        self.assertEqual(
-            "".join(text for text, _is_emoji in spans),
-            "开始 👍🏽 🇨🇳 👨‍👩‍👧‍👦 1️⃣ 结束",
-        )
-
     def test_markdown_blocks_include_headings_lists_and_code(self) -> None:
         blocks = parse_markdown(
             "# 标题\n\n- 项目\n\n```python\nprint('hello')\n```"

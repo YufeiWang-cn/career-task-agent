@@ -1,4 +1,4 @@
-"""只验证无界面的检查器快照和控件协议，不创建 Tk 窗口。"""
+"""验证开发者检查器快照的数据边界，不创建窗口。"""
 
 import json
 import unittest
@@ -11,7 +11,7 @@ add_src_to_path()
 
 from deepseek_agent import RunStatus, ToolExecutionStatus
 from deepseek_agent.observability import RuntimeMetrics
-from deepseek_agent.ui.developer_inspector import DeveloperInspector, _snapshot
+from deepseek_agent.presentation.inspector import snapshot as _snapshot
 
 
 class DeveloperInspectorTests(unittest.TestCase):
@@ -123,14 +123,3 @@ class DeveloperInspectorTests(unittest.TestCase):
         self.assertIn("尚无", snapshot.summary)
         self.assertIn("暂无用量数据", snapshot.summary)
         self.assertEqual(tuple(snapshot.definitions), self.agent.tool_names)
-
-    def test_schema_text_is_read_only_even_if_rendering_fails(self):
-        widget = Mock()
-        inspector = SimpleNamespace(_schema=widget, _definitions={"lookup": "definition"})
-        DeveloperInspector._show_schema(inspector, "lookup")
-        widget.insert.assert_called_once_with("end", "definition")
-        widget.configure.assert_called_with(state="disabled")
-        widget.insert.side_effect = ValueError()
-        with self.assertRaises(ValueError):
-            DeveloperInspector._show_schema(inspector, "lookup")
-        widget.configure.assert_called_with(state="disabled")

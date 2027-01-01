@@ -25,7 +25,7 @@ __all__ = ["Agent", "AgentCancelledError"]
 
 
 class Agent(AgentRuntime):
-    """保留 CLI、Tk 和现有扩展使用的构造参数与公共方法。"""
+    """保留各客户端和现有扩展使用的构造参数与公共方法。"""
 
     def __init__(
         self,

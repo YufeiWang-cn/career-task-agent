@@ -1,15 +1,15 @@
 # 职行助手 · CareerTask Agent 架构
 
-[Windows 安装版](windows.md)和源码默认入口使用 PySide6 的 Qt Widgets 原生桌面应用。Qt、经典 Tk、浏览器和命令行共用 Agent 运行时及求职业务接口。各入口负责接收操作、展示进度和征求许可。运行时协调模型、工具和会话。求职模式将事实及其依赖保存在本机 SQLite 数据库（档案格式 v3）。见 [Python API](developers.md)、[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
+[Windows 安装版](windows.md)和源码默认入口使用 PySide6 的 Qt Widgets 原生桌面应用。Qt、浏览器和命令行共用 Agent 运行时及求职业务接口。各入口负责接收操作、展示进度和征求许可。运行时协调模型、工具和会话。求职模式将事实及其依赖保存在本机 SQLite 数据库（档案格式 v3）。见 [Python API](developers.md)、[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
 
-源码的 `python main.py` 与安装后的 `career-task` 都由 `launcher.py` 选择入口。默认加载 `desktop.app`，指定 `classic`、`web`、`cli` 或 `eval` 则只加载相应模块。`--check` 单独报告解释器、源码与依赖。Windows 脚本 `scripts/start.cmd` 负责先选择解释器。
+源码的 `python main.py` 与安装后的 `career-task` 都由 `launcher.py` 选择入口。默认加载 `desktop.app`，指定 `web`、`cli` 或 `eval` 则只加载相应模块。`--check` 单独报告解释器、源码与依赖。Windows 脚本 `scripts/start.cmd` 负责先选择解释器。
 
 ## 调用与依赖
 
 ```text
 Qt → desktop/app.py → desktop/window.py ───┐
-浏览器 → web/server.py → web/controller.py ─┤
-CLI / 经典 Tk ─────────────────────────────┴─→ Agent → bootstrap.assemble_runtime
+Web → web/server.py → web/controller.py ───┤
+CLI ───────────────────────────────────────┴─→ Agent → bootstrap.assemble_runtime
                                                 │
                                           AgentRuntime
                                       ┌─────────┼──────────┐
@@ -33,10 +33,10 @@ CLI / 经典 Tk ─────────────────────�
 | `desktop/quick_actions.py` | 按可用宽度分配快捷按钮和“更多”菜单，复用同一操作与禁用状态 |
 | `desktop/bridge.py`、`desktop/viewer.py` | 在线程间传递审批请求，在主线程展示参数和补丁差异 |
 | `developer_config.py`、`desktop/settings.py`、`desktop/inspection.py` | 校验并应用开发选项，展示运行统计、工具状态和参数结构 |
-| `presentation/inspector.py` | 为 Qt 与经典 Tk 创建只读快照，核对轮次所属会话，区分单轮调用和运行累计 |
+| `presentation/inspector.py` | 为 Qt 创建只读快照，核对轮次所属会话，区分单轮调用和运行累计 |
 | [presentation/recovery.py](../src/deepseek_agent/presentation/recovery.py) | 统一判断是否可以恢复原问题，界面消费事件时再核对会话归属 |
-| `desktop/career.py`、`ui/` | Qt 与经典 Tk 分别实现简历、事实和报告窗口 |
-| `career/resume_selection.py`、`career/presentation.py` | 两种桌面界面共用的简历路径检查、确认复制、审阅状态和版本化证据展示 |
+| `desktop/career.py` | Qt 的简历、事实和报告窗口 |
+| `career/resume_selection.py`、`career/presentation.py` | 简历路径检查、确认复制、审阅状态和版本化证据展示 |
 | `web/static/` | 界面布局、按帧合并流式文本、渲染计划和审批窗口 |
 | `web/server.py` | 绑定回环地址，检查来源和临时凭据，分发静态资源、JSON 与 NDJSON |
 | `web/controller.py` | 串行化会话操作，投影允许展示的事件字段，匹配一次性审批决定 |
@@ -70,7 +70,7 @@ CLI / 经典 Tk ─────────────────────�
 
 - **执行步骤**。常规步数用尽后，模型仅能看到 `update_plan` 的定义。若收尾请求中混入其他工具，运行时会在写入历史前拒绝整批请求，避免计划已更新、实际操作却没有执行。
 - **运行日志**。可能改变外部状态的操作必须先写入开始记录。工具执行成功或结果未知时，等会话保存成功后才写入轮次结束记录。若保存失败，重启扫描仍能找到需要核对的操作。
-- **中断恢复**。桌面工作线程比较发送前后的结果对象，核对会话和工具记录，把恢复决定放入队列。Qt 和 Tk 分别管理输入框，切换会话后不会把旧问题填进新会话。
+- **中断恢复**。桌面工作线程比较发送前后的结果对象，核对会话和工具记录，把恢复决定放入队列。Qt 恢复输入前会核对当前会话，避免把旧问题填进新会话。
 
 [架构测试](../tests/test_architecture.py)检查整个 `runtime/` 的直接导入，并约束求职领域、用例、应用和存储协议对界面与数据库实现的依赖。新增界面或存储适配器时，在装配层接入。
 
@@ -87,7 +87,7 @@ CLI / 经典 Tk ─────────────────────�
 | 入口 | 配置 | 数据根目录 |
 | --- | --- | --- |
 | Qt 安装版和源码 Qt（Windows） | `%LOCALAPPDATA%\CareerTask\settings.json`，不加载项目 `.env` | `%LOCALAPPDATA%\CareerTask\workspaces\<工作区标识>\data` |
-| `web`、`cli`、`classic` | 进程环境变量和项目 `.env` | 项目下的 `data/`，不随 `AGENT_WORKSPACE` 改变 |
+| `web`、`cli` | 进程环境变量和项目 `.env` | 项目下的 `data/`，不随 `AGENT_WORKSPACE` 改变 |
 
 Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分别加载会话和档案，密钥与开发者选项仍共用。个人数据目录在 macOS 为 `~/Library/Application Support/CareerTask`，Linux 使用 `$XDG_DATA_HOME/career-task-agent`，默认 `~/.local/share/career-task-agent`。只有 Windows 使用当前用户的 DPAPI 保存 API Key，其他平台需在启动时填写。工作区不能与个人数据目录重叠，安装版还会检查程序目录。
 
@@ -99,7 +99,7 @@ Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分�
 
 `JsonSessionStore` 接管刚从磁盘解码的 JSON，省去一次消息树复制。直接调用底层存储的 `list_sessions()` 会读到共享缓存，内部调用方只读这些对象。`SessionCoordinator` 在恢复最近的会话时先复制缓存项，加载指定会话时直接接管独占消息。向应用返回当前会话时，`Session.snapshot()` 复制嵌套消息，复用不可变字符串和任务计划。
 
-Qt、经典 Tk、Web 和命令行通过 [`list_sessions(include_messages=False)`](developers.md#读取会话列表和修改标题) 刷新会话列表，避免复制所有历史正文。首次扫描或文件变化后，存储层仍需解析对应文件。运行时读取当前会话 ID、标题和计划时直接取单个字段。
+Qt、Web 和命令行通过 [`list_sessions(include_messages=False)`](developers.md#读取会话列表和修改标题) 刷新会话列表，避免复制所有历史正文。首次扫描或文件变化后，存储层仍需解析对应文件。运行时读取当前会话 ID、标题和计划时直接取单个字段。
 
 会话列表缓存使用设备号、文件标识、长度、修改时间和 `ctime` 判断文件是否变化。命中时只查询文件状态。未命中时从同一文件句柄取得状态和正文，解析后再与路径指向的文件核对。这样可以识别[另一个实例](developers.md#多个实例读取同一会话目录)用相同长度和修改时间的新文件替换旧文件的情况。
 
@@ -159,7 +159,7 @@ Windows 的 `scripts/start.cmd cli` 通过启动器选择解释器。等待期�
 
 Qt 侧栏只在删除成功后通知主窗口清理草稿。当前会话冲突时显示重新载入或另存入口，用户完成恢复后需要重新选择操作。
 
-删除其他会话时，Qt 和经典侧栏保留打开菜单时的列表条目和当前会话 ID。列表刷新或切换会话会使旧操作失效。确认后通过 `expected_session` 传递原条目，存储层检查完整 ID 和文件版本。短 ID 必须仍然唯一指向原条目。检测到冲突时抛出 `SessionListChangedError`，界面只刷新列表，不能对正在编辑的会话执行重载或另存。
+删除其他会话时，Qt 侧栏保留打开菜单时的列表条目和当前会话 ID。列表刷新或切换会话会使旧操作失效。确认后通过 `expected_session` 传递原条目，存储层检查完整 ID 和文件版本。短 ID 必须仍然唯一指向原条目。检测到冲突时抛出 `SessionListChangedError`，界面只刷新列表，不能对正在编辑的会话执行重载或另存。
 
 列表条目不复制消息。有文件标识时按文件元数据核对，无需重读正文。缺少文件标识时，读取会话时顺手计算文本摘要，仅在删除前重读目标文件核对。版本信息和摘要都不写入会话 JSON。最后一次核对与删除之间仍有时间差，不能保证跨进程原子删除。
 
@@ -209,13 +209,13 @@ Qt 的 `CareerReportDialog` 按完整报告比较刷新前后的内容，包括�
 
 ## 事件与入口兼容
 
-Qt 与经典 Tk 共用 `presentation/chat_runner.py` 中的 `AgentChatRunner`。Qt 工作线程通过队列传回事件，主线程由 `QTimer` 驱动界面更新与审批。关闭审批或取消任务不会授权工具。Qt 启动无需初始化 Tk 或浏览器服务。
+Qt 使用 `presentation/chat_runner.py` 中的 `AgentChatRunner`。Qt 工作线程通过队列传回事件，主线程由 `QTimer` 驱动界面更新与审批。关闭审批或取消任务不会授权工具。Qt 启动无需初始化浏览器服务。
 
 详情窗口和审批窗口共用 `desktop/viewer.py`。F11 切换时逐页记录横向与纵向的滚动位置。全屏扩大可见区域后，Qt 可能将原位置限制在新的滚动范围内。退出时，窗口根据滚动条的 `rangeChanged` 信号恢复受影响的位置，隐藏页签重新显示时也能恢复。用户主动滚动的方向保留新位置。窗口切换不改变审批决定或复制使用的原文。
 
 两个窗口共用 [ViewerSearch](../src/deepseek_agent/desktop/viewer_search.py)。查找只读取当前页签的 `QTextDocument`，从选区边界沿指定方向查找，必要时从另一端再查一次。只有命中时才移动编辑器光标。切换页签会清除上一次的提示，保留关键词和各页选区。查找栏单独处理回车和 Esc，审批仍由原窗口决定。
 
-`presentation/markdown.py` 在归一化换行前识别整条回复中的 JSON 对象或数组。自动生成的代码块用 `MarkdownBlock.text` 显示排版结果，用 `json_source` 引用完整回复。Qt 卡片只展示前几行，全屏和复制入口保留原文。Markdown 围栏里的 JSON 仍按普通代码段处理，复制时不会附带解释文字。经典 Tk 渲染器继续读取 `text`。
+`presentation/markdown.py` 在归一化换行前识别整条回复中的 JSON 对象或数组。自动生成的代码块用 `MarkdownBlock.text` 显示排版结果，用 `json_source` 引用完整回复。Qt 卡片只展示前几行，全屏和复制入口保留原文。Markdown 围栏里的 JSON 仍按普通代码段处理，复制时不会附带解释文字。
 
 Qt 对话页的工具入口直接引用历史中的参数和结果字符串，打开详情时才尝试排版。翻页重建入口时释放旧引用。助手和工具共用 `presentation/json_preview.py`，校验语法后只调整字符串外的空白，保留重复键、数字写法和转义。输入超过 131,072 个字符、嵌套超过 64 层或排版结果超过 524,288 个字符时，详情只展示原文。两个页签的“复制原文”均使用同一份源字符串，避免文本控件归一化换行。审批窗口继续使用独立的参数和差异审阅流程。
 

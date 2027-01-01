@@ -204,7 +204,7 @@ v0.4.1 卸载时的 **清除个人设置** 默认不勾选。只有勾选并确�
 | 位置 | 内容 |
 | --- | --- |
 | `%LOCALAPPDATA%\CareerTask\settings.json` | 模式、工作区、开发选项及当前 Windows 用户通过 DPAPI 保护的密钥。自定义指令以明文保存。 |
-| `%LOCALAPPDATA%\CareerTask\language.txt` | Qt、经典 Tk 和 Web 共用的语言偏好。 |
+| `%LOCALAPPDATA%\CareerTask\language.txt` | Qt 和 Web 共用的语言偏好。 |
 | `%LOCALAPPDATA%\CareerTask\usage.sqlite3` | Qt 按日期和模型汇总的本机 Token 用量。 |
 | `%LOCALAPPDATA%\CareerTask\workspaces` | 按工作区实际路径分开保存会话、项目、任务记录和求职档案。 |
 | `%LOCALAPPDATA%\CareerTask\logs` | 本地运行日志。 |

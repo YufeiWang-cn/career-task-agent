@@ -2,7 +2,7 @@
 
 [Windows 标准版](windows.md)　·　[源码启动](../README.md#给开发者)　·　[v0.4.1 发布说明](releases/v0.4.1.md)
 
-**v0.4.1 支持简体中文和 English。** 首次设置时在右上角切换，进入 Qt 工作台后在右下角“关于”旁切换。经典 Tk 和 Web 工作台从源码启动。参见[双语使用指南](desktop-zh.md) · [English guide](desktop-en.md)。
+**v0.4.1 支持简体中文和 English。** 首次设置时在右上角切换，进入 Qt 工作台后在右下角“关于”旁切换。Web 工作台从源码启动。参见[双语使用指南](desktop-zh.md) · [English guide](desktop-en.md)。
 
 ## 按系统下载 v0.4.1
 

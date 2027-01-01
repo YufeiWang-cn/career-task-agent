@@ -20,7 +20,7 @@ from deepseek_agent.career.domain import CareerDataError
 from deepseek_agent.career.use_cases import CareerUseCases
 
 
-UI_MODULES = ("ui", "desktop", "web", "cli", "gui_app", "presentation", "PySide6", "tkinter")
+UI_MODULES = ("desktop", "web", "cli", "presentation", "PySide6", "shiboken6")
 
 
 def direct_imports(source):
@@ -53,10 +53,10 @@ class ArchitectureTests(unittest.TestCase):
         source = (
             "from .. import career as impl\n"
             "from deepseek_agent import desktop\n"
-            "import tkinter as tk, deepseek_agent.ui\n"
+            "import PySide6 as qt, deepseek_agent.web\n"
         )
         self.assertEqual(list(direct_imports(source)), [
-            (1, "career"), (2, "desktop"), (3, "tkinter"), (3, "ui"),
+            (1, "career"), (2, "desktop"), (3, "PySide6"), (3, "web"),
         ])
 
     def test_run_context_is_immutable_and_isolated(self):

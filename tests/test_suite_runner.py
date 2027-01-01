@@ -1,4 +1,4 @@
-"""测试入口的回收线程、失败退出及真实 Tk→线程顺序回归。"""
+"""核对主线程运行约束、失败退出码和非空测试发现。"""
 
 import gc
 import io
@@ -16,11 +16,11 @@ RUNNER = Path(__file__).with_name("run_suite.py")
 
 
 class SuiteRunnerTests(unittest.TestCase):
-    def test_failure_is_preserved_and_gc_setting_is_restored(self):
+    def test_failure_is_preserved_without_changing_gc(self):
         before = gc.isenabled()
 
         def failure():
-            self.assertFalse(gc.isenabled())
+            self.assertEqual(gc.isenabled(), before)
             raise AssertionError("intentional failure")
 
         result = run_suite(
@@ -78,46 +78,3 @@ class SuiteRunnerTests(unittest.TestCase):
         self.assertIn("FAILED (failures=1)", result.stderr)
         empty = self.run_child("import unittest")
         self.assertEqual(empty.returncode, 2, empty.stderr)
-
-    def test_tk_cycles_are_collected_before_background_allocations(self):
-        result = self.run_child("""
-            import gc
-            import threading
-            import tkinter as tk
-            import unittest
-            import weakref
-            reference = None
-            destroyed_on = []
-            class Cycle:
-                def __init__(self, root):
-                    self.variable = tk.StringVar(master=root, value='probe')
-                    self.cycle = self
-                def __del__(self):
-                    destroyed_on.append(threading.get_ident())
-            class Probe(unittest.TestCase):
-                def test_01_destroy_gui(self):
-                    global reference
-                    root = tk.Tk()
-                    root.withdraw()
-                    try:
-                        value = Cycle(root)
-                        reference = weakref.ref(value)
-                    finally:
-                        root.destroy()
-                def test_02_start_worker(self):
-                    self.assertIsNone(reference())
-                    self.assertEqual(destroyed_on,[threading.get_ident()])
-                    observed = []
-                    def worker():
-                        observed.append(gc.isenabled())
-                        for _ in range(20000):
-                            value = []; value.append(value)
-                    thread = threading.Thread(target=worker)
-                    thread.start(); thread.join(5)
-                    self.assertFalse(thread.is_alive())
-                    self.assertEqual(observed,[False])
-        """)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Ran 2 tests", result.stderr)
-        self.assertNotIn("Tcl_AsyncDelete", result.stderr)
-        self.assertNotIn("main thread is not in main loop", result.stderr)
