@@ -92,6 +92,28 @@ class InstallationTests(unittest.TestCase):
                     install.previous_image(Path(test), arch)
                 self.assertEqual(run.call_args.args[0][-1], dmg)
 
+    def test_rehearsal_adds_the_matching_release_without_replacing_the_older_upgrade(self):
+        with tempfile.TemporaryDirectory() as test:
+            home = Path(test).resolve()
+            old = home / "original.dmg"
+            baseline = home / "CareerTask-0.4.1-macos-arm64.dmg"
+            with (
+                patch.object(install, "previous_image", return_value=old),
+                patch.dict(install.os.environ, CAREERTASK_BASELINE_041=""),
+            ):
+                self.assertEqual(install.upgrade_images(home, "arm64", "0.4.1"), [("0.3.0", old)])
+                install.os.environ["CAREERTASK_BASELINE_041"] = str(baseline)
+                with self.assertRaisesRegex(RuntimeError, "matching"):
+                    install.upgrade_images(home, "arm64", "0.4.2")
+                baseline.touch()
+                for arch, version in (("x86_64", "0.4.2"), ("arm64", "0.4.1")):
+                    with self.subTest(arch=arch, version=version), self.assertRaises(RuntimeError):
+                        install.upgrade_images(home, arch, version)
+                self.assertEqual(
+                    install.upgrade_images(home, "arm64", "0.4.2"),
+                    [("0.3.0", old), ("0.4.1", baseline)],
+                )
+
     def test_requires_retained_data_and_only_selected_preferences_missing(self):
         with tempfile.TemporaryDirectory() as test:
             paths = [Path(test) / name for name in ("settings.json", "language.txt", "usage.sqlite3")]

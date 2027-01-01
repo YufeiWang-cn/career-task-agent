@@ -12,6 +12,9 @@ on:
       - src/deepseek_agent/desktop/update_install.py
   workflow_call:
     inputs:
+      preview:
+        type: boolean
+        default: false
       architecture:
         type: string
         default: all
@@ -35,11 +38,12 @@ permissions:
 
 jobs:
   package:
-    # 准备发布的推送由 tests.yml 复用本任务并保留附件，避免再打包一次。
+    # 发布与候选验收由各自的调用方保留附件，避免同一推送重复构建。
     if: >-
       github.ref == 'refs/heads/master_wyf' &&
       (inputs.save_packages || github.event_name != 'push' ||
-       !startsWith(github.event.head_commit.message, 'build: 准备发布 v'))
+       (!startsWith(github.event.head_commit.message, 'build: 准备发布 v') &&
+        !startsWith(github.event.head_commit.message, 'ci: 验收候选安装包')))
     name: Windows · ${{ matrix.arch }}
     timeout-minutes: 35
     strategy:
@@ -62,6 +66,10 @@ jobs:
         with:
           python-version: '3.12'
           architecture: ${{ matrix.arch }}
+      - name: 准备独立候选版本和同架构正式版
+        if: inputs.preview
+        id: preview
+        run: python -I packaging/preview.py windows-${{ matrix.arch }}
       - name: 准备原生 Python 和 Qt
         run: |
           if ($env:RUNNER_ARCH -ne $env:TARGET_ARCH) { throw 'Unexpected runner architecture.' }
@@ -97,6 +105,9 @@ jobs:
             if ($child.ExitCode -ne 0) { throw "Uninstall check failed for $language." }
           }
       - name: 验证中英文安装、占用保护、应用内与手动升级、离屏启动、卸载及数据保留
+        env:
+          BASELINE: ${{ steps.preview.outputs.baseline }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
           $previous = foreach ($version in @('0.3.0', '0.2.2')) {
             $file = "CareerTask-Setup-$version.exe"
@@ -106,7 +117,10 @@ jobs:
           }
           $packages = @(Get-ChildItem -LiteralPath dist -Filter 'CareerTask-Setup-*.exe' -File)
           if ($packages.Count -ne 1) { throw 'Expected one Windows installer.' }
-          .\packaging\windows\test-install.ps1 -Installer $packages[0].FullName -Previous $previous
+          $options = @{}
+          if ($env:PREVIEW -eq 'true' -and -not $env:BASELINE) { throw 'Missing 0.4.1 baseline.' }
+          if ($env:BASELINE) { $options.Baseline041 = $env:BASELINE }
+          .\packaging\windows\test-install.ps1 -Installer $packages[0].FullName -Previous $previous @options
       - uses: actions/upload-artifact@v7
         if: inputs.save_packages
         with:

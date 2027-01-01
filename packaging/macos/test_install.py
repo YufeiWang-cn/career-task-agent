@@ -37,6 +37,21 @@ def previous_image(home: Path, arch: str) -> Path:
     return dmg
 
 
+def upgrade_images(home: Path, arch: str, release: str) -> list[tuple[str, Path]]:
+    """Keep the original upgrade path and optionally exercise the last stable DMG."""
+    images = [(PREVIOUS, previous_image(home, arch))]
+    # The rehearsal workflow verifies the published digest before passing this file.
+    baseline = os.environ.get("CAREERTASK_BASELINE_041")
+    if baseline:
+        dmg = Path(baseline)
+        if (not dmg.is_absolute() or dmg.is_symlink() or not dmg.is_file()
+                or dmg.name != f"CareerTask-0.4.1-macos-{arch}.dmg"
+                or tuple(map(int, release.split("."))) <= (0, 4, 1)):
+            raise RuntimeError("Expected a matching 0.4.1 DMG and a newer candidate")
+        images.append(("0.4.1", dmg))
+    return images
+
+
 def install(dmg: Path, bundle: Path, version: str, arch: str) -> None:
     from build import APP, BUNDLE_ID, mounted_image
 
@@ -144,18 +159,26 @@ def exercise(home: Path, arch: str, release: str, candidate: Path) -> None:
             or profile != home / "Library/Application Support/CareerTask"):
         raise RuntimeError("Unexpected home directory or Qt platform")
     bundle.parent.mkdir()
-    install(previous_image(home, arch), bundle, PREVIOUS, arch)
     workspace = home / "CareerTaskWorkspace"
-    expected = seed_data(profile, workspace)
-    # Finder upgrades replace the entire bundle instead of merging its contents.
-    bundle.rename(home / "previous.app")
-    install(candidate, bundle, release, arch)
-    verify_data(expected)
-    if read_profile(profile).workspace != workspace:
-        raise RuntimeError("Upgraded profile is unreadable")
-    print("Upgrade retained settings, language, usage, chat, profile, logs and résumé")
-    check_removal(bundle, profile, release, expected, clear=False)
-    verify_data(expected)
+    expected = None
+    for version, image in upgrade_images(home, arch, release):
+        install(image, bundle, version, arch)
+        if expected is None:
+            expected = seed_data(profile, workspace)
+        else:
+            verify_data(expected)
+        # Finder upgrades replace the entire bundle instead of merging its contents.
+        bundle.rename(home / f"previous-{version}.app")
+        install(candidate, bundle, release, arch)
+        verify_data(expected)
+        if read_profile(profile).workspace != workspace:
+            raise RuntimeError("Upgraded profile is unreadable")
+        print(f"Upgrade {version} -> {release} retained settings, language, usage, chat, "
+              "profile, logs and résumé", flush=True)
+        check_removal(bundle, profile, release, expected, clear=False)
+        verify_data(expected)
+    if expected is None:
+        raise RuntimeError("No previous DMG was tested")
     install(candidate, bundle, release, arch)
     verify_data(expected)
     check_removal(bundle, profile, release, expected, clear=True)

@@ -1,0 +1,31 @@
+name: 候选安装包验收（不发布）
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master_wyf]
+    paths:
+      - .github/workflows/*-packages.yml
+      - packaging/**
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: >-
+      github.ref == 'refs/heads/master_wyf' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ci: 验收候选安装包'))
+    uses: ./.github/workflows/windows-packages.yml
+    with:
+      preview: true
+      save_packages: true
+
+  desktop:
+    if: >-
+      github.ref == 'refs/heads/master_wyf' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ci: 验收候选安装包'))
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      preview: true
+      save_packages: true

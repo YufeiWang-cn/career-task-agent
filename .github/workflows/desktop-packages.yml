@@ -3,6 +3,9 @@ name: 构建桌面安装包
 on:
   workflow_call:
     inputs:
+      preview:
+        type: boolean
+        default: false
       platform:
         type: string
         default: all
@@ -81,6 +84,15 @@ jobs:
         with:
           python-version: '3.12'
           architecture: ${{ matrix.python_arch }}
+      - name: 准备独立候选版本和同架构正式版
+        if: inputs.preview
+        id: preview
+        run: python -I packaging/preview.py ${{ matrix.platform }}-${{ matrix.variant }}
+      - name: 确认上版安装包路径
+        if: inputs.preview
+        env:
+          BASELINE: ${{ steps.preview.outputs.baseline }}
+        run: test -s "$BASELINE"
       - name: 准备 Linux 桌面运行库
         if: runner.os == 'Linux'
         shell: bash
@@ -112,6 +124,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
+          CAREERTASK_BASELINE_041: ${{ steps.preview.outputs.baseline }}
         run: |
           python -I packaging/macos/test_build.py
           python -I packaging/macos/build.py --arch ${{ matrix.arch }}
@@ -127,6 +140,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           VARIANT: ${{ matrix.variant }}
+          CAREERTASK_BASELINE_041: ${{ steps.preview.outputs.baseline }}
         run: bash packaging/linux/check-distributions.sh
       - uses: actions/upload-artifact@v7
         if: inputs.save_packages

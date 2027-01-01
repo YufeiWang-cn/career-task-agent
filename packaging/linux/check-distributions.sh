@@ -7,17 +7,32 @@ files=("$PWD"/dist/CareerTask-*-linux-"$VARIANT".deb)
 [[ ${#files[@]} == 1 && -f ${files[0]} ]]
 candidate=${files[0]}
 
+# The rehearsal workflow verifies the published digest before passing this file.
+# A real upgrade must not fall through to the same-version fixture in test-upgrade.sh.
+baseline=${CAREERTASK_BASELINE_041:-}
+if [[ -n $baseline ]]; then
+    [[ $baseline == /* && -f $baseline && ! -L $baseline ]]
+    [[ ${baseline##*/} == "CareerTask-0.4.1-linux-$VARIANT.deb" ]]
+    [[ $(dpkg-deb --field "$baseline" Version) == 0.4.1 ]]
+    dpkg --compare-versions "$(dpkg-deb --field "$candidate" Version)" gt 0.4.1
+fi
+
 check_image() {
-    echo "::group::Upgrade $VARIANT on $1"
-    docker run --rm --platform "linux/$ARCH" -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT \
-        -v "$PWD/packaging/linux/test-upgrade.sh:/check.sh:ro" \
-        -v "$candidate:/input/candidate.deb:ro" -v "$2:/input/previous.deb:ro" \
-        "$1" bash /check.sh
-    echo "::endgroup::"
+    local prior
+    local sources=("$2")
+    if [[ -n $baseline ]]; then sources+=("$baseline"); fi
+    for prior in "${sources[@]}"; do
+        echo "::group::Upgrade $VARIANT on $1 from ${prior##*/}"
+        docker run --rm --platform "linux/$ARCH" -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT \
+            -v "$PWD/packaging/linux/test-upgrade.sh:/check.sh:ro" \
+            -v "$candidate:/input/candidate.deb:ro" -v "$prior:/input/previous.deb:ro" \
+            "$1" bash /check.sh
+        echo "::endgroup::"
+    done
 }
 
 if [[ $VARIANT == amd64 || $VARIANT == jammy-arm64 ]]; then
-    echo "No published package for this glibc. Use an earlier-version fixture."
+    echo "The 0.3.0 build requires newer glibc. Retain the earlier-version fixture."
     check_image ubuntu:22.04 "$candidate"
     check_image debian:12-slim "$candidate"
 fi
