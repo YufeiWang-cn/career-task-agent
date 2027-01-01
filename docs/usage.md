@@ -2,24 +2,24 @@
 
 ## 选择使用方式
 
-当前桌面源码支持切换简体中文和 English。[查看桌面截图与启动步骤](desktop-zh.md)。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
+[v0.4.0 标准安装包](desktop-packages.md)默认使用 Qt，支持切换简体中文和 English。经典 Tk 和 Web 工作台从源码启动，与 Qt 共享本机语言偏好。[查看桌面截图与启动步骤](desktop-zh.md)。从源码启动时，所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
 
 | 使用方式 | 启动与配置 |
 | --- | --- |
-| [Windows 安装版](windows.md) | 打开“职行助手”，按窗口提示填写密钥、选择工作区和模式，无需另装 Python。 |
-| 源码运行 Qt 桌面端 | 在项目根目录执行 `python -m pip install -e ".[desktop]"`，然后执行 `python main.py`。与安装版共用 Qt 界面和本机设置。 |
+| [Windows 安装版](windows.md)、[Mac 和 Linux 安装版](desktop-platforms.md) | 打开“职行助手”，按窗口提示填写密钥、选择工作区和模式，无需另装 Python。 |
+| 源码运行 Qt 桌面端 | 按上方的分平台说明安装 Qt，其余系统在项目根目录执行 `python -m pip install -e ".[desktop]"`。然后执行 `python main.py`。与安装版共用 Qt 界面和本机设置。 |
 | 开发者入口 | 用 `python main.py cli`、`python main.py web` 或 `python main.py classic` 分别启动命令行、浏览器工作台或经典 Tk 桌面端。通过环境变量或项目根目录的 `.env` 配置。经典桌面端需要 Tk。 |
 | 在自己的程序中调用 | 见 [Python API 与离线示例](developers.md)。 |
 
 ### 卸载标准版
 
-**macOS 和 Linux** 可从启动设置或工作台的“关于”打开[卸载选项](desktop-platforms.md#卸载时选择是否清除个人设置)。只有勾选“清除个人设置”并成功卸载后才清理。直接通过系统移除应用会保留设置。已发布的 v0.3.0 尚无此选项。
+**macOS 和 Linux** 在 v0.4.0 中可从启动设置或工作台的“关于”打开[卸载选项](desktop-platforms.md#卸载时选择是否清除个人设置)。只有勾选“清除个人设置”并成功卸载后才清理。直接通过系统移除应用会保留设置。已发布的 v0.3.0 尚无此选项。
 
 #### Windows
 
-从本版源码构建的 Windows 安装程序支持卸载时选择 **清除个人设置**，默认不勾选。先退出应用，在 Windows 的“已安装的应用”中选择 CareerTask Agent，按向导继续。只有勾选并确认卸载才会清除设置。取消卸载、静默卸载或覆盖升级均保留设置。已发布的 v0.3.0 安装包没有这个选项。
+v0.4.0 Windows 安装程序支持卸载时选择 **清除个人设置**，默认不勾选。先退出应用，在 Windows 的“已安装的应用”中选择 CareerTask Agent，按向导继续。只有勾选并确认卸载，且卸载程序检查到主程序已移除时，才会清除设置。取消卸载、静默卸载或覆盖升级均保留设置。已发布的 v0.3.0 安装包没有这个选项。
 
-- 清除范围限于 `%LOCALAPPDATA%\CareerTask` 下的 `settings.json` 和 `language.txt`，包括本机保存的 API 密钥、模式、工作区路径、开发者选项和语言偏好。密钥仍可在 DeepSeek 平台使用。Qt 源码版与安装版共用设置，经典 Tk 也共用语言偏好。
+- 清除范围限于 `%LOCALAPPDATA%\CareerTask` 下的 `settings.json` 和 `language.txt`，包括本机保存的 API 密钥、模式、工作区路径、开发者选项和语言偏好。密钥仍可在 DeepSeek 平台使用。Qt 源码版与安装版共用设置，经典 Tk 和 Web 工作台也共用语言偏好。
 - 无论是否勾选，会话、求职档案、用量记录、日志、简历和工作区文件均保留。清除设置后重新安装，填写密钥并选择原工作区和模式即可找回对应会话。
 
 ### Qt 桌面端

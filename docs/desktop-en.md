@@ -2,7 +2,7 @@
 
 [Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases) · [Installation guide](desktop-packages.md)
 
-CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The current source supports English and Simplified Chinese (简体中文).** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
+CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The v0.4.0 Qt app supports English and Simplified Chinese (简体中文) whether installed or run from source.** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
 [![Career workspace in English showing the library search project and the language button at bottom right](images/desktop-en.png)](images/desktop-en.png)
 
@@ -16,13 +16,13 @@ Wait for the current task to finish before switching.
 | --- | --- | --- |
 | Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt and Tk share your local preference. |
 | Classic Tk (source only) | **English** or **中文** next to **Find** at the top. | Reopen the other app to pick up the shared preference. |
-| [Optional Web workspace](workbench.md) (local development build) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the shared Qt and Tk preference at startup. Finish the current task and any approvals before switching. |
+| [Optional Web workspace](workbench.md) (source only) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the shared Qt and Tk preference at startup. Finish the current task and any approvals before switching. |
 
 The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system.
 
 ## Balance and token usage
 
-**Available in the current Qt source build.** The top right of the workspace shows the DeepSeek balance for the configured API key. Select **Balance · Usage** to see top-ups, grants and the last update time. **Account ↗** opens the [DeepSeek platform](https://platform.deepseek.com/) in your default browser. Sign in there if needed. The link never contains your API key. Check that the signed-in account owns the key you use in CareerTask.
+**Available in the v0.4.0 Qt app.** The top right of the workspace shows the DeepSeek balance for the configured API key. Select **Balance · Usage** to see top-ups, grants and the last update time. **Account ↗** opens the [DeepSeek platform](https://platform.deepseek.com/) in your default browser. Sign in there if needed. The link never contains your API key. Check that the signed-in account owns the key you use in CareerTask.
 
 [![Local token usage showing date and model filters, input and output tokens, and each day's share](images/usage-en.png)](images/usage-en.png)
 
@@ -33,17 +33,21 @@ The screenshots use fictional balances and usage. CareerTask checks the [balance
 - Each model call with a [reported token count](https://api-docs.deepseek.com/quick_start/token_usage/) counts once. One question may require multiple calls. Estimates and missing reports from interrupted streams are excluded.
 - The local totals combine all keys and workspaces used in this Qt app. The profile's `usage.sqlite3` stores daily totals per requested model, without keys or message content. It cannot reconstruct earlier history or activity on other devices or clients. Use DeepSeek for account-wide billing.
 
+## Get the bilingual app
+
+[Download v0.4.0 and its SHA-256 file](../README.en.md#download-v040). Choose one package for your [system and processor](#choose-an-installer). The installer includes Qt and Python. [Run from source](#run-from-source) for classic Tk or the Web workspace. The updater lists official releases only.
+
+The v0.4.0 Mac packages target macOS 13 or later. This release adds native Windows 11 ARM64 and a Linux ARM64 package for Ubuntu 22.04 and Debian 12. **The older v0.3.0 installers lack language switching.** Their Mac downloads require macOS 15. Do not use those images on macOS 13 or 14.
+
 ## Get the bilingual preview
 
-**The public v0.3.0 installers do not include language switching.** [Run from source](#run-from-source) or use a preview package supplied by the maintainer. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing. The in-app updater lists official releases only.
-
-The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. Do not use those images on macOS 13 or 14. Native Windows ARM64 and the additional Linux ARM64 package for older systems are also preview builds.
+If the maintainer offers a preview, [check the package and build](#choose-a-preview-package) before installing.
 
 ## Run from source
 
 [Download the master_wyf ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) and extract it. Open the project root and use a fresh Python 3.12 environment.
 
-- **Windows 10/11 and standard Linux targets** can use `python -m pip install -e ".[desktop]"`. Use native ARM64 Python on Windows ARM64.
+- **Windows 10/11 x64, Windows 11 ARM64 and standard Linux targets** can use `python -m pip install -e ".[desktop]"`. Use native ARM64 Python on Windows ARM64.
 - **On the systems below**, run `python -m pip install -e .` and then the matching command. These builds need a specific Qt version. Keep `.[desktop]` out of this environment.
 
 | System | Qt dependencies |
@@ -51,20 +55,24 @@ The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. D
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. Classic Tk requires Tk and a [separate configuration](usage.md). Run `python main.py classic --career` for Career mode.
+Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. Classic Tk requires Tk and a [separate configuration](usage.md). Run `python main.py classic --career` for Career mode. The [Web workspace](workbench.md) uses the same source configuration. Run `python main.py web` for General or `python main.py web --career` for Career.
 
-## Choose a preview package
+## Choose an installer
 
 | Device | Package | How to install |
 | --- | --- | --- |
-| Windows 10/11 x64 | Setup EXE | Run setup as the current user. Choose the folder and optional desktop shortcut. |
-| Windows on ARM64 | Setup EXE ending in `-arm64.exe` | Use the native package on ARM64 Windows. |
+| Windows 10 (1809+) or 11 x64 | Setup EXE | Run setup as the current user. Choose the folder and optional desktop shortcut. |
+| Windows 11 on ARM64 | Setup EXE ending in `-arm64.exe` | Use the native package on ARM64 Windows. |
 | macOS 13 or later | DMG for Intel x86_64 or Apple Silicon arm64 | Drag CareerTask to Applications. Hardware and minimum-OS verification are separate. |
 | Ubuntu 22.04/24.04 or Debian 12/13 x64 | amd64 DEB | Open the DEB with your software installer. |
 | Ubuntu 22.04 or Debian 12 ARM64 | jammy-arm64 DEB | Use the build for older system libraries. |
 | Ubuntu 24.04 or Debian 13 ARM64 | arm64 DEB | Use the standard ARM64 package. |
 
-Windows installers are unsigned. The Mac app is not notarized. Compare the downloaded file with the matching SHA-256 from the same trusted build. If the file differs or its origin is unclear, stop. The compatibility matrix describes targets and validation methods. A successful build alone does not establish support on every desktop.
+Windows installers are unsigned. The Mac app is not notarized. Compare the downloaded file with the matching SHA-256 from the same trusted build. If the file differs or its origin is unclear, stop. The compatibility matrix describes targets and validation methods. See the [release notes](releases/v0.4.0.md) and build records for the scope of testing.
+
+## Choose a preview package
+
+Use the [same system and processor table](#choose-an-installer) for previews. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing.
 
 ## Start a conversation
 
@@ -88,7 +96,12 @@ Use **Settings → Developer mode** for tool loading, model budgets and custom i
 
 **Check for updates** reads official GitHub release information. It does not install software automatically. If rate-limited, open the official release page manually. Temporary previews do not appear in the updater.
 
-Keep a copy of unsent drafts, quit the app and back up your workspace and profile. Install the same package family over the existing installation. On Mac replace the app in Applications. On Linux use the matching DEB through the software installer. Use Windows Installed apps, move the Mac app to Trash, or remove the Linux package through the software manager to uninstall.
+Keep a copy of unsent drafts, quit the app and back up your workspace and profile. Install the same package family over the existing installation. On Mac replace the app in Applications. On Linux use the matching DEB through the software installer. On Windows, run the installer.
+
+In v0.4.0, **Clear personal settings** is unchecked by default. Chats, career profiles, usage history, logs and workspace files remain in either case.
+
+- On [Windows](windows.md#更新与卸载), select Uninstall in Installed apps. If you opt in, the uninstaller clears the locally saved API key, mode, workspace path, developer settings and language preference after confirming removal of the executable.
+- On [Mac and Linux](desktop-platforms.md#optional-settings-cleanup-during-uninstall), open **Uninstall options** in the installed app's startup settings or About. Settings are cleared only if you opt in and the app confirms successful removal. Cancelling, denying authorization, dragging the app directly to Trash or using the software manager keeps settings.
 
 | System | Standard profile |
 | --- | --- |
@@ -96,4 +109,4 @@ Keep a copy of unsent drafts, quit the app and back up your workspace and profil
 | macOS | `~/Library/Application Support/CareerTask` |
 | Linux | `$XDG_DATA_HOME/career-task-agent` or `~/.local/share/career-task-agent` |
 
-Keep the profile and workspace separate from program files. Removing the application is not a request to erase either. Keep backups private.
+Keep the profile and workspace separate from program files. Keep backups private.

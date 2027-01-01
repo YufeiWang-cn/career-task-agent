@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [English](desktop-en.md) · [系统与构建矩阵](desktop-platforms.md) · [已发布版本安装指南](desktop-packages.md) · [正式版下载](https://github.com/YufeiWang-cn/career-task-agent/releases)
 
-用职行助手整理求职经历、审阅简历，或在本地工作区分析项目、确认文件修改。**当前源码支持简体中文和 English**。下次启动时会记住你的选择，原始资料、简历和会话保留原文。
+用职行助手整理求职经历、审阅简历，或在本地工作区分析项目、确认文件修改。**v0.4.0 的 Qt 安装版和源码版都支持简体中文和 English**。下次启动时会记住你的选择，原始资料、简历和会话保留原文。
 
 [![中文求职工作台，按图书馆项目经历补充简历中的测试规模](images/desktop-zh.png)](images/desktop-zh.png)
 
@@ -14,13 +14,13 @@
 | --- | --- | --- |
 | 标准 Qt | 首次设置页右上角，或工作台右下角“关于”旁。点 **English / 中文** 切至英文，点 **简体中文** 切回。 | 和经典 Tk 共享本机当前用户的选择。 |
 | 经典 Tk（源码） | 顶部“查找”左侧的 **English** 或 **中文**。 | 和 Qt 共享，重新打开另一个窗口时生效。 |
-| [可选 Web 工作台](workbench.md)（本地开发版） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt、Tk 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
+| [可选 Web 工作台](workbench.md)（源码） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt、Tk 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
 
 Windows 安装向导的语言用于安装和卸载，应用内可单独选择。系统文件对话框跟随操作系统。
 
 ## 余额与 Token 用量
 
-**适用于当前源码的 Qt 标准版。** 进入工作台后，右上角显示当前 API Key 对应的 DeepSeek 余额。点 **余额 · 用量** 查看充值余额、赠金和上次更新时间。点 **账户 ↗** 用默认浏览器打开 [DeepSeek 开放平台](https://platform.deepseek.com/)。需要时在官网登录，应用不会把密钥放进链接。请核对浏览器登录的账号与密钥所属账号是否一致。
+**适用于 v0.4.0 的 Qt 标准版。** 进入工作台后，右上角显示当前 API Key 对应的 DeepSeek 余额。点 **余额 · 用量** 查看充值余额、赠金和上次更新时间。点 **账户 ↗** 用默认浏览器打开 [DeepSeek 开放平台](https://platform.deepseek.com/)。需要时在官网登录，应用不会把密钥放进链接。请核对浏览器登录的账号与密钥所属账号是否一致。
 
 [![本机 Token 用量窗口，显示日期筛选、模型选择、输入输出和每日用量占比](images/usage-zh.png)](images/usage-zh.png)
 
@@ -33,15 +33,15 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 
 ## 获取双语版
 
-**已发布的 v0.3.0 安装包不含语言切换。** 可以[从源码启动](#从源码启动)，也可以使用维护者提供的预览包。预览包可能沿用相同版本号，请核对构建提交和同批 SHA-256。应用内“检查更新”仅显示正式发布。
+[下载 v0.4.0 安装包和 SHA-256](../README.md#下载-v040)，按[系统与处理器](#选择安装包)选一份。安装后直接使用 Qt，无需另装 Python。经典 Tk 和 Web 工作台需[从源码启动](#从源码启动)。应用内“检查更新”仅显示正式发布。
 
-已发布的 v0.3.0 Mac 版依赖的动态库要求 macOS 15，请勿在 macOS 13 或 14 使用旧版。Windows ARM64 和旧系统适用的 Linux ARM64 安装包也只在预览构建中提供。
+两款 Mac 包均以 macOS 13 为最低目标。v0.4.0 新增 Windows 11 原生 ARM64 包，以及适用于 Ubuntu 22.04、Debian 12 的 Linux ARM64 包。**旧版 v0.3.0 安装包不含语言切换。** 旧版 Mac 包要求 macOS 15，请勿在 macOS 13 或 14 使用。
 
 ## 从源码启动
 
 [下载 master_wyf 源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) 并解压。打开项目根目录，在独立的 Python 3.12 环境中选择对应方式安装依赖。
 
-- **Windows 10/11 和常规 Linux 环境**可执行 `python -m pip install -e ".[desktop]"`。Windows ARM64 请使用原生 ARM64 Python。
+- **Windows 10/11 x64、Windows 11 ARM64 和常规 Linux 环境**可执行 `python -m pip install -e ".[desktop]"`。Windows ARM64 请使用原生 ARM64 Python。
 - **下表中的系统**先执行 `python -m pip install -e .`，再执行对应的一行。这里使用特定版本的 Qt，请勿同时安装 `.[desktop]`。
 
 | 系统 | Qt 依赖 |
@@ -49,20 +49,24 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。经典 Tk 另需 Tk 和[源码配置](usage.md)，用 `python main.py classic --career` 启动求职模式。
+执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。经典 Tk 另需 Tk 和[源码配置](usage.md)，用 `python main.py classic --career` 启动求职模式。[Web 工作台](workbench.md)使用相同的源码配置。运行 `python main.py web` 进入通用模式，运行 `python main.py web --career` 进入求职模式。
 
-## 选择预览安装包
+## 选择安装包
 
 | 目标系统 | 安装包 |
 | --- | --- |
-| Windows 10/11 x64 | 标准 Setup EXE，按当前用户安装，可选安装目录和桌面快捷方式 |
-| Windows ARM64 | 名称以 `-arm64.exe` 结尾的 Setup EXE |
+| Windows 10（1809 起）/ 11 x64 | 标准 Setup EXE，按当前用户安装，可选安装目录和桌面快捷方式 |
+| Windows 11 ARM64 | 名称以 `-arm64.exe` 结尾的 Setup EXE |
 | macOS 13 起 | Intel 选 x86_64，Apple 芯片选 arm64，打开 DMG 后拖入“应用程序” |
 | Ubuntu 22.04/24.04、Debian 12/13 x64 | amd64 DEB，用系统软件安装器打开 |
 | Ubuntu 22.04、Debian 12 ARM64 | jammy-arm64 DEB，用系统软件安装器打开 |
 | Ubuntu 24.04、Debian 13 ARM64 | arm64 DEB，用系统软件安装器打开 |
 
-Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来源和同批 SHA-256。校验不符或不确定来源时停止安装。表中列出适配目标，实测范围应以对应构建记录为准。
+Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来源和同批 SHA-256。校验不符或不确定来源时停止安装。表中列出适配目标，实测范围见[发布说明](releases/v0.4.0.md)和对应构建记录。
+
+## 选择预览安装包
+
+如需尝试维护者提供的预览包，请按[上表](#选择安装包)选择系统和架构。预览包可能与正式版同号，请核对构建提交和同批 SHA-256。
 
 ## 选择语言与模式
 
@@ -86,7 +90,12 @@ Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来�
 
 “检查更新”只检查 GitHub 正式发布，预览包不会出现在更新列表。遇到限流可手动查看发布页。保存未发送草稿，退出程序，备份工作区和个人数据后再安装相同类型的新版。Windows 使用安装向导，Mac 替换应用，Linux 用软件安装器升级对应的 DEB。
 
-卸载时，在 Windows“已安装的应用”中选择卸载，在 Mac 将应用移到废纸篓，在 Linux 软件管理器移除软件包。单独保留个人数据和工作区。标准版数据位置如下。
+v0.4.0 卸载时默认不勾选 **清除个人设置**。卸载会保留会话、求职档案、用量记录、日志和工作区文件。
+
+- [Windows](windows.md#更新与卸载) 在“已安装的应用”中选择卸载。勾选后，卸载程序确认主程序已移除时，才会清除本机保存的密钥、模式、工作区路径、开发者设置和语言偏好。
+- [Mac 和 Linux](desktop-platforms.md#卸载时选择是否清除个人设置) 在已安装应用的启动设置或“关于”中打开 **卸载选项**。只有勾选并确认系统卸载成功后才会清理设置。取消、授权失败、直接把应用移到废纸篓或从软件管理器移除软件包都会保留设置。
+
+请将个人数据和工作区与程序目录分开，妥善保管备份。标准版数据位置如下。
 
 | 系统 | 个人数据目录 |
 | --- | --- |
