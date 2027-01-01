@@ -1,0 +1,157 @@
+"""Exercise package verification and draft recovery without GitHub access."""
+
+import hashlib
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("release.py"))
+assert spec is not None and spec.loader is not None
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+VERSION = "0.4.1"
+TAG = "v" + VERSION
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.notes = self.root / "notes.md"
+        self.notes.write_text("发布说明\nRelease notes\n", encoding="utf-8")
+        self.manifest = {}
+        self.assets = []
+        for platform, name in release.packages(VERSION).items():
+            folder = self.root / ("CareerTask-" + platform)
+            folder.mkdir()
+            binary, checksum = folder / name, folder / (name + ".sha256")
+            binary.write_bytes(name.encode("ascii"))
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            checksum.write_text(f"{digest}  {name}\n", encoding="ascii")
+            for path in (binary, checksum):
+                sha = hashlib.sha256(path.read_bytes()).hexdigest()
+                self.manifest[path] = sha
+                self.assets.append(dict(name=path.name, size=path.stat().st_size,
+                                        digest="sha256:" + sha, state="uploaded"))
+        self.draft = dict(
+            id=42, tag_name=TAG, draft=True, prerelease=False, body=self.notes.read_text("utf-8"),
+            name=f"职行助手 CareerTask Agent {TAG} · 双语桌面 / Bilingual Desktop",
+            author={"login": "github-actions[bot]"}, html_url=release.BASE + "/tag/untagged-abc",
+            assets=self.assets[:-1],
+        )
+
+    def resume(self):
+        release.publish(TAG, self.notes, self.manifest, resume=True)
+
+    def test_creation_uses_returned_id_without_relying_on_a_second_list_read(self):
+        complete = dict(self.draft, assets=self.assets)
+        with (
+            patch.object(release, "api", side_effect=[[], complete]) as read,
+            patch.object(release, "write_api", return_value=self.draft) as create,
+            patch.object(release, "upload") as upload,
+            patch.object(release, "update_release", return_value=dict(complete, draft=False)),
+        ):
+            release.publish(TAG, self.notes, self.manifest)
+            create.assert_called_once()
+            upload.assert_called_once()
+            self.assertEqual(read.call_args.args, ("releases/42",))
+
+    def test_resume_only_accepts_a_direct_tooling_only_follow_up(self):
+        head, target = "a" * 40, "b" * 40
+        allowed = "packaging/release.py\n.github/workflows/tests.yml\n"
+        with patch.object(release, "api", return_value={"sha": target}):
+            with patch.object(release.subprocess, "check_output", side_effect=[head+" "+target, allowed]):
+                self.assertEqual(release.resume_target(TAG, head), target)
+            for parent, paths in (("c" * 40, allowed), (target, allowed + "src/app.py")):
+                with patch.object(release.subprocess, "check_output", side_effect=[head+" "+parent, paths]):
+                    with self.assertRaises(RuntimeError):
+                        release.resume_target(TAG, head)
+
+    def test_resume_rejects_missing_ambiguous_unrelated_or_corrupt_drafts(self):
+        draft = self.draft
+        cases = {
+            "absent": [],
+            "wrong tag": [dict(draft, tag_name="v0.3.0")],
+            "ambiguous": [draft, dict(draft, id=43)],
+            "author": [dict(draft, author={"login": "another-user"})],
+            "public": [dict(draft, draft=False)],
+            "title": [dict(draft, name="different")],
+            "notes": [dict(draft, body="different")],
+            "duplicate file": [dict(draft, assets=self.assets[:1] * 2)],
+            "partial file": [dict(draft, assets=[dict(self.assets[0], state="starter")])],
+            "corrupt": [dict(draft, assets=[dict(self.assets[0], digest="sha256:" + "0" * 64)])],
+        }
+        for case, releases in cases.items():
+            with (
+                self.subTest(case=case),
+                patch.object(release, "api", return_value=releases),
+                patch.object(release, "upload") as upload,
+                patch.object(release, "update_release") as update,
+            ):
+                with self.assertRaises(RuntimeError):
+                    self.resume()
+                upload.assert_not_called()
+                update.assert_not_called()
+
+    def test_resume_uploads_only_missing_file_and_rechecks_before_publication(self):
+        fresh = dict(self.draft, assets=self.assets)
+        public = dict(fresh, draft=False, html_url=release.BASE + "/tag/" + TAG)
+        missing = list(self.manifest)[-1]
+
+        def api(path):
+            if path.startswith("releases?"):
+                return [self.draft]
+            self.assertEqual(path, "releases/42")
+            upload.assert_called_once_with(self.draft, missing)
+            update.assert_not_called()
+            return fresh
+
+        with (
+            patch.object(release, "api", side_effect=api),
+            patch.object(release, "upload") as upload,
+            patch.object(release, "update_release", return_value=public) as update,
+        ):
+            self.resume()
+            update.assert_called_once_with(fresh, TAG)
+
+    def test_changed_digest_after_upload_blocks_publication(self):
+        assets = [*self.assets[:-1], dict(self.assets[-1], digest="sha256:" + "0" * 64)]
+        fresh = dict(self.draft, assets=assets)
+        with (
+            patch.object(release, "api", side_effect=[[self.draft], fresh]),
+            patch.object(release, "upload") as upload,
+            patch.object(release, "update_release") as update,
+        ):
+            with self.assertRaises(RuntimeError):
+                self.resume()
+            upload.assert_called_once()
+            update.assert_not_called()
+
+    def test_rejects_missing_checksum_wrong_digest_and_extra_file(self):
+        binary, checksum = list(self.manifest)[:2]
+        original = checksum.read_bytes()
+        checksum.unlink()
+        with self.assertRaises(RuntimeError):
+            release.verify_files(self.root, VERSION)
+        checksum.write_text(f"{'0' * 64}  {binary.name}\n", encoding="ascii")
+        with self.assertRaises(RuntimeError):
+            release.verify_files(self.root, VERSION)
+        checksum.write_bytes(original)
+        (binary.parent / "unexpected.txt").touch()
+        with self.assertRaises(RuntimeError):
+            release.verify_files(self.root, VERSION)
+
+    def test_rejects_success_for_another_commit(self):
+        run = dict(id=7, head_sha="a" * 40, head_branch=release.BRANCH,
+                   event="push", conclusion="success")
+        with patch.object(release, "api", return_value={"workflow_runs": [run]}):
+            with self.assertRaises(RuntimeError):
+                release.accepted_run("b" * 40)
+
+
+if __name__ == "__main__":
+    unittest.main()

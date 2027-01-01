@@ -7,8 +7,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+from http.client import HTTPSConnection
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "YufeiWang-cn/career-task-agent"
@@ -122,40 +125,102 @@ def make_notes(version, sha, run_id, manifest):
     return text.rstrip() + "\n\n" + "\n".join(rows) + "\n~~~\n"
 
 
-def publish(tag, notes, manifest):
+def write_api(method, path, **fields):
+    return json.loads(subprocess.check_output(
+        ["gh", "api", "--method", method, f"repos/{REPO}/{path}", "--input", "-"],
+        input=json.dumps(fields).encode(),
+    ))
+
+
+def upload(draft, path):
+    # Draft browser URLs can be temporary. Use the returned upload endpoint,
+    # restricted to this repository and release, without following redirects.
+    endpoint = f"/repos/{REPO}/releases/{draft['id']}/assets"
+    require(draft["upload_url"].split("{")[0] == "https://uploads.github.com" + endpoint,
+            "Unexpected release upload endpoint")
+    connection = HTTPSConnection("uploads.github.com", timeout=180)
+    try:
+        with path.open("rb") as stream:
+            connection.request("POST", endpoint + "?name=" + quote(path.name, safe=""), stream, {
+                "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(path.stat().st_size),
+                "User-Agent": "CareerTask-release",
+            })
+        with connection.getresponse() as response:
+            require(response.status == 201, f"Upload failed for {path.name}: HTTP {response.status}")
+            require(json.load(response)["name"] == path.name, "Unexpected uploaded asset name")
+    finally:
+        connection.close()
+
+
+def update_release(draft, tag):
+    return write_api("PATCH", f"releases/{draft['id']}", tag_name=tag, draft=False,
+                     prerelease=False, make_latest="true")
+
+
+def publish(tag, notes, manifest, *, resume=False):
+    title = f"职行助手 CareerTask Agent {tag} · 双语桌面 / Bilingual Desktop"
+    text = notes.read_text(encoding="utf-8")
     existing = [r for r in api("releases?per_page=100") if r["tag_name"] == tag]
-    if not existing:
-        subprocess.run(["gh", "release", "create", tag, "--repo", REPO, "--draft", "--verify-tag",
-                        "--title", f"职行助手 CareerTask Agent {tag} · 双语桌面 / Bilingual Desktop",
-                        "--notes-file", notes], check=True)
-        existing = [r for r in api("releases?per_page=100") if r["tag_name"] == tag]
-    require(len(existing) == 1, "Expected exactly one draft")
+    if not existing and not resume:
+        # Use the creation response directly. A list read immediately after a
+        # successful POST may not include the new draft yet.
+        existing = [write_api("POST", "releases", tag_name=tag, name=title, body=text, draft=True)]
+    require(len(existing) == 1, f"Expected exactly one release for {tag}, found {len(existing)}")
     draft = existing[0]
-    require(draft["draft"] and draft["author"]["login"] == "github-actions[bot]"
-            and draft["body"].splitlines() == notes.read_text(encoding="utf-8").splitlines(),
-            "Refusing to edit a public or unrelated release")
     expected = {p.name: (p.stat().st_size, "sha256:" + digest) for p, digest in manifest.items()}
-    for asset in draft["assets"]:
-        require(asset["name"] in expected
-                and expected[asset["name"]] == (asset["size"], asset["digest"]),
-                "Draft contains an unrelated or mismatched asset")
-    present = {a["name"] for a in draft["assets"]}
+
+    def checked_assets(item):
+        require(item["draft"] and item["id"] == draft["id"] and item["tag_name"] == tag
+                and item["author"]["login"] == "github-actions[bot]" and item["name"] == title
+                and item["body"].splitlines() == text.splitlines(),
+                "Refusing to edit a public or unrelated release")
+        present = set()
+        for asset in item["assets"]:
+            name = asset["name"]
+            require(name not in present and name in expected and asset["state"] == "uploaded"
+                    and expected[name] == (asset["size"], asset["digest"]),
+                    "Draft contains an unrelated or mismatched asset")
+            present.add(name)
+        return present
+
+    present = checked_assets(draft)
     for path in manifest:
         if path.name not in present:
-            subprocess.run(["gh", "release", "upload", tag, path, "--repo", REPO], check=True)
-    fresh = api(f"releases/{draft['id']}")
-    actual = {a["name"]: (a["size"], a["digest"]) for a in fresh["assets"] if a["state"] == "uploaded"}
-    require(fresh["draft"] and fresh["tag_name"] == tag and len(fresh["assets"]) == len(expected)
-            and actual == expected, "Uploaded assets failed verification")
-    subprocess.run(["gh", "release", "edit", tag, "--repo", REPO, "--draft=false",
-                    "--prerelease=false", "--latest"], check=True)
+            upload(draft, path)
+    for delay in (0, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        fresh = api(f"releases/{draft['id']}")
+        if checked_assets(fresh) == set(expected):
+            break
+    else:
+        raise RuntimeError("Uploaded assets failed verification")
+    published = update_release(fresh, tag)
+    require(published["id"] == draft["id"] and published["tag_name"] == tag
+            and not published["draft"] and not published["prerelease"], "Release not public")
+    print(f"{BASE}/tag/{tag}", flush=True)
+
+
+def resume_target(tag, head):
+    # Only a follow-up that changes release tooling can use the accepted build.
+    target = api(f"commits/{tag}")["sha"]
+    parents = subprocess.check_output(["git", "rev-list", "--parents", "-1", head], text=True)
+    require(parents.split() == [head, target], "Expected the tagged commit as the only parent")
+    diff = subprocess.check_output(
+        ["git", "diff", "--no-renames", "--name-only", target, head], text=True,
+    )
+    allowed = {".github/workflows/tests.yml", "packaging/release.py", "packaging/test_release.py"}
+    require(set(diff.splitlines()) <= allowed, "Application or installer changed since acceptance")
+    return target
 
 
 def main():
     import tomllib
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("verify", "publish"))
+    parser.add_argument("action", choices=("verify", "publish", "resume"))
     action = parser.parse_args().action
     version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Invalid version")
@@ -169,7 +234,11 @@ def main():
         run_id = accepted_run(sha)
     else:
         require(os.environ["GITHUB_REF"] == f"refs/heads/{BRANCH}", "Expected the default branch")
-        run_id = int(os.environ["GITHUB_RUN_ID"])
+        if action == "resume":
+            sha = resume_target(tag, sha)
+            run_id = accepted_run(sha)
+        else:
+            run_id = int(os.environ["GITHUB_RUN_ID"])
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         manifest = download(run_id, folder, version)
@@ -177,8 +246,9 @@ def main():
         notes.write_text(make_notes(version, sha, run_id, manifest), encoding="utf-8")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             summary.write(notes.read_text(encoding="utf-8"))
-        if action == "publish":
-            publish(tag, notes, manifest)
+        if action in ("publish", "resume"):
+            require(api(f"commits/{tag}")["sha"] == sha, "Release tag changed")
+            publish(tag, notes, manifest, resume=action == "resume")
 
 
 if __name__ == "__main__":

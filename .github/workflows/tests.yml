@@ -39,6 +39,9 @@ jobs:
       - name: 检查 macOS 安装包架构与版本规则
         run: python -I packaging/macos/test_build.py
 
+      - name: 检查安装包校验、草稿归属和发布保护
+        run: python -I packaging/test_release.py
+
       - name: 检查可选工作台阅读功能
         run: node --test tests/web_reader.test.mjs
 
@@ -119,7 +122,11 @@ jobs:
 
   publish:
     name: 从同一提交的验收产物发布正式版
-    if: github.repository == 'YufeiWang-cn/career-task-agent' && github.ref == 'refs/tags/v0.4.1' && github.event.created
+    if: >-
+      github.repository == 'YufeiWang-cn/career-task-agent' &&
+      ((github.ref == 'refs/tags/v0.4.1' && github.event.created) ||
+       (github.ref == 'refs/heads/master_wyf' && github.event.before == 'b3739fdf5392d5a4a602ea1808b93aca251f488d' &&
+        startsWith(github.event.head_commit.message, 'ci: 续接 v0.4.1 发布')))
     needs: test
     permissions:
       actions: read
@@ -130,10 +137,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: 校验原始构建后上传草稿，确认所有附件一致再发布
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -I packaging/release.py publish
+        run: python -I packaging/release.py ${{ github.ref_type == 'tag' && 'publish' || 'resume' }}
