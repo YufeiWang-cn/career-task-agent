@@ -1,7 +1,8 @@
 import {
   $, el, icon, message, updateTrace, showPlan, welcome, statusLabel, format,
-  approvalPreview, shrinkApproval, closeReader,
+  approvalPreview, shrinkApproval, closeReader, relabelMessages,
 } from "./render.js";
+import { setLanguage, staticLabels, tr, ui } from "./language.js";
 
 const mobile = matchMedia("(max-width: 800px)");
 const viewport = $("viewport");
@@ -9,7 +10,12 @@ const messages = $("messages");
 const field = $("prompt");
 const approval = $("approval");
 const library = $("library");
-const saveHint = $("save-hint").textContent;
+const applyLabels = staticLabels(document);
+let hintKey = "saveHint";
+function saveHint(key = "saveHint") {
+  hintKey = key;
+  $("save-hint").textContent = ui[key];
+}
 let state;
 let busy = false;
 let activeRequest = null;
@@ -24,7 +30,7 @@ try {
 } catch { /* 关闭浏览器存储时仍可使用启动链接 */ }
 
 async function request(path, data = {}) {
-  if (!token) throw new Error("缺少本地连接凭据。请从启动程序打开工作台。");
+  if (!token) throw new Error(ui.noToken);
   const response = await fetch("/api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
@@ -34,7 +40,7 @@ async function request(path, data = {}) {
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(error.message || "请求失败，HTTP " + response.status), {
+    throw Object.assign(new Error(error.message || ui.httpError + response.status), {
       status: response.status, copyId: error.copy_id, sessionId: error.session_id,
     });
   }
@@ -64,7 +70,7 @@ function requireSelection(text) {
   $("filter").value = "";
   renderSessions();
   sidebar(true);
-  notice(text + " 请重新选择会话，草稿会保留在原会话中。");
+  notice(text + ui.selectAgain);
 }
 
 function sidebar(visible) {
@@ -83,6 +89,7 @@ function actions() {
   $("reader-stop").hidden = !sending;
   $("reader-stop").disabled = !sending || stopping;
   $("new").disabled = locked;
+  $("language").disabled = locked;
   $("recovery").hidden = !state?.copy_id || needsSelection;
   $("save-copy").disabled = locked || $("recovery").hidden;
   const hideRetry = !state?.save_id || Boolean(state.copy_id) || needsSelection;
@@ -99,7 +106,7 @@ function actions() {
   field.disabled = !state || (busy && !sending);
   field.readOnly = sending;
   $("send").disabled = stopping || (!sending && (locked || !canSubmit()));
-  $("send").setAttribute("aria-label", sending ? "停止生成" : "发送消息");
+  $("send").setAttribute("aria-label", sending ? ui.stop : ui.send);
   $("send").replaceChildren(icon(sending ? "stop" : "up"));
 }
 function canSubmit() {
@@ -131,27 +138,84 @@ document.onkeydown = event => {
   }
 };
 
+function chatTitle(id, title) {
+  if (state.default_title && id === state.session_id) return tr("新会话", "New chat");
+  return title || ui.newChat;
+}
+
 function renderSessions() {
   const query = $("filter").value.trim().toLowerCase();
-  const matches = state.sessions.filter(s => [s.title, s.project].join(" ").toLowerCase().includes(query));
+  const matches = state.sessions.filter(s =>
+    [chatTitle(s.id, s.title), s.project].join(" ").toLowerCase().includes(query));
   const buttons = matches.map(session => {
     const button = el("button");
-    button.append(icon("message"), el("span", session.title || "新建会话"));
-    button.title = [session.project, session.title].filter(Boolean).join(" / ");
+    const title = chatTitle(session.id, session.title);
+    button.append(icon("message"), el("span", title));
+    button.title = [session.project, title].filter(Boolean).join(" / ");
     if (session.id === state.session_id) button.setAttribute("aria-current", "page");
     button.onclick = () => change("load", session.id);
     return button;
   });
   if (needsSelection) {
     // 其他标签页可能已切换到未保存的对话。只读取工作台现状，避免先写入再切换。
-    const current = el("button", "查看当前活动会话", "secondary");
+    const current = el("button", ui.activeChat, "secondary");
     current.onclick = () => change();
     buttons.unshift(current);
   }
-  const empty = state.sessions_unavailable ? "会话列表暂时无法刷新" : query ? "没有匹配的会话" : "还没有历史会话";
+  const empty = state.sessions_unavailable ? ui.listUnavailable : query ? ui.noMatch : ui.noHistory;
   $("sessions").replaceChildren(...(buttons.length ? buttons : [el("p", empty)]));
 }
 $("filter").oninput = () => { if (state) renderSessions(); };
+
+function renderMetadata() {
+  $("title").textContent = chatTitle(state.session_id, state.title);
+  const current = state.sessions.find(s => s.id === state.session_id);
+  $("workspace").textContent = current?.project || (state.career ? ui.careerWorkspace : ui.localWorkspace);
+  $("warnings").textContent = state.warnings.join("\n");
+  $("warnings").hidden = !state.warnings.length;
+  renderSessions();
+}
+
+function applyLanguage(language) {
+  const old = { ...ui };
+  setLanguage(language);
+  applyLabels();
+  $("language").lang = tr("en", "zh-CN");
+  saveHint(hintKey);
+  // 只刷新已知的界面提示，不能改写服务器返回的具体错误或对话文本。
+  const recovery = $("recovery-title");
+  for (const key of ["saveConflict", "unsavedLocal", "checkCopy"]) {
+    if (recovery.textContent === old[key]) recovery.textContent = ui[key];
+  }
+  relabelMessages(messages);
+}
+
+$("language").onclick = async () => {
+  if (busy || !state || approval.open || library.open || $("reader").open) return;
+  busy = true;
+  actions();
+  try {
+    const language = tr("en", "zh");
+    const next = await api("language", { language, expected_session_id: state.session_id });
+    if (next.language !== language) throw new Error(ui.languageFailed);
+    // 只切换文案，不重载会话。已读取的历史、草稿、未保存标识和工具展开状态留在原处。
+    const follow = atBottom();
+    state.language = language;
+    state.warnings = next.warnings ?? state.warnings;
+    applyLanguage(language);
+    renderMetadata();
+    showPlan(state.plan);
+    if (!$("welcome").hidden) welcome(state.career);
+    $("activity").textContent = needsSelection ? ui.selectChat : "";
+    if (follow && messages.childElementCount) bottom();
+    else viewport.onscroll();
+  } catch (error) {
+    notice(error.status ? error.message : ui.languageFailed);
+  } finally {
+    busy = false;
+    actions();
+  }
+};
 
 function atBottom() {
   return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 48;
@@ -190,19 +254,16 @@ function render(next, keepHistory = false) {
     if (last.matches(".trace")) opened.push(last.open);
     last.remove();
   }
+  if (!state || next.language !== state.language) applyLanguage(next.language || "zh");
   if (next.copy_id && next.copy_id !== state?.copy_id) {
-    $("recovery-title").textContent = "本地对话尚未保存，请核对记录";
+    $("recovery-title").textContent = ui.checkCopy;
   }
-  if (next.save_id !== state?.save_id) $("save-hint").textContent = saveHint;
+  if (next.save_id !== state?.save_id) saveHint();
   state = next;
-  $("title").textContent = state.title || "新建会话";
   $("models").replaceChildren(...state.models.map(name => new Option(name, name)));
   $("models").value = state.model;
   $("reports").hidden = !state.career;
-  $("workspace").textContent = state.sessions.find(s => s.id === state.session_id)?.project || (state.career ? "求职工作区" : "本地工作区");
-  $("warnings").textContent = state.warnings.join("\n");
-  $("warnings").hidden = !state.warnings.length;
-  renderSessions();
+  renderMetadata();
   showPlan(state.plan);
   $("earlier").hidden = !state.before;
   for (const item of state.messages.slice(common)) {
@@ -224,14 +285,14 @@ const olderPage = before => api("history", { before, expected_session_id: state.
 async function syncHistory() {
   const next = await api("state");
   if (next.session_id !== state.session_id) {
-    requireSelection("工作台已切换会话。");
+    requireSelection(ui.switched);
     return;
   }
   // 大量工具调用可能使单轮跨越数个分页。补足缺口后再合并，避免截断或重复。
   const end = (state.messages.at(-1)?.position ?? -1) + 1;
   while (next.before > end) {
     const page = await olderPage(next.before);
-    if (page.before >= next.before) throw new Error("历史分页位置无效。");
+    if (page.before >= next.before) throw new Error(ui.invalidPage);
     next.messages = page.messages.concat(next.messages);
     next.before = page.before;
   }
@@ -243,12 +304,12 @@ async function checkCopyResult() {
   // 响应可能在写入后才失败。只刷新可选会话，不能猜测新会话就是本次副本。
   const current = await api("state").catch(() => null);
   if (!current) {
-    notice("暂时无法确认另存结果，草稿已保留。请核对会话列表。");
+    notice(ui.unknownCopy);
   } else if (current.session_id !== state.session_id || current.copy_id !== state.copy_id) {
     state.sessions = current.sessions;
-    requireSelection("另存请求已失效，请核对会话列表。");
+    requireSelection(ui.expiredCopy);
   } else {
-    notice("副本尚未保存。请检查可用空间和目录权限后重试。");
+    notice(ui.copyFailed);
   }
 }
 
@@ -257,27 +318,26 @@ function savedMetadata(next) {
   delete state.save_id;
   state.unsaved = false;
   state.title = next.title;
-  $("title").textContent = state.title || "新建会话";
+  state.default_title = next.default_title;
   if (next.sessions) {
     state.sessions = next.sessions;
     state.sessions_unavailable = false;
   }
   const current = state.sessions.find(item => item.id === state.session_id);
   if (current) current.title = next.title;
-  $("workspace").textContent = current?.project || (state.career ? "求职工作区" : "本地工作区");
-  renderSessions();
+  renderMetadata();
 }
 
 async function checkSaveResult() {
   // 写入后响应可能丢失。只读取状态，不自动重试或接受其他轮次的保存标识。
   const current = await api("state").catch(() => null);
   if (!current) {
-    $("save-hint").textContent = "暂时无法确认保存结果，请保留本机服务并核对会话。";
+    saveHint("unknownSave");
   } else if (current.session_id !== state.session_id || current.save_id !== state.save_id) {
     state.sessions = current.sessions;
-    requireSelection("保存状态已变化，请核对最新记录。");
+    requireSelection(ui.saveChanged);
   } else {
-    $("save-hint").textContent = "请检查可用空间和目录权限后重试。";
+    saveHint("checkSpace");
   }
 }
 
@@ -290,7 +350,7 @@ async function change(action, value) {
   const draft = field.value;
   let feedback = "";
   busy = true;
-  if (saving) $("activity").textContent = "正在保存…";
+  if (saving) $("activity").textContent = ui.saving;
   else notice();
   actions();
   try {
@@ -302,17 +362,17 @@ async function change(action, value) {
     });
     if (saving) {
       if (next.session_id !== source) {
-        requireSelection("工作台已切换会话。");
+        requireSelection(ui.switched);
         return;
       }
       savedMetadata(next);
-      feedback = next.saved ? "会话已保存。" : "当前会话没有待保存的修改。";
-      if (!next.sessions) feedback += "会话列表暂时无法刷新。";
+      feedback = next.saved ? ui.saved : ui.unchanged;
+      if (!next.sessions) feedback += ui.refreshFailed;
       return;
     }
     if (action === "model") {
       if (next.session_id !== state.session_id) {
-        requireSelection("工作台已切换会话。");
+        requireSelection(ui.switched);
         return;
       }
       state.model = next.model;
@@ -330,26 +390,26 @@ async function change(action, value) {
     if (copying) {
       drafts.delete(source);
       drafts.set(next.session_id, draft);
-      notice("已切换到本地副本。原会话未改动，请核对记录后再发送。");
+      notice(ui.copied);
     }
     render(next);
     field.value = drafts.get(state.session_id) || "";
   } catch (error) {
     if (error.status === 409 && error.copyId && source && error.sessionId === source) {
-      offerCopy(error.copyId, saving ? "原会话已变化，未覆盖其他窗口的内容" : "本地对话尚未保存，未切换会话");
+      offerCopy(error.copyId, saving ? ui.saveConflict : ui.unsavedLocal);
     } else if (copying) await checkCopyResult();
     else if (state && error.status === 409) requireSelection(error.message);
     else if (saving) await checkSaveResult();
     else notice(error.message);
     if (state) $("models").value = state.model;
     else {
-      const retry = el("button", "重新连接", "secondary");
+      const retry = el("button", ui.reconnect, "secondary");
       retry.onclick = () => change();
       $("sessions").replaceChildren(retry);
     }
   } finally {
     busy = false;
-    $("activity").textContent = !state ? "连接失败，请刷新页面重试" : needsSelection ? "请重新选择会话" : feedback;
+    $("activity").textContent = !state ? ui.connectionFailed : needsSelection ? ui.selectChat : feedback;
     actions();
     if (!state) $("sessions").inert = false;
     if (action && !saving && !mobile.matches && !needsSelection) field.focus({ preventScroll: true });
@@ -484,20 +544,20 @@ async function stream(prompt, requestId) {
         const trace = message({ role: "tool", name: event.name, status: "running" });
         traces.set(event.id, trace);
         messages.append(trace);
-        if (stoppingRequest !== requestId) $("activity").textContent = "正在调用 " + event.name;
+        if (stoppingRequest !== requestId) $("activity").textContent = ui.calling + event.name;
       } else if (event.type === "result") {
         // 工具串行执行。后端超时拒绝也会产生 result，不能让旧审批继续可点。
         closeApproval();
         const trace = traces.get(event.id);
         if (trace) updateTrace(trace, event);
         else messages.append(message({ ...event, role: "tool" }));
-        if (stoppingRequest !== requestId) $("activity").textContent = "正在整理结果…";
+        if (stoppingRequest !== requestId) $("activity").textContent = ui.processing;
       } else if (event.type === "plan") showPlan(event.plan);
       else if (event.type === "confirm") ask(event);
       else if (event.type === "error" || event.type === "done") return event;
       if (follow) bottom();
     }
-    throw new Error("响应流已中断，请核对会话及工具结果。");
+    throw new Error(ui.streamInterrupted);
   } finally {
     flush();
   }
@@ -509,16 +569,16 @@ async function cancel() {
   stoppingRequest = requestId;
   actions();
   if (approval.open) lockApproval(true);
-  $("activity").textContent = "正在停止…";
+  $("activity").textContent = ui.stopping;
   try {
     await api("cancel", { request_id: requestId });
     if (activeRequest === requestId) closeApproval();
   } catch (error) {
     if (activeRequest === requestId) {
       stoppingRequest = null;
-      if (approval.open) approvalError("停止请求未送达。" + error.message);
+      if (approval.open) approvalError(ui.stopError + error.message);
       else notice(error.message);
-      $("activity").textContent = "停止请求未送达";
+      $("activity").textContent = ui.stopFailed;
       actions();
     }
   }
@@ -538,20 +598,20 @@ $("composer").onsubmit = async event => {
   field.value = "";
   drafts.delete(state.session_id);
   notice();
-  $("activity").textContent = "正在处理…";
+  $("activity").textContent = ui.working;
   actions();
   bottom();
   try {
     const outcome = await stream(prompt, activeRequest);
     state.unsaved = Boolean(outcome.unsaved);
     state.save_id = outcome.save_id;
-    $("save-hint").textContent = saveHint;
+    saveHint();
     if (outcome.type === "error" || outcome.status === "cancelled") {
       if (outcome.history_preserved === false) field.value = prompt;
       if (outcome.copy_id) {
         offerCopy(outcome.copy_id, outcome.message);
       } else {
-        const saved = outcome.history_preserved ? " 已保留本轮记录，请先核对工具结果。" : "";
+        const saved = outcome.history_preserved ? ui.historyKept : "";
         notice((outcome.message || statusLabel(outcome.status)) + saved);
       }
     } else if (["budget_exhausted", "step_limit_reached"].includes(outcome.status)) {
@@ -566,7 +626,7 @@ $("composer").onsubmit = async event => {
       field.value = prompt;
     }
     if (error.status === 409) requireSelection(error.message);
-    else notice(error.message + (admitted ? " 请核对历史及工具结果，避免重复执行。" : ""));
+    else notice(error.message + (admitted ? ui.verifyHistory : ""));
   } finally {
     closeApproval();
     activeRequest = null;
@@ -575,11 +635,11 @@ $("composer").onsubmit = async event => {
     try {
       if (admitted) await syncHistory();
     } catch (error) {
-      const pending = state.unsaved ? "会话尚未保存，请保留本机服务。" : "";
-      requireSelection(pending + "会话同步失败，请核对本轮结果。" + error.message);
+      const pending = state.unsaved ? ui.unsaved : "";
+      requireSelection(pending + ui.syncFailed + error.message);
     }
     busy = false;
-    $("activity").textContent = needsSelection ? "请重新选择会话" : "";
+    $("activity").textContent = needsSelection ? ui.selectChat : "";
     actions();
     if (!mobile.matches && !needsSelection && !$("reader").open) field.focus({ preventScroll: true });
   }
@@ -589,23 +649,23 @@ let reportRequest = 0;
 async function reports(id) {
   const sequence = ++reportRequest;
   const target = $("documents");
-  target.textContent = "正在读取报告…";
+  target.textContent = ui.loadingReport;
   if (!library.open) library.showModal();
   try {
     const data = await api("reports", { id });
     if (sequence !== reportRequest || !library.open) return;
     target.replaceChildren();
     if (id) {
-      const back = el("button", "← 返回报告列表");
+      const back = el("button", ui.back);
       back.onclick = () => reports();
-      const label = el("span", data.stale ? "已过期，相关事实已变更" : statusLabel(data.status));
+      const label = el("span", data.stale ? ui.outdated : statusLabel(data.status));
       label.dataset.tone = data.stale ? "warn" : "ok";
       target.append(back, el("strong", data.title), label, format(data.content));
     } else {
-      if (!data.reports.length) target.textContent = "还没有报告。可以先在对话中诊断简历。";
+      if (!data.reports.length) target.textContent = ui.noReports;
       for (const report of data.reports) {
         const button = el("button", report.title);
-        const label = el("span", report.stale ? "已过期" : statusLabel(report.status));
+        const label = el("span", report.stale ? ui.stale : statusLabel(report.status));
         if (report.stale) label.dataset.tone = "warn";
         button.append(label);
         button.onclick = () => reports(report.id);

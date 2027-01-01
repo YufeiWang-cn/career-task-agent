@@ -7,6 +7,7 @@ from logging import Logger
 
 from .agent import Agent
 from .config import PROJECT_ROOT, Settings
+from .i18n import get_language, load_language, set_language, tr
 from .observability import build_file_logger
 from .web.controller import ApprovalGate, Workbench
 from .web.server import LocalServer
@@ -14,16 +15,22 @@ from .web.server import LocalServer
 
 def run_web(settings: Settings, logger: Logger | None = None, *,
             port: int = 0, open_browser: bool = True) -> None:
-    gate = ApprovalGate()
-    agent = Agent(settings, confirmer=gate, logger=logger)
-    with LocalServer(Workbench(agent, gate), port) as server:
-        print(f"工作台运行于 {server.origin}，按 Ctrl+C 退出。")
-        if not open_browser or not webbrowser.open(server.launch_url):
-            print("本机专用链接（包含临时凭据，请勿分享）", server.launch_url, flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            gate.cancel()
+    # 语言偏好与 Qt、Tk 共用。待全部 HTTP 工作线程结束，再还原调用方的语言。
+    previous = get_language()
+    try:
+        load_language()
+        gate = ApprovalGate()
+        agent = Agent(settings, confirmer=gate, logger=logger)
+        with LocalServer(Workbench(agent, gate), port) as server:
+            print(tr("工作台运行于 {0}，按 Ctrl+C 退出。", server.origin))
+            if not open_browser or not webbrowser.open(server.launch_url):
+                print(tr("本机专用链接（包含临时凭据，请勿分享）"), server.launch_url, flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                gate.cancel()
+    finally:
+        set_language(previous, persist=False)
 
 
 def main(argv: list[str] | None = None) -> None:

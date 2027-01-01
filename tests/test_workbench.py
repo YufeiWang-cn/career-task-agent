@@ -14,11 +14,14 @@ add_src_to_path()
 
 from deepseek_agent.agent import Agent
 from deepseek_agent.config import Settings
+from deepseek_agent.i18n import get_language, set_language
+from deepseek_agent.journal import RecoveryIssue
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import ReasoningDelta, TextDelta, ToolCallRequest
 from deepseek_agent.tools import ReadWebPageTool, TavilyExtractClient, ToolRegistry
 from deepseek_agent.web.controller import ApprovalGate, PAGE_SIZE, Workbench
 from deepseek_agent.web.server import LocalServer
+from deepseek_agent.web_app import run_web
 
 
 class OfflineModel:
@@ -99,6 +102,111 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(response.headers.get_content_type(), "application/x-ndjson")
         return response
 
+    def isolate_language(self):
+        profile = self.root / "profile"
+        directory = patch("deepseek_agent.desktop_profile.data_directory", return_value=profile)
+        directory.start()
+        self.addCleanup(directory.stop)
+        self.addCleanup(set_language, get_language(), persist=False)
+        set_language("zh", persist=False)
+        return profile / "language.txt"
+
+    def test_language_switch_persists_without_rewriting_history_or_session_titles(self):
+        self.start()
+        preference = self.isolate_language()
+        initial = self.api("state")
+        self.assertTrue(initial["default_title"])
+        self.assertEqual(initial["language"], "zh")
+        self.model.responses = [[TextDelta("已完成")]]
+        list(self.post("chat", {"prompt": "新会话"}))
+        before = self.api("state")
+        self.assertFalse(before["default_title"])
+        self.assertEqual(self.api("language", {"language": "en"}), {"language": "en", "warnings": []})
+        self.assertEqual(preference.read_text(encoding="ascii"), "en")
+        self.assertEqual(self.api("state"), dict(before, language="en"))
+        other = self.api("state", {"action": "new"})
+        self.assertTrue(other["default_title"])
+        self.assertEqual((other["title"], other["language"]), ("New chat", "en"))
+        restored = self.api("state", {"action": "load", "value": before["session_id"]})
+        self.assertEqual((restored["title"], restored["language"]), ("新会话", "en"))
+        self.assertEqual(restored["messages"], before["messages"])
+        self.api("language", {"language": "zh"})
+        self.assertEqual(preference.read_text(encoding="ascii"), "zh")
+        self.assertEqual(self.model.calls, 1)
+
+    def test_language_requires_valid_authorized_request_and_successful_write(self):
+        self.start()
+        preference = self.isolate_language()
+        self.assertEqual(self.post("language", {"language": "en"}, Authorization="").status, 403)
+        for invalid in ("", " en", "fr", True, None, []):
+            self.api("language", {"language": invalid}, status=400)
+        self.api("language", {"language": "en", "expected_session_id": "old-chat"}, status=409)
+        self.assertFalse(preference.exists())
+        self.api("language", {"language": "en"})
+        with patch("deepseek_agent.i18n.os.replace", side_effect=TimeoutError("PRIVATE_PATH")):
+            error = self.api("language", {"language": "zh"}, status=500)
+        self.assertIn("Cannot save", error["message"])
+        self.assertNotIn("PRIVATE_", str(error))
+        self.assertEqual(self.api("state")["language"], "en")
+        self.assertEqual(preference.read_text(encoding="ascii"), "en")
+        self.assertEqual(self.model.calls, 0)
+
+    def test_running_approval_blocks_language_change_and_keeps_raw_arguments(self):
+        self.start()
+        preference = self.isolate_language()
+        self.api("language", {"language": "en"})
+        arguments = '{"path":"out.txt", "content":"已完成"}'
+        self.model.responses = [
+            [ToolCallRequest("write", "write_text_file", arguments)], [TextDelta("未写入")],
+        ]
+        stream = self.chat()
+        self.assertEqual(json.loads(stream.readline())["type"], "tool")
+        pending = json.loads(stream.readline())
+        self.assertEqual(
+            pending["detail"], "Create or fully replace a UTF-8 workspace file.\n\n" + arguments,
+        )
+        busy = self.api("language", {"language": "zh"}, status=409)
+        self.assertIn("task is running", busy["message"])
+        self.assertEqual(preference.read_text(encoding="ascii"), "en")
+        self.api("confirm", {"id": pending["id"], "allow": False})
+        events = [json.loads(line) for line in stream]
+        self.assertEqual(events[0]["status"], "rejected")
+        self.assertFalse((self.root / "out.txt").exists())
+        self.api("language", {"language": "zh"})
+
+    def test_language_change_updates_warnings_and_preserves_pending_save_and_copy(self):
+        peer, changed = self._pending_local_turn()
+        self.isolate_language()
+        self.agent._recovery_issues = (
+            RecoveryIssue("run", "turn", "call", "write_text_file", "write", "", ""),
+        )
+        current = self.api("state")
+        switch = self.api("language", {"language": "en"})
+        self.assertIn("write_text_file", switch["warnings"][0])
+        self.assertIn("Verify the external state", switch["warnings"][0])
+        self.assertEqual(switch["warnings"], self.api("state")["warnings"])
+        request = dict(action="save", expected_session_id=changed.id, save_id=current["save_id"])
+        pending = self.api("state", request, status=409)
+        self.assertIn("chat changed", pending["message"])
+        self.api("language", {"language": "zh"})
+        self.assertEqual(self.api("state")["copy_id"], pending["copy_id"])
+        self.assertEqual(peer.load(changed.id), changed)
+
+    def test_web_entry_loads_preference_before_agent_and_restores_language_on_failure(self):
+        self.start()
+        preference = self.isolate_language()
+        preference.parent.mkdir()
+        preference.write_text("en", encoding="ascii")
+
+        def fail(*args, **kwargs):
+            self.assertEqual(get_language(), "en")
+            raise RuntimeError("offline")
+
+        with patch("deepseek_agent.web_app.Agent", side_effect=fail), self.assertRaises(RuntimeError):
+            run_web(Settings("offline", "https://example.invalid", "offline", "system"), open_browser=False)
+        self.assertEqual(get_language(), "zh")
+        self.assertEqual(preference.read_text(encoding="ascii"), "en")
+
     def test_api_checks_loopback_host_origin_and_token_before_any_action(self):
         self.start()
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
@@ -124,6 +232,7 @@ class WorkbenchTests(unittest.TestCase):
             ("/app.css", "text/css"),
             ("/app.js", "text/javascript"),
             ("/render.js", "text/javascript"),
+            ("/language.js", "text/javascript"),
         ]:
             with self.subTest(path=path):
                 response = self.request(path)
@@ -481,6 +590,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertFalse(saved["unsaved"])
         self.assertEqual(saved["session_id"], original.id)
         self.assertEqual(saved["title"], self.agent.session_title)
+        self.assertFalse(saved["default_title"])
         self.assertEqual([s["id"] for s in saved["sessions"]], [original.id])
         self.assertNotIn("messages", saved)
         self.assertNotIn("PRIVATE_", str(saved))
@@ -869,6 +979,13 @@ class WorkbenchTests(unittest.TestCase):
         preview = self.api("reports", {"id": entry["id"]})
         self.assertIn("补充测试过程", preview["content"])
         self.assertNotIn("PRIVATE_RESUME", str(preview))
+        self.isolate_language()
+        self.api("language", {"language": "en"})
+        translated = self.api("reports", {"id": entry["id"]})
+        self.assertIn("Status:", translated["content"])
+        self.assertEqual(translated["title"], "报告")
+        self.assertIn("补充测试过程", translated["content"])
+        self.assertNotIn("PRIVATE_RESUME", str(translated))
         store.forget_fact(fact["id"])
         self.assertTrue(self.api("reports", {"id": entry["id"]})["stale"])
         self.api("reports", {"id": "missing"}, status=400)

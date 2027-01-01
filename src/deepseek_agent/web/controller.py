@@ -9,6 +9,7 @@ from uuid import uuid4
 from ..agent import Agent, AgentCancelledError
 from ..career.commands import GetReview, RecallMemory
 from ..career.rendering import render_review
+from ..i18n import get_language, set_language, tr, variants
 from ..memory import ProjectStoreError, SessionConflictError, SessionStoreError
 from ..runtime import AgentEvent, AgentEventType
 from ..tools import Tool
@@ -22,11 +23,15 @@ class BusyError(Exception):
     """单个工作台只有一个活动会话，运行中拒绝切换。"""
 
 
+class LanguageSaveError(Exception):
+    """语言偏好未能落盘，继续使用原语言。"""
+
+
 class PendingCopyError(BusyError):
     """切换会话前需要用户决定如何保留本地修改。"""
 
     def __init__(self, session_id: str, copy_id: str) -> None:
-        super().__init__("会话已变化，未切换。请先保留本地修改。")
+        super().__init__(tr("会话已变化，未切换。请先保留本地修改。"))
         self.session_id = session_id
         self.copy_id = copy_id
 
@@ -64,7 +69,7 @@ class ApprovalGate:
     def cancel(self, request_id: str | None = None) -> None:
         with self._lock:
             if request_id is not None and request_id != self._active:
-                raise BusyError("停止请求与当前任务不匹配。")
+                raise BusyError(tr("停止请求与当前任务不匹配。"))
             self.cancelled.set()
             self._answered.set()
 
@@ -84,8 +89,9 @@ class ApprovalGate:
             self._answered.clear()
             self._allowed = False
             self._pending = uuid4().hex
+            description = tr(tool.confirmation_description or tool.description)
             request = dict(type="confirm", id=self._pending, name=tool.name,
-                           detail=f"{tool.confirmation_description or tool.description}\n\n{arguments}")
+                           detail=f"{description}\n\n{arguments}")
         try:
             send(request)
             answered = self._answered.wait(self._timeout)
@@ -132,12 +138,12 @@ class Workbench:
     def _check_session(self, data: Payload) -> None:
         if ("expected_session_id" in data
                 and data["expected_session_id"] != self._agent.session_id):
-            raise BusyError("活动会话已切换，本次操作未执行。")
+            raise BusyError(tr("活动会话已切换，本次操作未执行。"))
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
-            raise BusyError("当前任务正在运行，请先停止或等待完成。")
+            raise BusyError(tr("当前任务正在运行，请先停止或等待完成。"))
         try:
             yield
         finally:
@@ -152,6 +158,13 @@ class Workbench:
             return {"ok": True}
         with self._exclusive():
             self._check_session(data)
+            if route == "language":
+                # 与会话操作共用互斥锁。只改偏好，不重新载入会话或消费待保存标识。
+                try:
+                    set_language(_required(data, "language"))
+                except OSError:
+                    raise LanguageSaveError from None
+                return self._language_state()
             if route == "state":
                 try:
                     return self._state(data)
@@ -164,6 +177,13 @@ class Workbench:
             if route == "reports" and self._agent.career_enabled:
                 return self._reports(data)
         raise ValueError("当前模式不支持此操作。")
+
+    def _language_state(self) -> Payload:
+        return dict(language=get_language(), warnings=[i.message for i in self._agent.recovery_issues])
+
+    def _default_title(self) -> bool:
+        # 与 Qt 一致。即便用户的第一条消息恰为“新会话”，也保留原始标题。
+        return self._agent.session_title in variants("新会话") and not self._agent.history_page(1)[1]
 
     def _history(self, before: object = None) -> Payload:
         if before is not None and type(before) is not int:
@@ -214,14 +234,16 @@ class Workbench:
         source = _required(data, "expected_session_id")
         save_id = _required(data, "save_id")
         if self._pending_save != (source, save_id):
-            raise BusyError("待保存的内容已变化，请重新核对当前会话。")
+            raise BusyError(tr("待保存的内容已变化，请重新核对当前会话。"))
         try:
             saved = self._agent.save_session()
         except OSError:
             # 本地文件超时也要返回错误，不能被 HTTP 层误判为浏览器断开连接。
             raise SessionStoreError("会话写入失败。") from None
         self._pending_save = None
-        result: Payload = dict(session_id=source, title=self._agent.session_title, saved=saved, unsaved=False)
+        result: Payload = dict(session_id=source, title=self._agent.session_title,
+                               default_title=self._default_title(), language=get_language(),
+                               saved=saved, unsaved=False)
         try:
             result["sessions"] = self._sessions()
         except (OSError, SessionStoreError, ProjectStoreError):
@@ -242,7 +264,7 @@ class Workbench:
             source = _required(data, "expected_session_id")
             copy_id = _required(data, "copy_id")
             if self._pending_copy != (source, copy_id):
-                raise BusyError("另存请求已过期，请核对会话列表。")
+                raise BusyError(tr("另存请求已过期，请核对会话列表。"))
             agent.save_session_copy()
         elif action == "model":
             agent.select_model(_required(data, "value"))
@@ -265,7 +287,7 @@ class Workbench:
             session_id=agent.session_id, title=agent.session_title, sessions=sessions,
             model=agent.model_name, models=agent.available_models, career=agent.career_enabled,
             plan=agent.current_plan.to_dict() if agent.current_plan else None,
-            warnings=[issue.message for issue in agent.recovery_issues], **self._history(), **save_state,
+            default_title=self._default_title(), **self._language_state(), **self._history(), **save_state,
         )
 
     def _reports(self, data: Payload) -> Payload:
@@ -329,20 +351,19 @@ class Workbench:
                     )
                 if not isinstance(error, SessionConflictError):
                     return self._terminal(type="error", history_preserved=preserved,
-                                          message="本轮未完成，请核对历史记录和本地运行日志。")
+                                          message=tr("本轮未完成，请核对历史记录和本地运行日志。"))
                 if error.pending:
-                    message = "本地对话尚未保存，问题未发送"
+                    message = tr("本地对话尚未保存，问题未发送")
                     if preserved:
-                        message = "本轮尚未保存，请先核对工具结果"
+                        message = tr("本轮尚未保存，请先核对工具结果")
                     elif error.during_turn:
-                        message = "会话在执行期间发生变化，本轮未保存"
+                        message = tr("会话在执行期间发生变化，本轮未保存")
                     self._offer_copy()
                     return self._terminal(type="error", history_preserved=preserved, message=message)
                 reason = (
-                    "会话在执行期间变化或无法读取。" if error.during_turn
-                    else "会话有变化或无法读取，问题未发送。"
+                    tr("会话在执行期间变化或无法读取。请核对记录后重新选择会话。") if error.during_turn
+                    else tr("会话有变化或无法读取，问题未发送。请核对记录后重新选择会话。")
                 )
-                return self._terminal(type="error", history_preserved=preserved,
-                                      message=reason + "请核对记录后重新选择会话。")
+                return self._terminal(type="error", history_preserved=preserved, message=reason)
             finally:
                 self._gate.finish()

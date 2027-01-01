@@ -8,7 +8,8 @@ from pathlib import Path
 from time import monotonic
 from typing import cast
 
-from .controller import BusyError, Payload, PendingCopyError, Workbench
+from ..i18n import tr
+from .controller import BusyError, LanguageSaveError, Payload, PendingCopyError, Workbench
 
 STATIC = Path(__file__).with_name("static")
 ASSETS = {
@@ -16,6 +17,7 @@ ASSETS = {
     "/app.css": ("app.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/render.js": ("render.js", "text/javascript"),
+    "/language.js": ("language.js", "text/javascript"),
 }
 MAX_REQUEST = 256 * 1024
 REJECTION_DRAIN_SECONDS = 0.2
@@ -105,7 +107,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         asset = ASSETS.get(self.path)
         if not self._same_host() or not asset:
-            self._json({"message": "资源不存在。"}, 404)
+            self._json({"message": tr("资源不存在。")}, 404)
             return
         filename, mime = asset
         body = (STATIC / filename).read_bytes()
@@ -134,10 +136,10 @@ class _Handler(BaseHTTPRequestHandler):
                     self.headers.get("Authorization", "").encode(),
                     f"Bearer {self.local.token}".encode(),
                 )):
-            self._reject_post("连接无效，请重新打开本机启动链接。", 403)
+            self._reject_post(tr("连接无效，请重新打开本机启动链接。"), 403)
             return
         if not self.path.startswith("/api/"):
-            self._reject_post("接口不存在。", 404)
+            self._reject_post(tr("接口不存在。"), 404)
             return
         route = self.path[5:]
         app = self.local.workbench
@@ -155,9 +157,11 @@ class _Handler(BaseHTTPRequestHandler):
                         "copy_id": exc.copy_id}, 409)
         except BusyError as exc:
             self._json({"message": str(exc)}, 409)
+        except LanguageSaveError:
+            self._json({"message": tr("无法保存语言设置，请检查个人目录的写入权限。")}, 500)
         except (ValueError, RecursionError):
-            self._reject_post("请求参数无效或操作已过期。", 400)
+            self._reject_post(tr("请求参数无效或操作已过期。"), 400)
         except (ConnectionError, TimeoutError):
             return
         except Exception:
-            self._json({"message": "本地操作失败，请检查会话和档案状态。"}, 500)
+            self._json({"message": tr("本地操作失败，请检查会话和档案状态。")}, 500)

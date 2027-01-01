@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>职行助手 · CareerTask Agent</title>
+  <title data-en="CareerTask Agent">职行助手 · CareerTask Agent</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23106757' d='M16 0 30 8v16l-14 8L2 24V8z'/%3E%3Cpath fill='white' d='m16 5 3 8 8 3-8 3-3 8-3-8-8-3 8-3z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
@@ -32,33 +32,34 @@
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4q0-1-2-1H5q-2 0-2 2v8q0 2 2 2"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
   </svg>
-  <button id="shade" tabindex="-1" aria-label="关闭会话列表"></button>
-  <aside id="sidebar" aria-label="会话列表">
-    <div class="brand"><svg><use href="#mark"/></svg>职行助手<span>CareerTask</span>
-      <button id="hide" class="icon" aria-label="收起会话列表"><svg><use href="#menu"/></svg></button>
+  <button id="shade" tabindex="-1" aria-label="关闭会话列表" data-en-label="Close chat list"></button>
+  <aside id="sidebar" aria-label="会话列表" data-en-label="Chats">
+    <div class="brand"><svg><use href="#mark"/></svg><span data-en="CareerTask">职行助手</span><span data-en="Agent">CareerTask</span>
+      <button id="hide" class="icon" aria-label="收起会话列表" data-en-label="Collapse chat list"><svg><use href="#menu"/></svg></button>
     </div>
-    <button id="new" class="primary" disabled><svg><use href="#plus"/></svg>新建会话<kbd>Ctrl J</kbd></button>
+    <button id="new" class="primary" disabled><svg><use href="#plus"/></svg><span data-en="New chat">新建会话</span><kbd>Ctrl J</kbd></button>
     <label class="filter"><svg><use href="#search"/></svg>
-      <input id="filter" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off">
+      <input id="filter" type="search" placeholder="搜索会话" data-en-placeholder="Search chats" aria-label="搜索会话" data-en-label="Search chats" autocomplete="off">
       <kbd>Ctrl K</kbd>
     </label>
-    <div class="section-title">最近会话</div>
+    <div class="section-title" data-en="Recent chats">最近会话</div>
     <nav id="sessions"></nav>
     <div class="workspace"><svg><use href="#folder"/></svg><span id="workspace">本地工作区</span></div>
   </aside>
   <main>
     <header>
-      <button id="show" class="icon" aria-label="展开会话列表"><svg><use href="#menu"/></svg></button>
+      <button id="show" class="icon" aria-label="展开会话列表" data-en-label="Show chat list"><svg><use href="#menu"/></svg></button>
       <h1 id="title">新建会话</h1>
-      <button id="reports" hidden><svg><use href="#report"/></svg>求职报告</button>
+      <button id="reports" hidden><svg><use href="#report"/></svg><span data-en="Reports">求职报告</span></button>
+      <button id="language" type="button" disabled data-en="简体中文" lang="en">English</button>
       <label class="picker"><svg><use href="#chip"/></svg>
-        <select id="models" aria-label="切换模型" disabled><option>正在连接</option></select>
+        <select id="models" aria-label="切换模型" data-en-label="Switch model" disabled><option>正在连接</option></select>
         <svg><use href="#down"/></svg>
       </label>
     </header>
     <section id="warnings" role="alert" hidden></section>
     <details id="plan" hidden><summary></summary><ol></ol></details>
-    <div id="viewport" tabindex="0" aria-label="对话内容">
+    <div id="viewport" tabindex="0" aria-label="对话内容" data-en-label="Conversation">
       <section id="welcome" hidden>
         <svg class="emblem" viewBox="0 0 200 104" aria-hidden="true">
           <ellipse cx="100" cy="52" rx="77" ry="25" transform="rotate(-24 100 52)"/>
@@ -72,63 +73,63 @@
         <div id="suggestions"></div>
       </section>
       <div id="thread">
-        <button id="earlier" class="secondary" hidden>加载更早的消息</button>
+        <button id="earlier" class="secondary" hidden data-en="Load earlier messages">加载更早的消息</button>
         <div id="messages"></div>
       </div>
     </div>
     <section id="dock">
-      <button id="latest" class="icon" aria-label="回到最新消息" hidden><svg><use href="#down"/></svg></button>
-      <div id="notice" role="alert" hidden><span></span><button class="icon" aria-label="关闭提示"><svg><use href="#close"/></svg></button></div>
+      <button id="latest" class="icon" aria-label="回到最新消息" data-en-label="Jump to latest message" hidden><svg><use href="#down"/></svg></button>
+      <div id="notice" role="alert" hidden><span></span><button class="icon" aria-label="关闭提示" data-en-label="Dismiss notice"><svg><use href="#close"/></svg></button></div>
       <section id="unsaved" hidden aria-labelledby="save-title">
         <div role="status">
-          <strong id="save-title">当前会话尚未保存</strong>
+          <strong id="save-title" data-en="Unsaved changes">当前会话尚未保存</strong>
           <p id="save-hint">请勿停止服务。重试不会重发问题。</p>
         </div>
-        <button id="retry-save" type="button" class="secondary" disabled aria-describedby="save-hint">重试保存</button>
+        <button id="retry-save" type="button" class="secondary" disabled aria-describedby="save-hint" data-en="Retry save">重试保存</button>
       </section>
       <section id="recovery" hidden aria-labelledby="recovery-title">
         <div role="status">
           <strong id="recovery-title">本地对话尚未保存</strong>
-          <p>另存后切换到副本，保留原会话，不自动发送。</p>
+          <p data-en="Switch to the saved copy. The original stays intact and nothing is sent.">另存后切换到副本，保留原会话，不自动发送。</p>
         </div>
         <button id="save-copy" type="button" class="primary" disabled>
-          <svg aria-hidden="true"><use href="#copy"/></svg>另存本地副本
+          <svg aria-hidden="true"><use href="#copy"/></svg><span data-en="Save a copy">另存本地副本</span>
         </button>
       </section>
       <form id="composer">
-        <textarea id="prompt" rows="2" placeholder="描述你的任务，或贴入需要分析的内容…" aria-label="输入消息" disabled></textarea>
+        <textarea id="prompt" rows="2" placeholder="描述你的任务，或贴入需要分析的内容…" data-en-placeholder="Describe your task or paste something to review…" aria-label="输入消息" data-en-label="Message" disabled></textarea>
         <div class="tools">
           <span id="activity" role="status">正在连接工作区…</span>
           <button type="submit" id="send" disabled aria-label="发送消息"><svg><use href="#up"/></svg></button>
         </div>
       </form>
-      <footer>Enter 发送<span>·</span>Shift + Enter 换行</footer>
+      <footer><span data-en="Enter to send">Enter 发送</span><span class="divider">·</span><span data-en="Shift + Enter for a new line">Shift + Enter 换行</span></footer>
     </section>
   </main>
   <dialog id="approval" aria-labelledby="confirm-title confirm-tool" aria-describedby="confirm-hint">
-    <h2 id="confirm-title">允许本次工具调用？</h2>
+    <h2 id="confirm-title" data-en="Allow this tool call?">允许本次工具调用？</h2>
     <strong id="confirm-tool"></strong>
     <div id="confirm-preview"></div>
-    <div id="confirm-hint">拒绝只跳过当前操作。停止本轮会取消后续步骤，已执行的操作不会撤销。</div>
+    <div id="confirm-hint" data-en="Reject skips this action. Stop cancels later steps. Completed actions stay in effect.">拒绝只跳过当前操作。停止本轮会取消后续步骤，已执行的操作不会撤销。</div>
     <p role="alert" hidden></p>
     <div class="actions">
-      <button id="stop-turn" class="secondary">停止本轮</button>
-      <button id="reject" autofocus class="secondary">拒绝本次</button>
-      <button id="approve" class="primary">允许本次</button>
+      <button id="stop-turn" class="secondary" data-en="Stop turn">停止本轮</button>
+      <button id="reject" autofocus class="secondary" data-en="Reject once">拒绝本次</button>
+      <button id="approve" class="primary" data-en="Allow once">允许本次</button>
     </div>
   </dialog>
   <dialog id="library" aria-labelledby="report-title">
-    <div class="report-header"><h2 id="report-title">求职报告</h2>
-      <button id="exit" class="icon" aria-label="关闭求职报告"><svg><use href="#close"/></svg></button>
+    <div class="report-header"><h2 id="report-title" data-en="Career reports">求职报告</h2>
+      <button id="exit" class="icon" aria-label="关闭求职报告" data-en-label="Close career reports"><svg><use href="#close"/></svg></button>
     </div>
     <div id="documents"></div>
   </dialog>
   <dialog id="reader" class="full-view" aria-labelledby="reader-title">
     <div class="read-tools">
       <h2 id="reader-title"></h2>
-      <button id="reader-stop" class="secondary" hidden>停止本轮</button>
+      <button id="reader-stop" class="secondary" hidden data-en="Stop turn">停止本轮</button>
       <span id="reader-copy"></span>
-      <button id="reader-exit"><svg><use href="#close"/></svg>退出全屏</button>
+      <button id="reader-exit"><svg><use href="#close"/></svg><span data-en="Exit full screen">退出全屏</span></button>
     </div>
     <pre tabindex="0" role="region" aria-labelledby="reader-title"></pre>
   </dialog>
