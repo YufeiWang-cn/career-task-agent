@@ -119,7 +119,9 @@ class WorkspaceWindow(QMainWindow):
         self.sidebar.session_deleted.connect(self._discard_deleted_drafts)
         self.sidebar.session_conflict.connect(self._resolve_conflict)
         self.sidebar.settings_requested.connect(self.configure)
-        self.sidebar.update_requested.connect(lambda: check_updates(self, version))
+        self.sidebar.update_requested.connect(lambda: check_updates(
+            self, version, leave=self.prepare_update, busy=self.is_busy,
+        ))
         self.split.addWidget(self.sidebar)
         host = QWidget()
         self.split.addWidget(host)
@@ -142,8 +144,11 @@ class WorkspaceWindow(QMainWindow):
         self.reload()
         self.prompt.setFocus()
 
+    def is_busy(self) -> bool:
+        return self.worker is not None or self.exiting or self.pending_end is not None
+
     def switch_language(self) -> None:
-        if self.worker or self.exiting or self.pending_end is not None:
+        if self.is_busy():
             return
         try:
             set_language("zh" if get_language() == "en" else "en", self.directory)
@@ -255,7 +260,7 @@ class WorkspaceWindow(QMainWindow):
         info.addWidget(self.language_button)
         more = button(tr("关于"), lambda: about(
             self, self.version, self.directory,
-            busy=self.worker is not None or self.exiting or self.pending_end is not None,
+            is_busy=self.is_busy, prepare_update=self.prepare_update,
         ))
         info.addWidget(more)
         layout.addLayout(info)
@@ -725,6 +730,11 @@ class WorkspaceWindow(QMainWindow):
         # 模态对话框仍会处理任务结束事件，原确认不包含期间找回的草稿。
         return self._draft_count() <= drafts or self._confirm_exit()
 
+    def prepare_update(self) -> bool:
+        """Check unsaved work without closing the window if OS handoff fails."""
+        return (not self.is_busy() and self._confirm_exit()
+                and not self.is_busy() and self._save_before_exit())
+
     def closeEvent(self, event: QCloseEvent) -> None:
         if not self.exiting and not self._confirm_exit():
             event.ignore()
@@ -737,10 +747,12 @@ class WorkspaceWindow(QMainWindow):
                 self.stop()
             event.ignore()
             return
+        event.setAccepted(self._save_before_exit())
+
+    def _save_before_exit(self) -> bool:
         try:
             self.agent.save_session()
         except SessionConflictError as error:
-            event.ignore()
             self.exiting = False
             self.prompt.setReadOnly(False)
             self._resolve_conflict(error)
@@ -748,6 +760,6 @@ class WorkspaceWindow(QMainWindow):
             self.exiting = False
             self.prompt.setReadOnly(False)
             QMessageBox.warning(self, tr("暂时无法退出"), tr("当前会话无法保存，请检查数据目录。"))
-            event.ignore()
         else:
-            event.accept()
+            return True
+        return False

@@ -97,6 +97,24 @@ Use **Settings → Developer mode** for tool loading, model budgets and custom i
 
 Keep a copy of unsent drafts, quit the app and back up your workspace and profile. Install the same package family over the existing installation. On Mac replace the app in Applications. On Linux use the matching DEB through the software installer. On Windows, run the installer.
 
+### Update now in the next release
+
+**This feature is planned for the installed Qt app and has not been released.** Upgrades from v0.4.1 are manual. When you run Qt from source, you can only check for updates and open the release page. Once the first stable version with this feature is available, install it manually using the steps above. For subsequent updates, follow these steps.
+
+1. Finish your current task. From startup settings, the sidebar or **About**, select **Check for updates**. Checking alone does not download an installer.
+2. When a new version appears, select **Update now** to download the package for your system and processor. You can follow the progress and select **Cancel download** while the transfer is running. CareerTask checks the SHA-256 checksum and will not launch a package that fails verification.
+3. If you have unsent drafts or unsaved settings, review the prompt before discarding them. To keep them, cancel the exit and copy your drafts or save your settings first. CareerTask exits after successfully handing the package to the operating system.
+
+| System | What happens next |
+| --- | --- |
+| Windows | For installations registered with Windows, the installer shows progress as it upgrades the app in place. The installer is unsigned, so Windows may display an unknown publisher warning. Verify the source and follow the system prompts. |
+| macOS | When the DMG opens, drag CareerTask into Applications and confirm replacement. The app has no Apple notarization. |
+| Linux | When the DEB opens, confirm the upgrade in the software installer and authorize it when prompted. |
+
+If **Update now** is unavailable or the package fails to download, verify or open, get a fresh installer and the matching `.sha256` file from the [official release page](https://github.com/YufeiWang-cn/career-task-agent/releases/latest). Verify the file before installing it manually. Keep system protections enabled and never run a file that fails verification.
+
+### Uninstalling and personal data
+
 In v0.4.1, **Clear personal settings** is unchecked by default. Chats, career profiles, usage history, logs and workspace files remain in either case.
 
 - On [Windows](windows.md#更新与卸载), select Uninstall in Installed apps. If you opt in, the uninstaller clears the locally saved API key, mode, workspace path, developer settings and language preference after confirming removal of the executable.

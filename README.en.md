@@ -130,6 +130,8 @@ Check **About This Mac** for the chip, or **Settings → System → About** on U
 
 Before upgrading, save unsent drafts, back up your workspace and profile, and quit the app. Choose the package for your system and processor. The v0.4.1 uninstaller keeps personal settings by default. Windows offers a checkbox during removal. On Mac and Linux, open [Uninstall options](docs/desktop-platforms.md#optional-settings-cleanup-during-uninstall) from setup or About. See [installation, upgrades and removal](docs/desktop-packages.md) and [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
 
+**Update now is planned for the next release.** Upgrades from v0.4.1 are manual. When you run Qt from source, you can only check for updates and open the release page. Once the first stable version with this feature is available, install it manually. For later versions, choose [Check for updates → Update now](docs/desktop-en.md#update-now-in-the-next-release).
+
 ## What's new in the standard v0.4.1 release
 
 Switch languages, check balance and usage from the main window, and [find text](docs/windows.md#在详情和审批窗口中查找) in detail and approval windows. Switching career reports clears the previous report’s export and review messages. You can also choose whether to clear personal settings during removal. [Read the release notes](docs/releases/v0.4.1.md)

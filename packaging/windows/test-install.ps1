@@ -60,10 +60,13 @@ $sentinels = @{
     'usage.sqlite3' = $sample
 }
 $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+$update = "$silent /CAREERTASKUPDATE=1 /NOCLOSEAPPLICATIONS /NOICONS"
 
-function Invoke-DesktopProcess([string]$File, [string]$Arguments) {
+function Invoke-DesktopProcess([string]$File, [string]$Arguments, [int]$ExpectedCode = 0) {
     $child = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru -Wait
-    if ($child.ExitCode -ne 0) { throw "$File returned exit code $($child.ExitCode)." }
+    if ($child.ExitCode -ne $ExpectedCode) {
+        throw "$File returned exit code $($child.ExitCode), expected $ExpectedCode."
+    }
 }
 
 function Assert-ProfileIntact {
@@ -94,6 +97,10 @@ function Assert-Installation([string]$ExpectedVersion, [string]$ExpectedLanguage
 
 function Test-InstalledDesktop([string]$SetupLanguage) {
     Assert-Installation $version $SetupLanguage
+    $registered = (Get-ItemProperty -LiteralPath $registration).InstallLocation
+    if ((Join-Path $registered 'CareerTask.exe') -ne $binary) {
+        throw 'In-app updates require a matching per-user installation directory.'
+    }
     Assert-ProfileIntact
     Invoke-DesktopProcess $binary '--self-check'
     Invoke-DesktopProcess (Join-Path $root 'unins000.exe') $silent
@@ -110,12 +117,33 @@ foreach ($item in $sentinels.GetEnumerator()) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
     [IO.File]::WriteAllText($path, $item.Value)
 }
+# Inno code 7: PrepareToInstall refused to proceed before replacing any files.
+Invoke-DesktopProcess $Installer "$update /LANG=en $custom" 7
+if ((Test-Path -LiteralPath $registration) -or (Test-Path -LiteralPath $binary)) {
+    throw 'The in-app update unexpectedly created a new installation.'
+}
+Assert-ProfileIntact
 foreach ($prior in $upgrades) {
     Invoke-DesktopProcess $prior.Path "$silent /NOICONS /LANG=zhcn $custom"
     Assert-Installation $prior.Version 'zhcn'
     Assert-ProfileIntact
     $before = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
-    Invoke-DesktopProcess $Installer "$silent /NOICONS /LANG=zhcn"
+    if ($prior.Version -eq '0.3.0') {
+        $held = [IO.File]::Open($binary, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            Invoke-DesktopProcess $Installer "$update /LANG=zhcn" 7
+        } finally {
+            $held.Dispose()
+        }
+        Assert-Installation $prior.Version 'zhcn'
+        Assert-ProfileIntact
+        if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne $before) {
+            throw 'The blocked update changed the existing executable.'
+        }
+        Invoke-DesktopProcess $Installer "$update /LANG=zhcn"
+    } else {
+        Invoke-DesktopProcess $Installer "$silent /NOICONS /LANG=zhcn"
+    }
     if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -eq $before) {
         throw 'The previously released executable is still installed.'
     }

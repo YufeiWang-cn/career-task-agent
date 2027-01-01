@@ -101,7 +101,7 @@ class QtUninstallTests(WorkspaceCase):
         self.assertFalse(self.win.isVisible())
 
     def test_about_while_busy_blocks_removal(self):
-        about(self.win, "1.2.3", self.win.directory, busy=True)
+        about(self.win, "1.2.3", self.win.directory, is_busy=lambda: True)
         self.assertFalse(button(self.win, "卸载选项").isEnabled())
 
     def test_progress_waits_for_system_result_and_shows_all_outcomes(self):

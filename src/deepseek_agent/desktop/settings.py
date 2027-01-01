@@ -193,6 +193,17 @@ class SettingsDialog(QDialog):
         if self.directory is not None:
             request_uninstall(self, self.directory, self._version, self.close)
 
+    def has_unsaved_settings(self) -> bool:
+        try:
+            developer = self._options()
+        except ValueError:
+            return True
+        return (
+            bool(self.key.text()) or self.folder.text() != str(self.profile.workspace)
+            or self.general.isChecked() != (self.profile.mode == "general")
+            or developer != self.profile.developer
+        )
+
     def switch_language(self) -> None:
         try:
             set_language("zh" if get_language() == "en" else "en", self.directory)

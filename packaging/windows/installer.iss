@@ -62,6 +62,12 @@ en.WelcomeLabel2=Install [name/ver] ({#TargetArch}) for this user.%n%nBefore upg
 en.ConfirmUninstall=Remove %1? Chats, career profiles and workspace files will be kept.
 en.UninstalledAll=%1 has been removed. Chats, career profiles and workspace files have been kept.
 
+[CustomMessages]
+zhcn.UpdateMissing=未找到可更新的职行助手程序。请确认安装位置，或从官方发布页手动安装。
+en.UpdateMissing=The installed CareerTask app could not be found. Check the installation folder or install manually from the official release page.
+zhcn.UpdateBusy=职行助手仍在运行或无法写入程序文件。请退出所有职行助手窗口，检查安装目录的写入权限后重试。
+en.UpdateBusy=CareerTask is still running or its program file is not writable. Close all CareerTask windows, check folder permissions and try again.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
 
@@ -82,4 +88,34 @@ begin
   if not ApplyUninstallChoice(Step, UninstallSilent, ClearSettings,
     ExpandConstant('{app}\{#ProductExe}'), ExpandConstant('{localappdata}\CareerTask')) then
     MsgBox(CustomMessage('RemoveIncomplete'), mbError, MB_OK);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ProgramPath: String;
+  Probe: TFileStream;
+  Attempt: Integer;
+begin
+  Result := '';
+  if ExpandConstant('{param:CAREERTASKUPDATE|0}') <> '1' then Exit;
+
+  { The app starts Setup with /NOCLOSEAPPLICATIONS before the old process has
+    fully exited. Wait up to ten seconds without creating or changing any file. }
+  ProgramPath := ExpandConstant('{app}\{#ProductExe}');
+  for Attempt := 0 to 40 do begin
+    if Attempt > 0 then Sleep(250);
+    if (ReadAttributes(ProgramPath) and ($10 or $400)) <> 0 then begin
+      { Missing ($FFFFFFFF), a directory or a reparse point. }
+      Result := CustomMessage('UpdateMissing');
+      Exit;
+    end;
+    try
+      Probe := TFileStream.Create(ProgramPath, fmOpenWrite or fmShareExclusive);
+      Probe.Free;
+      Exit;
+    except
+      { This or another instance may still have the executable open. }
+    end;
+  end;
+  Result := CustomMessage('UpdateBusy');
 end;

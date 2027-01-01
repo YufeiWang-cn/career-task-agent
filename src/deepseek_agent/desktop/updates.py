@@ -1,6 +1,7 @@
 """Qt 版本信息与按需更新检查。后台线程不持有任何界面对象。"""
 
 import sys
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from queue import Empty, Queue
@@ -11,13 +12,14 @@ import shiboken6
 from PySide6.QtCore import Qt, QTimer, QUrl, qVersion
 from PySide6.QtGui import QDesktopServices, QHideEvent
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..i18n import tr
 from ..updates import LATEST_RELEASE_PAGE, UpdateError, UpdateInfo, UpdateRateLimited, check_update
 from .removal import installed_target
 from .uninstall import request_uninstall
+from .update_install import Download, handoff, supports_install
 
 
 class _Fallback(Enum):
@@ -39,13 +41,21 @@ def _check(version: str, results: Queue[_Result]) -> None:
 
 
 class _UpdateDialog(QDialog):
-    def __init__(self, parent: QWidget, version: str) -> None:
+    def __init__(
+        self, parent: QWidget, version: str, *, leave: Callable[[], bool] | None = None,
+        busy: Callable[[], bool] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(tr("职行助手 · 检查更新"))
         self.setMinimumWidth(360)
-        self.resize(450, 190)
+        self.resize(490, 238)
+        self._version = version
         self._page: str | None = None
+        self._info: UpdateInfo | None = None
+        self._leave = leave
+        self._busy = busy or (lambda: False)
+        self._download: Download | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
@@ -58,30 +68,119 @@ class _UpdateDialog(QDialog):
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.status.setWordWrap(True)
         layout.addWidget(self.status, 1)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.hide()
+        layout.addWidget(self.progress)
         buttons = QHBoxLayout()
         buttons.addStretch()
-        close = QPushButton(tr("关闭"))
-        close.setDefault(True)
-        close.clicked.connect(self.reject)
-        buttons.addWidget(close)
+        self.dismiss = QPushButton(tr("关闭"))
+        self.dismiss.setDefault(True)
+        self.dismiss.clicked.connect(self.reject)
+        buttons.addWidget(self.dismiss)
         self.visit = QPushButton(tr("打开 GitHub 发布页"))
         self.visit.setAutoDefault(False)
         self.visit.setProperty("primary", True)
         self.visit.hide()
         self.visit.clicked.connect(self._open_release)
         buttons.addWidget(self.visit)
+        self.install = QPushButton(tr("一键更新"))
+        self.install.setAutoDefault(False)
+        self.install.setProperty("primary", True)
+        self.install.hide()
+        self.install.clicked.connect(self._start_download)
+        buttons.addWidget(self.install)
         layout.addLayout(buttons)
         self.results: Queue[_Result] = Queue()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll)
+        self._wait = QTimer(self)
+        self._wait.setInterval(350)
+        self._wait.timeout.connect(self._refresh_install)
         self.timer.start(100)
         Thread(target=_check, args=(version, self.results), daemon=True).start()
 
     def hideEvent(self, event: QHideEvent) -> None:
         self.timer.stop()
+        self._wait.stop()
+        if self._download is not None:
+            self._download.cancel()
         super().hideEvent(event)
 
+    def _refresh_install(self) -> None:
+        if self._info is None:
+            return
+        busy = self._busy()
+        self.install.setEnabled(not busy)
+        if busy:
+            self.status.setText(tr("请等待当前任务结束后再更新。"))
+            self._wait.start()
+        else:
+            self._wait.stop()
+            self.status.setText(_install_notice(self._info.version))
+
+    def _start_download(self) -> None:
+        if self._download is not None or self._info is None or self._leave is None:
+            return
+        if self._busy():
+            self._refresh_install()
+            return
+        job = Download()
+        try:
+            job.start(self._info)
+        except RuntimeError:
+            self.status.setText(tr("无法开始下载，请稍后重试。"))
+            return
+        self._download = job
+        self.install.setEnabled(False)
+        self.visit.setEnabled(False)
+        self.dismiss.setText(tr("取消下载"))
+        self.progress.setValue(0)
+        self.progress.show()
+        self.status.setText(tr("正在下载并校验 {0}，完成后将退出应用并开始更新。", self._info.version))
+        self.timer.start(100)
+
+    def _poll_download(self, job: Download) -> None:
+        self.progress.setValue(job.progress)
+        result = job.take()
+        if result is None:
+            return
+        self.timer.stop()
+        self._download = None
+        self.progress.hide()
+        self.dismiss.setText(tr("关闭"))
+        self.visit.setEnabled(True)
+        self.install.setEnabled(True)
+        if isinstance(result, str):
+            self.status.setText(result)
+            if job.version_changed:
+                self._info = None
+                self._page = LATEST_RELEASE_PAGE
+                self.install.hide()
+                self.visit.setText(tr("手动查看最新版"))
+            return
+        if self._busy() or self._leave is None:
+            result.discard()
+            self._refresh_install()
+            return
+        leave = self._leave
+        version = self._version
+
+        def prepare() -> bool:
+            if not leave():
+                return False
+            if supports_install(version):
+                return True
+            QMessageBox.warning(None, tr("更新失败"), tr("无法启动安装程序。请从官方发布页手动更新。"))
+            return False
+
+        self.accept()
+        handoff(result, prepare)
+
     def _poll(self) -> None:
+        if self._download is not None:
+            self._poll_download(self._download)
+            return
         try:
             result = self.results.get_nowait()
         except Empty:
@@ -89,9 +188,15 @@ class _UpdateDialog(QDialog):
         self.timer.stop()
         if isinstance(result, UpdateInfo):
             self._page = result.page_url
-            self.status.setText(
-                tr("发现新版本 {0}。是否打开官方发布页？\n请自行下载安装包，退出应用后再安装。", result.version)
-            )
+            if result.download_ready and self._leave is not None and supports_install(self._version):
+                self._info = result
+                self.visit.setProperty("primary", False)
+                self.install.show()
+                self._refresh_install()
+            else:
+                self.status.setText(
+                    tr("发现新版本 {0}。是否打开官方发布页？\n请自行下载安装包，退出应用后再安装。", result.version)
+                )
             self.visit.show()
         elif result is _Fallback.RATE_LIMITED:
             self._page = LATEST_RELEASE_PAGE
@@ -113,16 +218,31 @@ class _UpdateDialog(QDialog):
             self.status.setText(tr("未能打开浏览器。请手动访问\n") + self._page)
 
 
-def check_updates(parent: QWidget, version: str) -> None:
+def _install_notice(version: str) -> str:
+    if sys.platform == "win32":
+        return tr("发现新版本 {0}。一键更新将下载并校验安装包，退出应用后带进度升级。安装包未签名，Windows 可能要求确认。", version)
+    if sys.platform == "darwin":
+        return tr("发现新版本 {0}。校验后将退出并打开磁盘映像。请拖到“应用程序”并确认替换。安装包未经 Apple 公证。", version)
+    return tr("发现新版本 {0}。校验后将退出并打开 DEB。请在系统安装器中确认升级。", version)
+
+
+def check_updates(
+    parent: QWidget, version: str, *, leave: Callable[[], bool] | None = None,
+    busy: Callable[[], bool] | None = None,
+) -> None:
     """重复点击复用当前窗口，不启动并发检查。"""
     for existing in parent.findChildren(_UpdateDialog):
         if existing.isVisible():
             existing.raise_()
             return
-    _UpdateDialog(parent, version).open()
+    _UpdateDialog(parent, version, leave=leave, busy=busy).open()
 
 
-def about(parent: QWidget, version: str, directory: Path, *, busy: bool = False) -> None:
+def about(
+    parent: QWidget, version: str, directory: Path, *,
+    is_busy: Callable[[], bool] | None = None,
+    prepare_update: Callable[[], bool] | None = None,
+) -> None:
     """本机数据位置、发布说明和第三方许可入口。"""
     dialog = QDialog(parent)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -152,7 +272,14 @@ def about(parent: QWidget, version: str, directory: Path, *, busy: bool = False)
     actions = QHBoxLayout()
     update = QPushButton(tr("检查更新"))
     update.setAutoDefault(False)
-    update.clicked.connect(lambda: check_updates(dialog, version))
+
+    def leave_workspace() -> bool:
+        dialog.reject()
+        return parent.close()
+
+    update.clicked.connect(lambda: check_updates(
+        dialog, version, leave=prepare_update, busy=is_busy,
+    ))
     actions.addWidget(update)
     if installed:
         manage = QPushButton(tr("管理安装"))
@@ -169,12 +296,9 @@ def about(parent: QWidget, version: str, directory: Path, *, busy: bool = False)
         manage.clicked.connect(open_settings)
         actions.addWidget(manage)
     elif installed_target() is not None:
-        def leave_workspace() -> bool:
-            dialog.reject()
-            return parent.close()
-
         remove = QPushButton(tr("卸载选项"))
         remove.setAutoDefault(False)
+        busy = is_busy is not None and is_busy()
         remove.setEnabled(not busy)
         if busy:
             remove.setToolTip(tr("请等待当前任务结束后再打开卸载选项。"))

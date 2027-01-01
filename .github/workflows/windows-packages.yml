@@ -1,6 +1,15 @@
 name: 构建 Windows 桌面安装包
 
 on:
+  push:
+    branches: [master_wyf]
+    paths:
+      - .github/workflows/windows-packages.yml
+      - packaging/windows/**
+      - src/deepseek_agent/updates.py
+      - src/deepseek_agent/update_download.py
+      - src/deepseek_agent/desktop/updates.py
+      - src/deepseek_agent/desktop/update_install.py
   workflow_call:
     inputs:
       architecture:
@@ -26,7 +35,11 @@ permissions:
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/master_wyf'
+    # 准备发布的推送由 tests.yml 复用本任务并保留附件，避免再打包一次。
+    if: >-
+      github.ref == 'refs/heads/master_wyf' &&
+      (inputs.save_packages || github.event_name != 'push' ||
+       !startsWith(github.event.head_commit.message, 'build: 准备发布 v'))
     name: Windows · ${{ matrix.arch }}
     timeout-minutes: 35
     strategy:
@@ -83,7 +96,7 @@ jobs:
             $child = Start-Process -FilePath $fixture -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
             if ($child.ExitCode -ne 0) { throw "Uninstall check failed for $language." }
           }
-      - name: 验证中英文安装、v0.3.0 和 v0.2.2 升级、离屏启动、卸载与用户数据保留
+      - name: 验证中英文安装、占用保护、应用内与手动升级、离屏启动、卸载及数据保留
         run: |
           $previous = foreach ($version in @('0.3.0', '0.2.2')) {
             $file = "CareerTask-Setup-$version.exe"

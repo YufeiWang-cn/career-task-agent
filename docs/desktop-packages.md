@@ -59,7 +59,7 @@
 
 准备正式版本时，默认分支以 `build: 准备发布 v` 开头的提交会触发[发布验收](../.github/workflows/tests.yml)，复用以下构建流程并保留一天附件。核对全部作业与摘要后再推送版本标签。只有 `v0.4.1` 标签首次推送会触发本轮发布，须匹配默认分支当前提交和同一提交的成功构建。上传草稿后会逐一比对七个安装包及七份 SHA-256 文件，全部匹配才公开。
 
-[Windows 工作流](../.github/workflows/windows-packages.yml) 构建 x64 和 ARM64 两款 EXE，详见 [Windows 构建说明](windows.md#从源码构建)。
+[Windows 工作流](../.github/workflows/windows-packages.yml) 构建 x64 和 ARM64 两款 EXE，详见 [Windows 构建说明](windows.md#从源码构建)。默认分支修改该工作流、Windows 打包文件或版本检查、下载和安装模块时，也会在独立运行器上验证文件占用保护、覆盖升级、卸载和数据保留。普通推送不保留安装包，也不会发布版本。
 
 [Mac 和 Linux 工作流](../.github/workflows/desktop-packages.yml) 可从默认分支手动启动。两款 Mac、三款 Linux 安装包分别在原生运行器上构建，在临时用户目录里以 Qt 离屏模式运行自检。Mac 会校验、挂载并检查 DMG 内的应用，在临时目录中验证升级和移入废纸篓。Linux 会检查动态库、在 Ubuntu 原生运行器验证安装与图形授权卸载，并在 Ubuntu 和 Debian 容器核对升级与数据保留。离屏检查不覆盖真实显示器、系统安全弹窗或联网模型效果。
 

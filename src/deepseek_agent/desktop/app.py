@@ -152,7 +152,24 @@ class Application:
 
     def configure(self, profile: DesktopProfile, parent: "WorkspaceWindow | None") -> bool:
         version_text = app_version()
-        dialog = SettingsDialog(parent, profile, version_text, lambda: check_updates(dialog, version_text))
+
+        def leave() -> bool:
+            if dialog.profile != profile or dialog.has_unsaved_settings():
+                answer = QMessageBox.question(
+                    dialog, tr("设置未保存"), tr("本次设置尚未保存。放弃更改并继续更新？"),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return False
+            return parent is None or parent.prepare_update()
+
+        def update() -> None:
+            check_updates(
+                dialog, version_text, leave=leave, busy=parent.is_busy if parent else None,
+            )
+
+        dialog = SettingsDialog(parent, profile, version_text, update)
         dialog.directory = self.directory
         conflict: SessionConflictError | None = None
         try:
