@@ -1,5 +1,7 @@
 # 安装、配置和使用手册
 
+**简体中文** · [English](usage.en.md)
+
 ## 选择使用方式
 
 [v0.4.2 标准安装包](desktop-packages.md)默认使用 Qt，支持切换简体中文和 English。Web 工作台从源码启动，与 Qt 共享本机语言偏好。[查看桌面截图与启动步骤](desktop-zh.md)。从源码启动时，所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。

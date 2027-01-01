@@ -1,6 +1,6 @@
 # CareerTask Agent · Desktop guide
 
-[Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases) · [Installation guide](desktop-packages.md)
+[Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md#macos-and-linux-packages) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases) · [Installation guide](desktop-packages.en.md)
 
 CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The v0.4.2 Qt app supports English and Simplified Chinese (简体中文) whether installed or run from source.** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
@@ -15,7 +15,7 @@ Wait for the current task to finish before switching.
 | Interface | Where to switch | What persists |
 | --- | --- | --- |
 | Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt shares your local preference with the Web workspace. |
-| [Optional Web workspace](workbench.md) (source only) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the preference it shares with Qt at startup. Finish the current task and any approvals before switching. |
+| [Optional Web workspace](workbench.en.md) (source only) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the preference it shares with Qt at startup. Finish the current task and any approvals before switching. |
 
 The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system.
 
@@ -54,7 +54,7 @@ If the maintainer offers a preview, [check the package and build](#choose-a-prev
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. The [Web workspace](workbench.md) uses a [separate configuration](usage.md). Run `python main.py web` for General or `python main.py web --career` for Career.
+Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. The [Web workspace](workbench.en.md) uses a [separate configuration](usage.en.md). Run `python main.py web` for General or `python main.py web --career` for Career.
 
 ## Choose an installer
 
@@ -89,7 +89,7 @@ Review source quotations before saving facts in **Career memory**. In **Career r
 
 Ask “Read this project without editing it. List the entry points and main dependencies. Propose a plan and wait for my approval.” Inspect tool arguments, file paths and proposed changes before approving. Use **Full screen** to read code, differences and tool results. In Qt, F11 toggles full screen, Ctrl+F finds text, and Ctrl+L focuses the editor.
 
-Use **Settings → Developer mode** for tool loading, model budgets and custom instructions. Approvals still apply. The standard installers start Qt. See the [developer guide](developers.md) for source entry points.
+Use **Settings → Developer mode** for tool loading, model budgets and custom instructions. Approvals still apply. The standard installers start Qt. See the [developer guide](developers.en.md) for source entry points.
 
 ## Updates, removal and data
 
@@ -117,7 +117,7 @@ If **Update now** is unavailable or the package fails to download, verify or ope
 
 In v0.4.2, **Clear personal settings** is unchecked by default. Chats, career profiles, usage history, logs and workspace files remain in either case.
 
-- On [Windows](windows.md#更新与卸载), select Uninstall in Installed apps. If you opt in, the uninstaller clears the locally saved API key, mode, workspace path, developer settings and language preference after confirming removal of the executable.
+- On [Windows](windows.en.md#updates-and-removal), select Uninstall in Installed apps. If you opt in, the uninstaller clears the locally saved API key, mode, workspace path, developer settings and language preference after confirming removal of the executable.
 - On [Mac and Linux](desktop-platforms.md#optional-settings-cleanup-during-uninstall), open **Uninstall options** in the installed app's startup settings or About. Settings are cleared only if you opt in and the app confirms successful removal. Cancelling, denying authorization, dragging the app directly to Trash or using the software manager keeps settings.
 
 | System | Standard profile |

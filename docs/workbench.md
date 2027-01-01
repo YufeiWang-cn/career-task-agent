@@ -1,5 +1,7 @@
 # 使用本机浏览器工作台
 
+**简体中文** · [English](workbench.en.md)
+
 v0.4.2 的[桌面安装版](desktop-packages.md)使用 Qt，无需浏览器。Web 工作台是单独的源码入口。若要使用浏览器工作台，按[使用手册](usage.md)配置项目环境，再在仓库根目录执行 `python main.py web`。启动时会打开默认浏览器。求职模式用 `python main.py web --career`。安装后可将 `python main.py` 换成 `career-task`。运行 `python main.py web --check` 只检查解释器和依赖。
 
 浏览器和 CLI 共用项目配置及同一模式下的会话。浏览器可以查看求职报告和过期状态。在同一项目和档案配置下运行 `python main.py cli --career`，可用 [CLI 命令](career.md#cli-命令)导入简历、删除已确认的事实或核对导出记录。需要导出报告时，也可以在求职对话中提出请求并确认操作。Qt 支持点选简历、直接审阅和导出报告，使用按工作区另存的会话和档案。

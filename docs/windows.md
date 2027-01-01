@@ -1,5 +1,7 @@
 # Windows 桌面版
 
+**简体中文** · [English](windows.en.md)
+
 [下载职行助手 v0.4.2](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.2)　·　[求职入门](career.md)　·　[开发者模式](developers.md)
 
 v0.4.2 的 Windows 构建目标为 **Windows 10（1809 起）/ 11 x64 和 Windows 11 原生 ARM64**。安装后可从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，无需另装 Python 或打开浏览器。模型对话需要联网。

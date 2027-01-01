@@ -1,5 +1,7 @@
 # 职行助手 · CareerTask Agent 架构
 
+**简体中文** · [English](architecture.en.md)
+
 [Windows 安装版](windows.md)和源码默认入口使用 PySide6 的 Qt Widgets 原生桌面应用。Qt、浏览器和命令行共用 Agent 运行时及求职业务接口。各入口负责接收操作、展示进度和征求许可。运行时协调模型、工具和会话。求职模式将事实及其依赖保存在本机 SQLite 数据库（档案格式 v3）。见 [Python API](developers.md)、[工作台](workbench.md)、[求职助手](career.md)与[历史验证记录](history.md)。
 
 源码的 `python main.py` 与安装后的 `career-task` 都由 `launcher.py` 选择入口。默认加载 `desktop.app`，指定 `web`、`cli` 或 `eval` 则只加载相应模块。`--check` 单独报告解释器、源码与依赖。Windows 脚本 `scripts/start.cmd` 负责先选择解释器。

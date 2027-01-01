@@ -9,10 +9,10 @@
 
 <p align="center">
   <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.2"><strong>Download v0.4.2 (English and Chinese)</strong></a> ·
-  <a href="docs/desktop-packages.md">Installation</a> ·
-  <a href="docs/career.md">Career guide</a> ·
-  <a href="docs/workbench.md">Web workspace</a> ·
-  <a href="docs/developers.md">Developer mode</a>
+  <a href="docs/desktop-packages.en.md">Installation</a> ·
+  <a href="docs/career.en.md">Career guide</a> ·
+  <a href="docs/workbench.en.md">Web workspace</a> ·
+  <a href="docs/developers.en.md">Developer mode</a>
 </p>
 
 # CareerTask Agent
@@ -21,7 +21,7 @@
 
 [Desktop guide](docs/desktop-en.md) · [Run from source](docs/desktop-en.md#run-from-source) · [Developer quick start](#developer-quick-start) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
 
-The [English desktop guide](docs/desktop-en.md) covers both modes. The detailed guides above are in Chinese. [中文使用说明](docs/desktop-zh.md) · [从源码启动](docs/desktop-zh.md#从源码启动)
+The [English desktop guide](docs/desktop-en.md) covers both modes. Each detailed guide links to its Simplified Chinese edition. [中文使用说明](docs/desktop-zh.md) · [从源码启动](docs/desktop-zh.md#从源码启动)
 
 **Turn project experience into a résumé you can back up. Review a plan before an agent changes your files.** CareerTask brings both workflows into a native desktop app powered by DeepSeek.
 
@@ -56,7 +56,7 @@ In a new Career chat, choose **Import résumé** if you have a draft or **Build 
 
 In this fictional conversation, the applicant adds a detail about 5,000 sample records. The revised bullet makes clear what the number measures. The example uses scripted offline replies. Select the screenshot to enlarge it.
 
-**Try asking** “I worked on a course registration system. Ask about my responsibilities and technical decisions first. Then suggest changes for a backend internship.” [Career guide](docs/career.md)
+**Try asking** “I worked on a course registration system. Ask about my responsibilities and technical decisions first. Then suggest changes for a backend internship.” [Career guide](docs/career.en.md)
 
 **Try asking** “Interview me about one project. Ask one question at a time and use only details I confirm.”
 
@@ -70,7 +70,7 @@ Open a dedicated project folder. Explore the workspace, review code, plan a chan
 
 [![General workspace in English with shortcuts to explore a project, plan a task, review code and organize documentation](docs/images/desktop-general-en.png)](docs/images/desktop-general-en.png)
 
-**Try asking** “Read this project without editing it. Show me the entry points and dependencies, propose a plan and wait for my approval.” [Developer mode](docs/developers.md)
+**Try asking** “Read this project without editing it. Show me the entry points and dependencies, propose a plan and wait for my approval.” [Developer mode](docs/developers.en.md)
 
 Rejecting a single operation skips that request. Stopping the turn also cancels later steps. Completed actions stay in effect. After an interruption, check any uncertain results before retrying. Use **F11** for full-screen reading and **Ctrl+F** to search in Qt.
 
@@ -120,7 +120,7 @@ Choose one installer for your operating system and processor. You can install it
 
 </details>
 
-Check **About This Mac** for the chip, or **Settings → System → About** on Ubuntu for processor details. Windows installers are unsigned and the Mac app is not notarized. Review the [installation requirements and precautions](docs/desktop-packages.md) and compare your download with its SHA-256 file.
+Check **About This Mac** for the chip, or **Settings → System → About** on Ubuntu for processor details. Windows installers are unsigned and the Mac app is not notarized. Review the [installation requirements and precautions](docs/desktop-packages.en.md) and compare your download with its SHA-256 file.
 
 ### First launch
 
@@ -128,7 +128,7 @@ Check **About This Mac** for the chip, or **Settings → System → About** on U
 2. Open CareerTask, select your language at the top right of setup and enter your [DeepSeek API key](https://platform.deepseek.com/api_keys). On macOS and Linux, enter it again at each launch. Choose a dedicated workspace outside the installation and personal data folders.
 3. In Career, import a résumé or start with your experience. Review the prepared message before sending it. For files and code, switch to General in Settings.
 
-Before upgrading, save unsent drafts, back up your workspace and profile, and quit the app. Choose the package for your system and processor. The v0.4.2 uninstaller keeps personal settings by default. Windows offers a checkbox during removal. On Mac and Linux, open [Uninstall options](docs/desktop-platforms.md#optional-settings-cleanup-during-uninstall) from setup or About. See [installation, upgrades and removal](docs/desktop-packages.md) and [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
+Before upgrading, save unsent drafts, back up your workspace and profile, and quit the app. Choose the package for your system and processor. The v0.4.2 uninstaller keeps personal settings by default. Windows offers a checkbox during removal. On Mac and Linux, open [Uninstall options](docs/desktop-platforms.md#optional-settings-cleanup-during-uninstall) from setup or About. See [installation, upgrades and removal](docs/desktop-packages.en.md) and [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
 
 **Upgrading from v0.4.1 or earlier?** [Download v0.4.2](#download-v042) and install it manually once. When you run Qt from source, you can only check for updates and open the release page.
 
@@ -144,7 +144,7 @@ CareerTask also checks for changes from other windows before deleting a chat. A 
 
 ## What's new in the standard v0.4.1 release
 
-Switch languages, check balance and usage from the main window, and [find text](docs/windows.md#在详情和审批窗口中查找) in detail and approval windows. Switching career reports clears the previous report’s export and review messages. You can also choose whether to clear personal settings during removal. [Read the v0.4.1 release notes](docs/releases/v0.4.1.md) · [v0.4.1 installers and checksums](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)
+Switch languages, check balance and usage from the main window, and [find text](docs/windows.en.md#find-text-in-detail-and-approval-windows) in detail and approval windows. Switching career reports clears the previous report’s export and review messages. You can also choose whether to clear personal settings during removal. [Read the v0.4.1 release notes](docs/releases/v0.4.1.md) · [v0.4.1 installers and checksums](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)
 
 ## What's new in the standard v0.3.0 release
 
@@ -152,14 +152,14 @@ These features remain available in v0.4.2.
 
 | Situation | What you can do |
 | --- | --- |
-| A reply stops after you start typing your next question | A rolled-back question returns to the editor. If you have new text, switch between the two under [Other drafts](docs/windows.md#停止或断流时找回问题). Drafts last only for the current window. |
-| You are unsure which tools ran | [Review the interrupted task](docs/windows.md#核对中断的任务) in the original chat. Check any uncertain result before trying again. |
-| A response arrives but the chat fails to save | [Retry saving](docs/windows.md#会话尚未保存) the chat and plan without sending the question or running tools again. |
-| Two windows edit the same chat | CareerTask checks for changes when sending, after approval and before automatic retries. [Compare both versions](docs/windows.md#在两个窗口查看同一会话) and keep a local copy if they conflict. |
-| You need room to read a job description alongside long code | Extra controls move into [More](docs/windows.md#小窗口中的快捷操作). Press [F11](docs/windows.md#切换全屏与返回) in the code, tool or patch viewer to toggle full screen and keep your place. |
-| You need the exact JSON | Copy the original [assistant reply](docs/windows.md#复制助手回复或代码) or [tool output](docs/windows.md#查看和复制工具原文) from the formatted preview. Duplicate keys, number formats and line breaks stay intact. |
+| A reply stops after you start typing your next question | A rolled-back question returns to the editor. If you have new text, switch between the two under [Other drafts](docs/windows.en.md#recover-a-question-after-stopping-or-losing-the-stream). Drafts last only for the current window. |
+| You are unsure which tools ran | [Review the interrupted task](docs/windows.en.md#review-an-interrupted-task) in the original chat. Check any uncertain result before trying again. |
+| A response arrives but the chat fails to save | [Retry saving](docs/windows.en.md#unsaved-session) the chat and plan without sending the question or running tools again. |
+| Two windows edit the same chat | CareerTask checks for changes when sending, after approval and before automatic retries. [Compare both versions](docs/windows.en.md#view-one-session-in-two-windows) and keep a local copy if they conflict. |
+| You need room to read a job description alongside long code | Extra controls move into [More](docs/windows.en.md#shortcuts-in-small-windows). Press [F11](docs/windows.en.md#toggle-full-screen-and-return) in the code, tool or patch viewer to toggle full screen and keep your place. |
+| You need the exact JSON | Copy the original [assistant reply](docs/windows.en.md#copy-an-assistant-reply-or-code) or [tool output](docs/windows.en.md#inspect-and-copy-raw-tool-text) from the formatted preview. Duplicate keys, number formats and line breaks stay intact. |
 
-At startup, CareerTask skips [unreadable chat files](docs/windows.md#找不到某条会话时) and opens the remaining chats. Enable [Developer mode](docs/developers.md) in the same window to change the model budget and inspect the current run.
+At startup, CareerTask skips [unreadable chat files](docs/windows.en.md#find-a-missing-session) and opens the remaining chats. Enable [Developer mode](docs/developers.en.md) in the same window to change the model budget and inspect the current run.
 
 > [!IMPORTANT]
 > Standard desktop sessions and career profiles are stored locally. Requests send relevant messages, material and tool output to DeepSeek and may incur charges. Keep your API key and private data out of shared workspaces. Enable local commands only in trusted folders. Search needs separate configuration. Keep local launch links and personal profiles private.
@@ -174,13 +174,13 @@ Try the [fictional student résumé](examples/career/student_resume.md) with the
 2. **Review suggestions.** Claims about your work must cite confirmed facts. General advice appears separately. Ask follow-up questions if the evidence is thin.
 3. **Correct and export.** Changing a fact marks affected reports as outdated. Regenerate and review the report before exporting. A repeat export checks the existing file to protect your edits.
 
-When you [switch reports](docs/career.md#核对当前报告的操作提示) in the v0.4.2 Qt app, the previous export path and review prompts clear, even for reports with the same name. Career mode limits tools to profiles, reports, plans and related tasks. You decide whether to apply. See the [Career walkthrough](docs/career.md).
+When you [switch reports](docs/career.en.md#check-notices-for-the-current-report) in the v0.4.2 Qt app, the previous export path and review prompts clear, even for reports with the same name. Career mode limits tools to profiles, reports, plans and related tasks. You decide whether to apply. See the [Career walkthrough](docs/career.en.md).
 
 ## Stay in control of file changes
 
 Check the tool name, destination and arguments before allowing a write. Rejecting skips one request. Stopping ends the rest of the turn and keeps a record of completed actions. Local commands run with your system user's permissions. Enable them only in trusted folders.
 
-The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.md) runs separately from the v0.4.2 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI in the same mode. Qt saves its own chats per workspace.
+The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](docs/workbench.en.md) runs separately from the v0.4.2 source on your computer. Wait until tasks and approvals finish, then switch without refreshing the page. Your draft stays in the editor. Web shares chats with the CLI in the same mode. Qt saves its own chats per workspace.
 
 <details>
 <summary>Review a Web tool request and work in a narrow window</summary>
@@ -193,7 +193,7 @@ The desktop shortcut and `python main.py` open Qt. The optional [Web workspace](
 
 [![Narrow Web workspace with three shortcuts, a language switch and a message editor](docs/images/narrow-en.png)](docs/images/narrow-en.png)
 
-[Enlarge the narrow view](docs/images/narrow-en.png) · [Keep a local copy after a conflict](docs/workbench.md#保留冲突中的本地对话) · [Workspace and command permissions](docs/usage.md)
+[Enlarge the narrow view](docs/images/narrow-en.png) · [Keep a local copy after a conflict](docs/workbench.en.md#keep-a-local-copy-after-a-conflict) · [Workspace and command permissions](docs/usage.en.md)
 
 </details>
 
@@ -214,38 +214,38 @@ The example uses a temporary directory and needs no API key. The last command op
 **Desktop improvements in v0.4.1**
 
 - Qt checks interrupted turns and chats. Rolled-back questions can return to the editor. If a tool might have run, check the record before repeating it.
-- In Qt, use [Find](docs/windows.md#在详情和审批窗口中查找) in code, tool or patch approval windows to jump to a function, field or file name.
-- If **Stop and quit** encounters a save error or conflict, return to Qt to [recover the rolled-back question](docs/windows.md#停止或断流时找回问题).
+- In Qt, use [Find](docs/windows.en.md#find-text-in-detail-and-approval-windows) in code, tool or patch approval windows to jump to a function, field or file name.
+- If **Stop and quit** encounters a save error or conflict, return to Qt to [recover the rolled-back question](docs/windows.en.md#recover-a-question-after-stopping-or-losing-the-stream).
 
 | Entry point | Career | General |
 | --- | --- | --- |
 | Native desktop | `python main.py` and select Career | Choose General in Settings |
-| [Command line](docs/usage.md#保存并退出命令行) | `python main.py cli --career` | `python main.py cli` |
+| [Command line](docs/usage.en.md#save-and-exit-the-cli) | `python main.py cli --career` | `python main.py cli` |
 | Optional Web workspace | `python main.py web --career` | `python main.py web` |
 
-The optional clients have their own [source configuration](docs/usage.md) (Chinese).
+The optional clients have their own [source configuration](docs/usage.en.md).
 
 ### Inside the agent
 
-Qt, Web and the CLI use the same runtime. The interface handles interaction, the runtime coordinates the model, plan and tools, and the career layer tracks evidence and persistence. See the [architecture and design decisions](docs/architecture.md).
+Qt, Web and the CLI use the same runtime. The interface handles interaction, the runtime coordinates the model, plan and tools, and the career layer tracks evidence and persistence. See the [architecture and design decisions](docs/architecture.en.md).
 
 | Component | What it does |
 | --- | --- |
 | [Qt workspace](src/deepseek_agent/desktop/window.py) | Keeps interaction on the Qt event loop and runs the agent on a worker thread. Text updates arrive in batches. The first page contains the latest 60 messages. Each workspace keeps its own chats, plans and career profile. |
 | [Tool discovery](src/deepseek_agent/tools/discovery.py) | Offers optional on-demand tool loading with `AGENT_TOOL_MODE=search`. The default supplies complete definitions. In General mode with search offline, the first request goes from 10 tool definitions to 6, or 6,291 to 3,450 bytes of compact UTF-8 JSON. Discovery can add a model round trip. |
 | [Tool feedback](src/deepseek_agent/runtime/tool_feedback.py) | Detects repeated requests by tool name and normalized arguments. Blocks identical retries after repeated failures or an uncertain result. The cutoff is two consecutive failures. A rejected or uncertain operation cannot run again with the same arguments in that turn. |
-| [Search and verify sources](docs/usage.md#联网搜索和正文核验) | When running from source, configure Tavily in the CLI or Web client to search Chinese and English sources in parallel and check page text in batches. Stopping need not wait for the network. A timeout before submission leaves the automatic allowance intact. Submitted requests may incur charges. |
-| [Streaming workspace](docs/workbench.md#工具审批) | NDJSON separates text, tools, plans and final status. Start with the latest 60 messages and load earlier pages on demand. After stopping, distinguish completed, rejected, skipped and uncertain operations. |
+| [Search and verify sources](docs/usage.en.md#search-and-verify-source-text) | When running from source, configure Tavily in the CLI or Web client to search Chinese and English sources in parallel and check page text in batches. Stopping need not wait for the network. A timeout before submission leaves the automatic allowance intact. Submitted requests may incur charges. |
+| [Streaming workspace](docs/workbench.en.md#tool-approvals) | NDJSON separates text, tools, plans and final status. Start with the latest 60 messages and load earlier pages on demand. After stopping, distinguish completed, rejected, skipped and uncertain operations. |
 | [Career context](src/deepseek_agent/career/context.py) | Tracks facts and their dependencies in SQLite and selects relevant evidence for the conversation. The profile JSON attached automatically is limited to 8,000 characters. Retrieve full sources separately. |
-| [Offline evaluation](evals/career/README.md) (Chinese) | Checks state changes, tool calls and exports against 14 synthetic cases across 30 turns. Live model quality requires separate evaluation. |
+| [Offline evaluation](evals/career/README.en.md) | Checks state changes, tool calls and exports against 14 synthetic cases across 30 turns. Live model quality requires separate evaluation. |
 
-The [Python API guide](docs/developers.md) (Chinese) covers paginated tool history, session metadata, redacted copies and recovery from interrupted turns. Start with the [offline example](examples/developers/offline_agent.py) or inspect the [CI workflow](.github/workflows/tests.yml) for the full check sequence.
+The [Python API guide](docs/developers.en.md) covers paginated tool history, session metadata, redacted copies and recovery from interrupted turns. Start with the [offline example](examples/developers/offline_agent.py) or inspect the [CI workflow](.github/workflows/tests.yml) for the full check sequence.
 
-- [Read session metadata and edit titles](docs/developers.md#读取会话列表和修改标题), [page through tool status](docs/developers.md#按页读取工具状态) and [redact sensitive fields in a copy](docs/developers.md#在历史副本上隐藏敏感字段). The source Web client can [retry saving](docs/workbench.md#重试保存当前会话) independently.
-- If tools or the career profile fail to initialize, continue in the same chat. [Check which turn failed](docs/developers.md#判断初始化是否失败) to avoid displaying a previous turn’s output.
-- If streaming disconnects while sending a step limit notice, [inspect the turn and tool results](docs/developers.md#上限提示发送失败时核对结果) before attempting the operation again.
+- [Read session metadata and edit titles](docs/developers.en.md#list-sessions-and-rename-them), [page through tool status](docs/developers.en.md#page-through-tool-status) and [redact sensitive fields in a copy](docs/developers.en.md#redact-fields-in-a-history-copy). The source Web client can [retry saving](docs/workbench.en.md#retry-saving-the-current-session) independently.
+- If tools or the career profile fail to initialize, continue in the same chat. [Check which turn failed](docs/developers.en.md#detect-initialization-failures) to avoid displaying a previous turn’s output.
+- If streaming disconnects while sending a step limit notice, [inspect the turn and tool results](docs/developers.en.md#check-the-outcome-if-a-limit-notice-fails) before attempting the operation again.
 
-[Build for Windows](docs/windows.md#从源码构建) · [Build for macOS and Ubuntu](docs/desktop-packages.md#维护者构建)
+[Build for Windows](docs/windows.en.md#build-from-source) · [Build for macOS and Ubuntu](docs/desktop-packages.en.md#maintainer-builds)
 
 <details>
 <summary>Run code checks and offline evaluations</summary>
@@ -263,10 +263,10 @@ python -m coverage report
 python -m deepseek_agent.evaluation.career_cli --compare-controls --repeat 2
 ```
 
-The desktop self-check uses a temporary workspace. The real SDK receives a simulated stream locally and the agent calls a calculator and returns its result. No API key or internet connection is needed. Before using a paid model, check [evaluation budgets and controls](evals/career/README.md).
+The desktop self-check uses a temporary workspace. The real SDK receives a simulated stream locally and the agent calls a calculator and returns its result. No API key or internet connection is needed. Before using a paid model, check [evaluation budgets and controls](evals/career/README.en.md).
 
 Local tests skip the container integration case if Docker or the image is unavailable. On every push to `master_wyf`, GitHub Actions pulls `python:3.10-slim` on Ubuntu and runs the [Docker integration and POSIX file protection checks](.github/workflows/tests.yml) in a separate job. Any skipped test in that job causes it to fail.
 
 </details>
 
-[Configuration](docs/usage.md) · [Architecture](docs/architecture.md) · [Project history](docs/history.md) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
+[Configuration](docs/usage.en.md) · [Architecture](docs/architecture.en.md) · [Project history](docs/history.en.md) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
