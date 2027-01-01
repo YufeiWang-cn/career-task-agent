@@ -192,7 +192,6 @@ class ConversationView(ttk.Frame):
 
     def _build_chat(self, main: ttk.Frame) -> None:
         card = ttk.Frame(main, style="Card.TFrame", padding=1)
-        self._chat_card = card
         card.grid(row=1, column=0, sticky="nsew")
         card.columnconfigure(0, weight=1)
         card.rowconfigure(0, weight=1)
