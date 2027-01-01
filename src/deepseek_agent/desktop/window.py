@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import queue
-import threading
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -27,22 +25,22 @@ from PySide6.QtWidgets import (
 
 from ..i18n import get_language, set_language, tr, variants
 from ..memory import SessionConflictError, SessionStoreError
-from ..presentation.chat_runner import AgentChatRunner
-from ..presentation.recovery import TurnRecovery
 from .account import BalanceMonitor, DesktopUsage, UsageButton, open_account
-from .drafts import DraftQueue
+from .draft_editor import DraftEditor
 from .quick_actions import QuickActions, WorkspaceActions
 from .sidebar import Sidebar
 from .transcript import Transcript
+from .turn import TurnController
 from .updates import about, check_updates
 from .viewer import ApprovalDialog, ConfirmationRequest, DetailDialog
 from .widgets import Composer, ExitDialog, SaveNotice, SessionTitle, Welcome, button, label
 
 if TYPE_CHECKING:
+    from threading import Thread
+
     from ..agent import Agent
     from ..desktop_profile import DesktopProfile
     from ..planning import TaskPlan
-    from ..runtime import TurnOutcome
     from .bridge import ApprovalBridge, Pending
 
 
@@ -68,15 +66,10 @@ class WorkspaceWindow(QMainWindow):
         self.version, self.edit = version, edit
         self.usage = usage or DesktopUsage(directory)
         self.balance = BalanceMonitor(self, profile.key)
-        self.worker: threading.Thread | None = None
+        self._turn = TurnController(agent, bridge)
         self.exiting = False
-        self.pending_end: tuple[
-            str, TurnOutcome | tuple[str | SessionConflictError, TurnRecovery]
-        ] | None = None
-        self.drafts = DraftQueue()
-        self._opening_draft = False
-        self._submitted = ""
-        self.current_id = agent.session_id
+        self._editor = DraftEditor(agent.session_id)
+        self.drafts = self._editor.queue
         area = self.screen().availableGeometry()
         self.resize(min(1190, area.width() - 24), min(790, area.height() - 48))
         self._build_view()
@@ -144,8 +137,16 @@ class WorkspaceWindow(QMainWindow):
         self.reload()
         self.prompt.setFocus()
 
+    @property
+    def worker(self) -> Thread | None:
+        return self._turn.worker
+
+    @property
+    def current_id(self) -> str:
+        return self._editor.session_id
+
     def is_busy(self) -> bool:
-        return self.worker is not None or self.exiting or self.pending_end is not None
+        return self.worker is not None or self.exiting
 
     def switch_language(self) -> None:
         if self.is_busy():
@@ -265,20 +266,8 @@ class WorkspaceWindow(QMainWindow):
         info.addWidget(more)
         layout.addLayout(info)
 
-    def _exchange_draft(self, target: str, *, oldest: bool) -> None:
-        incoming = self.drafts.take(target, oldest=oldest)
-        current = self.prompt.toPlainText()
-        if self.current_id != target or current != incoming:
-            self.drafts.store(self.current_id, current)
-        self.current_id = target
-        self.prompt.setPlainText(incoming)
-        self.prompt.moveCursor(QTextCursor.MoveOperation.End)
-
     def _discard_deleted_drafts(self, session: str) -> None:
-        # 列表可能暂时跳过读取失败的文件，只有明确的删除成功事件才能丢弃草稿。
-        self.drafts.discard(session)
-        if self.current_id == session:
-            self.prompt.clear()
+        self._editor.discard(self.prompt, session)
 
     def _refresh_draft_button(self) -> None:
         count = self.drafts.count()
@@ -287,7 +276,7 @@ class WorkspaceWindow(QMainWindow):
 
     def reload(self, *, reset: bool = True) -> None:
         if self.current_id != self.agent.session_id:
-            self._exchange_draft(self.agent.session_id, oldest=self._opening_draft)
+            self._editor.select(self.prompt, self.agent.session_id)
             self.status.setText(tr(self.ready_hint))
         self._refresh_draft_button()
         self.refresh_save_notice()
@@ -367,34 +356,18 @@ class WorkspaceWindow(QMainWindow):
     def open_next_draft(self) -> None:
         if self.worker:
             return
-        target = self.drafts.next_session()
-        if target is None:
-            return
-        if target == self.current_id:
-            self._exchange_draft(target, oldest=True)
+        message = self._editor.open_next(
+            self.prompt, lambda target: self.sidebar.open_session(target, reset_filter=True),
+        )
+        if message:
             self._refresh_draft_button()
-        else:
-            # 侧栏仅在成功打开会话后同步触发 reload，失败时不取走草稿。
-            self._opening_draft = True
-            try:
-                self.sidebar.open_session(target, reset_filter=True)
-            finally:
-                self._opening_draft = False
-        if self.current_id == target:
-            self.prompt.setFocus()
-            self.status.setText(tr("已切换到草稿，可继续编辑。"))
-        else:
-            self.drafts.defer(target)
-            self.status.setText(tr("未能打开会话，草稿已保留。"))
-
-    def _draft_count(self) -> int:
-        return int(bool(self.prompt.toPlainText().strip())) + self.drafts.count()
+            self.status.setText(message)
 
     def configure(self) -> None:
         if self.worker:
             self._show_progress(tr("请先完成当前任务。"))
             return
-        drafts = self._draft_count()
+        drafts = self._editor.count(self.prompt)
         if drafts:
             self.status.setText(tr("请先发送或清空 {0} 份草稿。", drafts))
             return
@@ -464,13 +437,7 @@ class WorkspaceWindow(QMainWindow):
         self.prompt.setFocus()
 
     def fill(self, text: str) -> None:
-        current = self.prompt.toPlainText()
-        if current.strip():
-            self.prompt.appendPlainText(text)
-        else:
-            self.prompt.setPlainText(text)
-        self.prompt.moveCursor(QTextCursor.MoveOperation.End)
-        self.prompt.setFocus()
+        self._editor.fill(self.prompt, text)
 
     def resume(self) -> None:
         from .career import choose_resume
@@ -535,45 +502,18 @@ class WorkspaceWindow(QMainWindow):
         text = original.strip()
         if not text:
             return
-        self._submitted = original
         self.prompt.clear()
         self.stack.setCurrentWidget(self.log)
         self.log.append_live(text, start_turn=True)
         self.status.setText(tr("正在思考…"))
-        self.bridge.cancel.clear()
         self.lock(True)
-        runner = AgentChatRunner(
-            self.agent, self.bridge.events, self.bridge.cancel,
-        )
-        self.worker = threading.Thread(target=runner.run, args=(text,), daemon=True)
-        try:
-            self.worker.start()
-        except RuntimeError:
-            self.worker = None
-            self._submitted = ""
+        if not self._turn.start(original):
             self.lock(False)
             self.reload(reset=False)
             self.fill(original)
             self.status.setText(tr("任务未启动，原问题已放回输入框。"))
             return
         self.timer.start(24)
-
-    def _restore_interrupted(self, original: str, recovery: TurnRecovery) -> str:
-        """只在运行时撤回问题后恢复草稿，绝不重新调用模型或工具。"""
-        # 确认停止后仍可能因保存失败或冲突而留在工作台，先按普通停止处理草稿。
-        if not original or self.current_id != self.agent.session_id:
-            return ""
-        recovery = recovery.for_session(self.current_id)
-        return self._keep_prompt(original) if recovery.restore_prompt else recovery.notice
-
-    def _keep_prompt(self, original: str) -> str:
-        current = self.prompt.toPlainText()
-        if not current.strip():
-            self.fill(original)
-        elif current != original:
-            self.drafts.store(self.current_id, original)
-            return tr("，原问题在“其他草稿”中。")
-        return tr("，原问题已保留在输入框。")
 
     def resolve_settings_conflict(self, error: SessionConflictError) -> None:
         """切换设置前保存受阻，留在原工作区处理当前会话。"""
@@ -610,7 +550,7 @@ class WorkspaceWindow(QMainWindow):
         try:
             if error.pending:
                 # 保留当前输入框中的草稿，原会话的其他草稿仍随原会话。
-                self.current_id = self.agent.save_session_copy().id
+                self._editor.session_id = self.agent.save_session_copy().id
                 notice = tr("已另存本地副本，请核对会话和已执行的操作。")
             else:
                 self.agent.load_session(self.current_id)
@@ -622,21 +562,16 @@ class WorkspaceWindow(QMainWindow):
         self.sidebar.refresh()
         self.status.setText(notice)
 
-    @property
-    def _stopping(self) -> bool:
-        # 停止信号到下一轮才会清除，只有当前任务仍在收尾时需要保留提示。
-        return self.worker is not None and self.bridge.cancel.is_set()
-
     def _show_progress(self, text: str) -> None:
-        if not self._stopping:
+        if not self._turn.stopping:
             self.status.setText(text)
 
     def _show_notice(self, text: str) -> None:
         """等待停止时仍可查找、复制，操作反馈与停止提示同时可见。"""
-        self.status.setText(f"{tr(self.stopping_hint)}　{text}" if self._stopping else text)
+        self.status.setText(f"{tr(self.stopping_hint)}　{text}" if self._turn.stopping else text)
 
     def stop(self) -> None:
-        self.bridge.cancel.set()
+        self._turn.stop()
         self.submit.setEnabled(False)
         self.status.setText(tr(self.stopping_hint))
 
@@ -653,74 +588,42 @@ class WorkspaceWindow(QMainWindow):
             pending.finished.set()
 
     def drain(self) -> None:
-        chunks: list[str] = []
-        for _ in range(256):
-            try:
-                kind, value = self.bridge.events.get_nowait()
-            except queue.Empty:
-                break
-            if chunks and kind != "text":
-                self.log.append_live("".join(chunks))
-                chunks.clear()
-            if kind == "text":
-                chunks.append(value)
-            elif kind == "plan_updated":
-                self.update_plan(value)
-            elif kind == "tool_call":
-                # 日志记录请求，当前进度由状态栏显示。排队的请求可能已结束或被拒绝。
-                self.log.append_live(tr("\n工具请求　{0}\n", value.name))
-                self._show_progress(tr("正在调用 {0}", value.name))
-            elif kind == "tool_result":
-                self._show_progress(tr("工具已返回，正在整理…"))
-            elif kind == "approval":
-                self.approve(value)
-            else:
-                self.pending_end = kind, value
-                break
-        if chunks:
-            self.log.append_live("".join(chunks))
-        if self.pending_end and self.worker is not None and not self.worker.is_alive():
-            kind, value = self.pending_end
-            self.pending_end = self.worker = None
-            self.timer.stop()
-            self.lock(False)
-            if not self.exiting:
-                self.balance.after_turn(self.usage)
-            original, self._submitted = self._submitted, ""
-            if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
-                self.exiting = False
-                self.prompt.setReadOnly(False)
-                state_text = tr("本轮未完成") if value[0].during_turn else tr("问题未发送")
-                self.status.setText(state_text + self._restore_interrupted(original, value[1]))
-                self.reload(reset=False)
-                self.sidebar.refresh()
-                self._resolve_conflict(value[0])
-                return
-            note = ""
-            if kind in ("error", "cancelled") and isinstance(value, tuple):
-                note = self._restore_interrupted(original, value[1])
-            self.reload(reset=False)
-            self.sidebar.refresh()
-            state = {
-                "error": tr("本轮未完成"),
-                "cancelled": tr("已停止"),
-                "budget_exhausted": tr("已达调用上限"),
-                "step_limit_reached": tr("已达步数上限"),
-                "waiting_user": tr("等待你的回复"),
-            }
-            self.status.setText(state.get(kind, tr("已完成")) + note)
-            if kind == "error":
-                assert isinstance(value, tuple)
-                message = QMessageBox(self)
-                message.setWindowTitle(tr("本轮未完成"))
-                message.setTextFormat(Qt.TextFormat.PlainText)
-                message.setText(str(value[0]))
-                self.show_dialog(message)
-            if self.exiting:
-                self.close()
+        end = self._turn.drain(
+            append=self.log.append_live, plan=self.update_plan,
+            progress=self._show_progress, approve=self.approve,
+        )
+        if end is None:
+            return
+        self.timer.stop()
+        self.lock(False)
+        if not self.exiting:
+            self.balance.after_turn(self.usage)
+        if isinstance(end.error, SessionConflictError):
+            self.exiting = False
+            self.prompt.setReadOnly(False)
+        # 退出仍可能因保存失败或冲突而取消，先按普通停止处理草稿。
+        note = ""
+        if end.recovery is not None:
+            note = self._editor.recover(
+                self.prompt, self.agent.session_id, end.original, end.recovery,
+            )
+        self.reload(reset=False)
+        self.sidebar.refresh()
+        self.status.setText(end.message + note)
+        if isinstance(end.error, SessionConflictError):
+            self._resolve_conflict(end.error)
+            return
+        if end.error is not None:
+            message = QMessageBox(self)
+            message.setWindowTitle(tr("本轮未完成"))
+            message.setTextFormat(Qt.TextFormat.PlainText)
+            message.setText(end.error)
+            self.show_dialog(message)
+        if self.exiting:
+            self.close()
 
     def _confirm_exit(self) -> bool:
-        drafts = self._draft_count()
+        drafts = self._editor.count(self.prompt)
         if not drafts and not self.worker:
             return True
         dialog = ExitDialog(self, drafts, self.worker is not None)
@@ -728,7 +631,7 @@ class WorkspaceWindow(QMainWindow):
         if dialog.clickedButton() is not dialog.exit_button:
             return False
         # 模态对话框仍会处理任务结束事件，原确认不包含期间找回的草稿。
-        return self._draft_count() <= drafts or self._confirm_exit()
+        return self._editor.count(self.prompt) <= drafts or self._confirm_exit()
 
     def prepare_update(self) -> bool:
         """Check unsaved work without closing the window if OS handoff fails."""

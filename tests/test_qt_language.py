@@ -2,6 +2,8 @@
 
 from test_qt_window import TextDelta, WorkspaceCase
 
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QAbstractButton, QDialog, QLabel
 
 from deepseek_agent.desktop.settings import SettingsDialog
@@ -100,6 +102,39 @@ class WorkspaceLanguageTests(WorkspaceCase):
         self.assertIn(reply, self.win.log.toPlainText())
         self.assertIn(original, self.win.log.toPlainText())
         self.assertEqual(len(self.model.requests), 1)
+
+    def test_rebuilt_workspace_uses_new_editor_for_selection_shortcuts_and_draft_rotation(self):
+        window = self.win
+        original = "  正在编辑 Draft  "
+        window.prompt.setPlainText(original)
+        cursor = window.prompt.textCursor()
+        cursor.setPosition(9)
+        cursor.setPosition(2, QTextCursor.MoveMode.KeepAnchor)
+        window.prompt.setTextCursor(cursor)
+        window.drafts.store(window.current_id, "另一份草稿")
+        focus = next(s for s in window.shortcuts if s.key().toString() == "Ctrl+L")
+        timer = window.timer
+        for language in ("en", "zh"):
+            old = window.split
+            deleted = []
+            window.prompt.destroyed.connect(lambda: deleted.append(True))
+            window.language_button.click()
+            self.app.sendPostedEvents(old, QEvent.Type.DeferredDelete)
+            self.app.processEvents()
+            self.assertEqual(deleted, [True])
+            self.assertEqual(get_language(), language)
+            self.assertIs(window.timer, timer)
+            restored = window.prompt.textCursor()
+            self.assertEqual((restored.anchor(), restored.position()), (9, 2))
+            window.find_text()
+            self.assertTrue(window.search.hasFocus())
+            focus.activated.emit()
+            self.assertTrue(window.prompt.hasFocus())
+        window.other_drafts.click()
+        self.assertEqual(window.prompt.toPlainText(), "另一份草稿")
+        window.other_drafts.click()
+        self.assertEqual(window.prompt.toPlainText(), original)
+        self.assertFalse(self.model.requests)
 
     def test_switch_keeps_active_and_queued_drafts_without_model_calls(self):
         window = self.win

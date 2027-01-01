@@ -1261,6 +1261,42 @@ class WorkspaceTests(WorkspaceCase):
         self.assertEqual(self.win.status.text(), "已完成")
         self.assertIn("已经保存", self.win.log.toPlainText())
 
+    def test_last_batch_waits_for_worker_to_exit_and_finalizes_only_once(self):
+        queued = threading.Event()
+        put = self.bridge.events.put
+
+        def finish_late(item):
+            put(item)
+            if item[0] == "done":
+                queued.set()
+                self.model.release.wait(10)
+
+        self.model.responses.append(tuple(TextDelta("段") for _ in range(257)))
+        with (
+            patch.object(self.bridge.events, "put", finish_late),
+            patch.object(self.win.balance, "after_turn") as after_turn,
+        ):
+            self.send("分批接收")
+            self.win.timer.stop()
+            self.wait_for(queued.is_set)
+            self.win.drain()
+            self.assertEqual(self.win.log.toPlainText().count("段"), 256)
+            self.win.drain()
+            self.assertEqual(self.win.log.toPlainText().count("段"), 257)
+            self.assertTrue(self.bridge.events.empty())
+            self.assertTrue(self.win.is_busy())
+            self.assertFalse(self.win.prepare_update())
+            self.assertFalse(self.win.sidebar.isEnabled())
+            after_turn.assert_not_called()
+            self.model.release.set()
+            self.win.worker.join(5)
+            self.win.drain()
+            self.win.drain()
+            self.finish()
+            self.assertFalse(self.win.is_busy())
+            after_turn.assert_called_once_with(self.win.usage)
+            self.assertEqual(len(self.model.requests), 1)
+
     def test_stop_before_queued_approval_denies_write_without_opening_a_dialog(self):
         request = ToolCallRequest(
             "write", "write_text_file", '{"path":"pending.txt","content":"待确认"}'
