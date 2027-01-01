@@ -7,6 +7,7 @@ import subprocess
 import sys
 from enum import Enum, auto
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 
 _PACKAGE = "career-task-agent"
@@ -47,7 +48,10 @@ def package_tools_available() -> bool:
 def _remove_mac(target: Path, version: str) -> bool:
     from PySide6.QtCore import QFile
 
-    info = plistlib.loads((target / "Contents/Info.plist").read_bytes())
+    try:
+        info = plistlib.loads((target / "Contents/Info.plist").read_bytes())
+    except (plistlib.InvalidFileException, ExpatError):
+        return False
     if not isinstance(info, dict) or (
         info.get("CFBundleIdentifier") != _BUNDLE_ID
         or info.get("CFBundleExecutable") != "CareerTask"
@@ -149,7 +153,7 @@ def uninstall(directory: Path, version: str, *, clear: bool = False) -> Removal:
             pass
         else:
             return Removal.FAILED
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, plistlib.InvalidFileException):
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return Removal.FAILED
     if not clear:
         return Removal.KEPT
