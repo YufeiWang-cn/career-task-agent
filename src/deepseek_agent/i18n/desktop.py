@@ -2,6 +2,9 @@
 
 MESSAGES: dict[str, str] = {
     "English / 中文": "简体中文",
+    "右下角可切换至 English": "Switch to Chinese at the bottom right",
+    "切换到英文并记住选择，保留对话原文。": "Switch to Simplified Chinese and remember this choice. Your messages stay unchanged.",
+    "简体中文 / English · 在工作台右下角切换语言。下次打开时会沿用你的选择。": "English / Simplified Chinese · Switch at the bottom right of the workspace. CareerTask remembers your choice.",
     "无法保存语言设置，请检查个人目录的写入权限。": "Cannot save the language. Check write access to your data folder.",
     "源码版": "Source build",
     "缺少离屏检查依赖": "Offscreen dependencies are missing",

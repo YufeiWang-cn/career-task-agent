@@ -2,7 +2,7 @@
 
 from test_qt_window import TextDelta, WorkspaceCase
 
-from PySide6.QtWidgets import QAbstractButton, QLabel
+from PySide6.QtWidgets import QAbstractButton, QDialog, QLabel
 
 from deepseek_agent.desktop.settings import SettingsDialog
 from deepseek_agent.i18n import get_language, load_language, set_language
@@ -27,6 +27,32 @@ class WorkspaceLanguageTests(WorkspaceCase):
             if isinstance(control, QAbstractButton) and control.text():
                 self.assertGreaterEqual(control.width(), control.minimumSizeHint().width(),
                                         control.text())
+
+    def test_about_explains_the_switch_in_each_language(self):
+        for caption, position, target, welcome in (
+            ("关于", "工作台右下角", "切换到英文", "右下角可切换至 English"),
+            ("About", "bottom right", "Switch to Simplified Chinese", "Switch to Chinese"),
+        ):
+            self.app.processEvents()
+            self.assertTrue(any(
+                welcome in label.text() and label.isVisible()
+                for label in self.win.welcome.findChildren(QLabel)
+            ))
+            button = next(
+                b for b in self.win.findChildren(QAbstractButton)
+                if b.isVisible() and b.text() == caption
+            )
+            button.click()
+            self.app.processEvents()
+            dialog = next(d for d in self.win.findChildren(QDialog) if d.isVisible())
+            hint = next(label for label in dialog.findChildren(QLabel) if position in label.text())
+            self.assertIn("English", hint.text())
+            self.assertTrue(hint.wordWrap())
+            self.assertIn(target, self.win.language_button.toolTip())
+            dialog.reject()
+            self.win.language_button.click()
+        self.assertEqual(load_language(self.win.directory), "zh")
+        self.assertFalse(self.model.requests)
 
     def test_first_run_keeps_unsaved_inputs_in_both_languages(self):
         dialog = SettingsDialog(None, self.win.profile, "0.3.0", lambda: None)

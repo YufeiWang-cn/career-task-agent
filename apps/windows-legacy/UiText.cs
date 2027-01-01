@@ -193,8 +193,8 @@ namespace CareerTaskLegacy
                     "模型为 {0}。发送时使用你的密钥访问 https://api.deepseek.com，附带本模式最近最多 12 轮完整对话，含本次问题最多 40,000 字符。可能按 DeepSeek 的标准计费。",
                     "Your key is used to contact https://api.deepseek.com for {0}. Each request includes up to 12 recent complete turns from this chat, with a total limit of 40,000 characters including your question. DeepSeek may charge you.") + "\n\n" +
                 Pick(
-                    "只在本机保存语言选择。密钥、草稿和对话仅保存在应用内存，每个模式最多保留 60 轮。退出前请复制所需内容。复制到系统剪贴板的内容不会自动删除。",
-                    "Only the language setting is saved locally. Keys, drafts and chats stay in app memory, up to 60 turns per mode. Copy anything you need before quitting. The system clipboard is not cleared automatically.") + "\n\n" +
+                    "在左栏底部切换简体中文和 English。兼容版只在本机保存语言选择。密钥、草稿和对话仅保存在应用内存，每个模式最多保留 60 轮。退出前请复制所需内容。复制到系统剪贴板的内容不会自动删除。",
+                    "Switch between English and Simplified Chinese at the bottom of the sidebar. Only the language setting is saved locally. Keys, drafts and chats stay in app memory, up to 60 turns per mode. Copy anything you need before quitting. The system clipboard is not cleared automatically.") + "\n\n" +
                 Pick(
                     "检查更新仅匿名访问 GitHub 的 {1}，不会自动下载或安装。",
                     "Update checks contact only {1} on GitHub anonymously. Nothing is downloaded or installed automatically.") + "\n\n" +

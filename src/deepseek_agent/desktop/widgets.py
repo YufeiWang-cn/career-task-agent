@@ -144,9 +144,15 @@ class Welcome(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 18, 32, 18)
         layout.addStretch(2)
-        layout.addWidget(
+        heading = QHBoxLayout()
+        heading.addWidget(
             label(tr("CAREER    /    求职工作台") if career else tr("TASK    /    通用工作台"), "eyebrow")
         )
+        language = label(tr("右下角可切换至 English"))
+        language.setWordWrap(True)
+        heading.addSpacing(10)
+        heading.addWidget(language, 1)
+        layout.addLayout(heading)
         layout.addSpacing(10)
         hero = label(tr("今天，想为哪份工作做准备？") if career else tr("今天，想完成什么任务？"), "hero")
         self.hero = hero

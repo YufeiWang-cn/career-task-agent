@@ -138,6 +138,7 @@ class SettingsDialog(QDialog):
         header.addWidget(self._version_label)
         if parent is None:
             self.language_button = _button(tr("English / 中文"), self.switch_language)
+            self.language_button.setToolTip(tr("切换到英文并记住选择，保留对话原文。"))
             self.language_button.setProperty("link", True)
             header.addWidget(self.language_button)
         layout.addLayout(header)

@@ -2,6 +2,8 @@
 
 [Windows 标准版](windows.md)　·　[源码启动](../README.md#给开发者)　·　[v0.3.0 发布说明](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)
 
+**想切换简体中文和 English？** 请使用[双语源码版或预览构建](desktop-zh.md) · [English guide](desktop-en.md)。下方正式版没有语言切换。
+
 ## 按系统下载 v0.3.0
 
 只需下载与你的电脑匹配的安装包。标准版已包含 Python 和 Qt。Windows 7 实验性兼容版独立安装，功能和数据保存方式见[兼容版说明](#windows-7-实验性兼容版)。
@@ -64,28 +66,11 @@
 
 ## 维护者构建
 
-[桌面安装包工作流](../.github/workflows/desktop-packages.yml) 从默认分支手动启动。四个原生运行器分别打包，在临时用户目录里以 Qt 离屏模式运行自检。Mac 会校验、挂载并检查 DMG 内的应用。Ubuntu 会解包、检查动态库，并在托管环境中实际安装和卸载。离屏检查不覆盖真实显示器、系统安全弹窗或联网模型效果。
+[桌面安装包工作流](../.github/workflows/desktop-packages.yml) 从默认分支手动启动。两款 Mac、三款 Linux 安装包分别在原生运行器上构建，在临时用户目录里以 Qt 离屏模式运行自检。Mac 会校验、挂载并检查 DMG 内的应用。Ubuntu 会解包、检查动态库，并在托管环境中实际安装和卸载。离屏检查不覆盖真实显示器、系统安全弹窗或联网模型效果。
 
-默认选择 `all`，只构建和检查。单独选择 `macos` 或 `linux` 时只运行该平台的两种架构，适合在一个平台已经完成后单独修复另一个平台。需要取回文件时再勾选保存附件，GitHub Actions 会保留一天，公开仓库的登录用户也可能下载。工作流只有读取仓库的权限，不创建标签或发布版本。
+默认选择 `all`，只构建和检查。单独选择 `macos` 或 `linux` 时只构建对应平台的安装包，适合在一个平台已经完成后单独修复另一个平台。需要取回文件时再勾选保存附件，GitHub Actions 会保留一天，公开仓库的登录用户也可能下载。工作流只有读取仓库的权限，不创建标签或发布版本。
 
-在目标机器本地构建时，使用 Python 3.12 独立环境，在仓库根目录安装依赖。
-
-```bash
-python -m pip install '.[desktop]' pyinstaller==6.22.3 pillow packaging
-```
-
-Mac 需要 Xcode 命令行工具。Apple 芯片运行下列命令，Intel 机器将 `arm64` 换为 `x86_64`。
-
-```bash
-python -I packaging/macos/build.py --arch arm64
-```
-
-Ubuntu 24.04 先查看并安装列出的系统依赖，再以普通用户构建。ARM64 机器将 `amd64` 换为 `arm64`。
-
-```bash
-python -I packaging/linux/build.py --apt-packages
-python -I packaging/linux/build.py --arch amd64
-```
+本地构建请按[分平台依赖与命令](desktop-platforms.md#build-commands)操作。请使用独立的 Python 3.12 环境。Mac 需要 Xcode 命令行工具。两款 Mac 和旧系统适用的 Linux ARM64 安装包分别使用独立的 Qt 依赖清单。
 
 产物位于仓库的 `dist` 目录。运行器和平台要求参见 [GitHub 托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)、[Qt 6.10 平台支持表](https://doc.qt.io/qt-6.10/supported-platforms.html)和 [Qt Linux 运行库](https://doc.qt.io/qt-6.10/linux-requirements.html)。
 

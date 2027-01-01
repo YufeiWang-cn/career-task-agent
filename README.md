@@ -1,7 +1,7 @@
 ![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)
 
 <p align="center">
-  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0</strong></a>　·　
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0（中文）</strong></a>　·　
   <a href="docs/desktop-packages.md">各系统安装指南</a>　·　
   <a href="docs/desktop-en.md">English guide</a>　·　
   <a href="docs/career.md">求职指南</a>　·　
@@ -11,19 +11,29 @@
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
+## 简体中文 / English
+
+**当前源码支持中英文切换。** 首次设置看右上角，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次打开会沿用你的选择，原始简历和聊天记录保持原文。
+
+**Prefer English?** In the [current source build](docs/desktop-en.md#run-from-source), select **English / 中文** during first setup or at the bottom right of the workspace. CareerTask remembers your choice. The public v0.3.0 installers are Chinese only.
+
+| 简体中文 · 求职工作台 | English · Career workspace |
+| :---: | :---: |
+| [![Qt 中文界面，图书检索项目的简历对话，右下角可切换到英文](docs/images/desktop-zh.png)](docs/images/desktop-zh.png) | [![Qt in English with the same Library API chat and the Chinese switch at bottom right](docs/images/desktop-en.png)](docs/images/desktop-en.png) |
+
+同一个 Qt 窗口，切换前后保留了同一段虚构对话。示例用离线回复演示如何把图书检索经历写进英文简历。点击截图可放大。
+
+**体验双语版**　[下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [English setup](docs/desktop-en.md#run-from-source)
+
+已发布的 **v0.3.0** 六个安装包还没有语言切换。经典 Tk 在顶部“查找”左侧切换，与 Qt 共享选择。Win7 实验性兼容版在左栏底部切换，独立记忆，仅支持文本对话等基础功能。
+
+## 两种工作模式
+
 | 求职模式 · Career | 通用模式 · Task |
 | :--- | :--- |
 | [![职行助手桌面求职窗口](docs/images/desktop-career.png)](docs/career.md) | [![职行助手桌面通用窗口](docs/images/desktop-general.png)](docs/developers.md) |
 | 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。使用源码的 CLI、Web 或经典窗口时，还可配置联网检索和 Docker 命令隔离。 |
 | **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。” | **试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。” |
-
-## 双语桌面预览 · Desktop preview
-
-当前源码提供 Qt、经典 Tk 和 Win7 实验性兼容版的中英文切换，新增 Windows ARM64 和 Linux ARM64 旧系统构建。下方 v0.3.0 是此前发布的六个安装包，未包含本轮改进。
-
-CareerTask helps you review a résumé against verified facts or plan and inspect work in a local project. The new bilingual desktop builds are previews. The public v0.3.0 downloads below predate these changes.
-
-[中文使用说明](docs/desktop-zh.md) · [English guide](docs/desktop-en.md) · [macOS / Linux 构建与验证](docs/desktop-platforms.md)
 
 ## 快速启动
 
@@ -103,7 +113,7 @@ CareerTask helps you review a résumé against verified facts or plan and inspec
 
 接入流式界面时，如果连接在发送步数上限提示时断开，可[读取本轮状态和工具结果](docs/developers.md#上限提示发送失败时核对结果)，避免重复执行。
 
-推荐使用 Python 3.10，最低要求也为 Python 3.10。在仓库根目录执行以下 PowerShell 命令。离线示例使用临时目录，无需模型密钥。
+项目要求 Python 3.10 及以上。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请先看[分平台依赖](docs/desktop-zh.md#从源码启动)，这些环境需要单独安装 Qt，请勿安装下文中的 `desktop` 依赖组。其他环境可在仓库根目录执行以下命令。离线示例使用临时目录，无需模型密钥。
 
 ```powershell
 python -m pip install -e ".[desktop]"

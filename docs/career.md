@@ -8,7 +8,7 @@
 
 ### 从源码启动
 
-在项目根目录执行以下命令。安装后也可直接运行 `career-task`。
+在项目根目录执行以下命令。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[双语桌面指南](desktop-zh.md#从源码启动)安装对应的 Qt 依赖。安装后也可直接运行 `career-task`。
 
 ```powershell
 python -m pip install -e ".[desktop]"

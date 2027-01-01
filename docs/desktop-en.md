@@ -1,12 +1,50 @@
 # CareerTask Agent · Desktop guide
 
-[中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases)
+[Project home](../README.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases)
 
-This guide covers the current source and preview builds. The six installers already published for v0.3.0 predate the language switch, Windows ARM64 and the additional Linux compatibility package. Check the build folder and SHA-256 before installing. Preview packages may carry the same product version as the release.
+CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The current source supports English and Simplified Chinese (简体中文).** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
-The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. Do not use those images on macOS 13 or 14. The table below applies to preview builds only.
+| Simplified Chinese · 简体中文 | English · Career workspace |
+| :---: | :---: |
+| [![Qt in Chinese showing a résumé conversation about a library search API](images/desktop-zh.png)](images/desktop-zh.png) | [![Qt in English with the same messages and the Chinese switch at bottom right](images/desktop-en.png)](images/desktop-en.png) |
 
-## Choose a package
+Select either screenshot to enlarge it. Both show the same Qt window with a fictional library project and scripted offline replies.
+
+## Switch languages
+
+Wait for the current task to finish before switching.
+
+| Interface | Where to switch | What persists |
+| --- | --- | --- |
+| Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt and Tk share your local preference. |
+| Classic Tk (source only) | **English** or **中文** next to **Find** at the top. | Reopen the other app to pick up the shared preference. |
+| Experimental Windows 7 client | **English** or **简体中文** above **Check for updates** at the bottom of the sidebar. | This app saves its own language preference. Chats, drafts and the API key expire on exit. |
+
+The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system. The experimental client supports text chat but lacks file tools, résumé import and career profiles.
+
+## Get the bilingual preview
+
+**The six public v0.3.0 installers do not include language switching.** [Run from source](#run-from-source) or use a preview package supplied by the maintainer. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing. The in-app updater lists official releases only.
+
+The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. Do not use those images on macOS 13 or 14. Native Windows ARM64 and the additional Linux ARM64 package for older systems are also preview builds.
+
+## Run from source
+
+[Download the master_wyf ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) and extract it. Open the project root and use a fresh Python 3.12 environment.
+
+- **Windows 10/11 and standard Linux targets** can use `python -m pip install -e ".[desktop]"`. Use native ARM64 Python on Windows ARM64.
+- **On the systems below**, run `python -m pip install -e .` and then the matching command. These builds need a specific Qt version. Keep `.[desktop]` out of this environment.
+
+| System | Qt dependencies |
+| --- | --- |
+| macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
+| Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
+
+Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. Classic Tk requires Tk and a [separate configuration](usage.md). Run `python main.py classic --career` for Career mode.
+
+The [Windows 7 client](../apps/windows-legacy/) uses WPF. On 64-bit Windows with .NET Framework 4.8, open Windows PowerShell 5.1 in the repository root and run `.\packaging\windows-legacy\build.ps1 -SelfCheck`. Open the resulting `CareerTaskLegacy.exe` in the build directory printed by the script.
+
+## Choose a preview package
 
 | Device | Package | How to install |
 | --- | --- | --- |
@@ -20,9 +58,7 @@ The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. D
 
 Windows installers are unsigned. The Mac app is not notarized. Compare the downloaded file with the matching SHA-256 from the same trusted build. If the file differs or its origin is unclear, stop. The compatibility matrix describes targets and validation methods. A successful build alone does not establish support on every desktop.
 
-## Start in your language
-
-Select **English / 中文** on first setup or at the bottom of the Qt workspace. The classic Tk interface and experimental Windows client also offer a language switch. Changes persist on this computer. The standard interfaces share one preference. The legacy app stores its own. Finish an active task before switching. The installer language controls setup and removal. Choose the app language independently.
+## Start a conversation
 
 1. Get a [DeepSeek API key](https://platform.deepseek.com/api_keys). In the standard app, choose a workspace outside the application and private data folders. Use a folder dedicated to your task.
 2. Select **Career** or **General**. Windows protects a saved key for the current Windows user. On macOS and Linux, re-enter the key at startup. The legacy client keeps the key only until exit.
