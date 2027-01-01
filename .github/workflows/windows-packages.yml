@@ -71,16 +71,6 @@ jobs:
           $packages = @(Get-ChildItem -LiteralPath dist -Filter 'CareerTask-Setup-*.exe' -File)
           if ($packages.Count -ne 1) { throw 'Expected one Windows installer.' }
           .\packaging\windows\test-install.ps1 -Installer $packages[0].FullName -Previous $previous
-      - name: 编译兼容版并验证已发布 v0.3.0 的覆盖安装、英文新装、离屏启动和卸载
-        if: matrix.arch == 'x64'
-        run: |
-          $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
-          .\packaging\windows-legacy\build.ps1 -CheckPlatforms -ISCC $iscc
-          $previous = Join-Path $env:RUNNER_TEMP 'CareerTask-Legacy-Setup-0.3.0.exe'
-          Invoke-WebRequest 'https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe' -OutFile $previous
-          $setups = @(Get-ChildItem -Path 'build\windows-legacy-*\CareerTask-Legacy-Setup-*.exe' -File)
-          if ($setups.Count -ne 1) { throw 'Expected one Legacy installer.' }
-          .\packaging\windows\test-install.ps1 -Legacy -Installer $setups[0].FullName -Previous $previous
       - uses: actions/upload-artifact@v7
         if: inputs.save_packages && matrix.arch == 'arm64'
         with:

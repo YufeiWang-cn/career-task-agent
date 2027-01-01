@@ -15,7 +15,7 @@
 
 [下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [各平台构建说明](docs/desktop-platforms.md) · [从源码启动](docs/desktop-zh.md#从源码启动) · [English guide](docs/desktop-en.md) · [Run in English](docs/desktop-en.md#run-from-source) · [给开发者](#给开发者)
 
-> 已发布的 **v0.3.0** 六个安装包仅提供中文界面。双语版可从源码启动或使用预览构建。经典 Tk 在“查找”左侧切换，与 Qt 共享选择。Win7 实验性兼容版在左栏底部切换，独立记忆。
+> 已发布的 **v0.3.0** 安装包仅提供中文界面。双语版可从源码启动或使用预览构建。经典 Tk 在“查找”左侧切换，与 Qt 共享选择。
 
 **余额与用量**　Qt 标准版源码在主窗口显示 DeepSeek 余额。点击[用量](docs/desktop-zh.md#余额与-token-用量)按日、周、日期范围或模型查看本机 Token 统计。点击“账户 ↗”进入官方平台。截图中的金额和数据均为演示值。
 
@@ -83,13 +83,10 @@
 | macOS 15 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg.sha256) |
 | Ubuntu 24.04 桌面 | Intel / AMD 64 位 | [Ubuntu x64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb.sha256) |
 | Ubuntu 24.04 桌面 | ARM64 | [Ubuntu ARM64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb.sha256) |
-| Windows 7 SP1 起 · **实验性兼容版** | x86 / x64 | [兼容版 x86 / x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe.sha256) |
 
 > **Mac 兼容性更正**　已发布的 v0.3.0 使用 PySide6 6.10.3。核对 Intel 和 Apple 芯片对应的动态库后，发现最低系统要求为 macOS 15。请勿在 macOS 13、14 使用这两个旧安装包。
 
-**不知道怎么选？** Mac 在“关于本机”查看芯片，Ubuntu 在“设置 → 系统 → 关于”查看处理器。两种 Windows 安装程序未签名，Mac 版未经 Apple 公证。请先核对 [安装要求与安全提示](docs/desktop-packages.md)。
-
-> **Windows 7 实验性兼容版**需要 .NET Framework 4.8，尚未在 Win7 实机验证。仅提供求职和通用文本对话，不含文件工具、简历文件导入和档案管理。退出会清除密钥、对话和草稿。[查看兼容版说明](docs/desktop-packages.md#windows-7-实验性兼容版)
+**不知道怎么选？** Mac 在“关于本机”查看芯片，Ubuntu 在“设置 → 系统 → 关于”查看处理器。Windows 安装程序未签名，Mac 版未经 Apple 公证。请先核对 [安装要求与安全提示](docs/desktop-packages.md)。
 
 ### 第一次使用标准版
 
@@ -182,8 +179,6 @@ python main.py
 | 可选 Web | `python main.py web --career` | `python main.py web` |
 
 上表中的入口共用同一个运行时。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
-
-Windows 7 实验性兼容版是独立的 C# / WPF 应用。[查看兼容版源码](apps/windows-legacy/) · [离线自检与打包](docs/desktop-packages.md#构建-windows-7-实验性兼容版)
 
 | 设计 | 实现与边界 |
 | --- | --- |

@@ -12,18 +12,6 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 jobs:
-  windows-legacy:
-    name: Windows 兼容版（AnyCPU、x86、x64）
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: 获取代码
-        uses: actions/checkout@v7
-
-      - name: 编译 WPF 应用并离线检查三种目标
-        shell: powershell
-        run: .\packaging\windows-legacy\build.ps1 -CheckPlatforms
-
   test:
     name: Python
     runs-on: windows-latest

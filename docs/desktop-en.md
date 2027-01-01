@@ -17,9 +17,8 @@ Wait for the current task to finish before switching.
 | Standard Qt | Top right during initial setup or bottom right next to **About** in the workspace. Select **English / 中文** for English or **简体中文** for Chinese. | Qt and Tk share your local preference. |
 | Classic Tk (source only) | **English** or **中文** next to **Find** at the top. | Reopen the other app to pick up the shared preference. |
 | [Optional Web workspace](workbench.md) (local development build) | **English** or **简体中文** next to the model selector at the top. | The Web service reads the shared Qt and Tk preference at startup. Finish the current task and any approvals before switching. |
-| Experimental Windows 7 client | **English** or **简体中文** above **Check for updates** at the bottom of the sidebar. | This app saves its own language preference. Chats, drafts and the API key expire on exit. |
 
-The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system. The experimental client supports text chat but lacks file tools, résumé import and career profiles.
+The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system.
 
 ## Balance and token usage
 
@@ -36,7 +35,7 @@ The screenshots use fictional balances and usage. CareerTask checks the [balance
 
 ## Get the bilingual preview
 
-**The six public v0.3.0 installers do not include language switching.** [Run from source](#run-from-source) or use a preview package supplied by the maintainer. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing. The in-app updater lists official releases only.
+**The public v0.3.0 installers do not include language switching.** [Run from source](#run-from-source) or use a preview package supplied by the maintainer. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing. The in-app updater lists official releases only.
 
 The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. Do not use those images on macOS 13 or 14. Native Windows ARM64 and the additional Linux ARM64 package for older systems are also preview builds.
 
@@ -54,15 +53,12 @@ The published v0.3.0 Mac downloads use PySide6 binaries that require macOS 15. D
 
 Run `python main.py` to open Qt. Close the installed app first because both use the same local profile. Classic Tk requires Tk and a [separate configuration](usage.md). Run `python main.py classic --career` for Career mode.
 
-The [Windows 7 client](../apps/windows-legacy/) uses WPF. On 64-bit Windows with .NET Framework 4.8, open Windows PowerShell 5.1 in the repository root and run `.\packaging\windows-legacy\build.ps1 -SelfCheck`. Open the resulting `CareerTaskLegacy.exe` in the build directory printed by the script.
-
 ## Choose a preview package
 
 | Device | Package | How to install |
 | --- | --- | --- |
 | Windows 10/11 x64 | Setup EXE | Run setup as the current user. Choose the folder and optional desktop shortcut. |
 | Windows on ARM64 | Setup EXE ending in `-arm64.exe` | Use the native package on ARM64 Windows. |
-| Windows 7 SP1 x86/x64 | Legacy Setup EXE, experimental | Requires .NET Framework 4.8. See the limits below. |
 | macOS 13 or later | DMG for Intel x86_64 or Apple Silicon arm64 | Drag CareerTask to Applications. Hardware and minimum-OS verification are separate. |
 | Ubuntu 22.04/24.04 or Debian 12/13 x64 | amd64 DEB | Open the DEB with your software installer. |
 | Ubuntu 22.04 or Debian 12 ARM64 | jammy-arm64 DEB | Use the build for older system libraries. |
@@ -73,7 +69,7 @@ Windows installers are unsigned. The Mac app is not notarized. Compare the downl
 ## Start a conversation
 
 1. Choose your language at first setup. You can change it later at the bottom right of the workspace. Get a [DeepSeek API key](https://platform.deepseek.com/api_keys). In the standard app, choose a workspace outside the application and private data folders. Use a folder dedicated to your task.
-2. Select **Career** or **General**. Windows protects a saved key for the current Windows user. On macOS and Linux, re-enter the key at startup. The legacy client keeps the key only until exit.
+2. Select **Career** or **General**. Windows protects a saved key for the current Windows user. On macOS and Linux, re-enter the key at startup.
 3. Pick an example, review the text, then send. Chat and relevant material go to DeepSeek and may incur charges. Never paste passwords or access tokens. The model is instructed to honor an explicit language request, otherwise follow the question. Language switching leaves original messages, quotations, source documents and code intact.
 
 ## Career
@@ -101,7 +97,3 @@ Keep a copy of unsent drafts, quit the app and back up your workspace and profil
 | Linux | `$XDG_DATA_HOME/career-task-agent` or `~/.local/share/career-task-agent` |
 
 Keep the profile and workspace separate from program files. Removing the application is not a request to erase either. Keep backups private.
-
-## Windows 7 experimental client
-
-The WPF client offers Career and General text conversations, templates, full-screen reading and update checking. It does not run workspace tools, import files or maintain the standard app's persistent career profile. Copy anything you need before quitting. Chats, drafts and the API key are in memory. An older Windows system can fail to connect to GitHub or DeepSeek. Do not disable certificate checks. Installation, startup, network access, upgrade and removal on actual Windows 7 SP1 systems still need validation.

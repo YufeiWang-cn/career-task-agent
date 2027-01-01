@@ -8,7 +8,7 @@
 
 查看已发布中文版的窗口示例　[求职模式](images/desktop-career.png) · [通用模式](images/desktop-general.png)
 
-只需下载与你的电脑匹配的安装包。标准版已包含 Python 和 Qt。Windows 7 实验性兼容版独立安装，功能和数据保存方式见[兼容版说明](#windows-7-实验性兼容版)。
+只需下载与你的电脑匹配的安装包。标准版已包含 Python 和 Qt。
 
 | 系统 | 处理器 | 文件名 |
 | --- | --- | --- |
@@ -17,7 +17,6 @@
 | macOS 15 起 | Intel | [CareerTask-0.3.0-macos-x86_64.dmg](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-macos-x86_64.dmg) |
 | Ubuntu 24.04 桌面 | Intel / AMD 64 位 | [CareerTask-0.3.0-linux-amd64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-amd64.deb) |
 | Ubuntu 24.04 桌面 | ARM64 | [CareerTask-0.3.0-linux-arm64.deb](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-0.3.0-linux-arm64.deb) |
-| Windows 7 SP1 起 · **实验性兼容版** | x86 / x64 | [CareerTask-Legacy-Setup-0.3.0.exe](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe) |
 
 > **Mac 兼容性更正**　已发布的 v0.3.0 使用 PySide6 6.10.3。核对 Intel 和 Apple 芯片对应的动态库后，发现最低系统要求为 macOS 15。请勿在 macOS 13、14 使用这两个旧安装包。
 
@@ -25,7 +24,7 @@
 
 1. 确认下载来源为 `YufeiWang-cn/career-task-agent` 的 [v0.3.0 发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0)。每个安装包都有同名的 `.sha256` 文本文件。无需下载 GitHub 自动生成的源码压缩包。
 2. 用文件校验工具计算安装包的 SHA-256，与发布说明或对应校验文件里的 64 位十六进制值逐字比对。摘要只能核对文件是否一致，不能确认发布者身份。
-3. 两个 Windows 安装程序均未进行代码签名，可能提示“未知发布者”。Mac 版使用本机临时签名，没有 Apple Developer ID 签名或公证，系统可能阻止运行。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
+3. Windows 安装程序未进行代码签名，可能提示“未知发布者”。Mac 版使用本机临时签名，没有 Apple Developer ID 签名或公证，系统可能阻止运行。来源存疑、校验不符或组织策略禁止时请停止安装，不要关闭系统保护。
 
 ### 标准版安装与卸载
 
@@ -34,37 +33,6 @@
 - **Ubuntu**　在“设置 → 系统 → 关于”查看处理器。Intel 或 AMD 选 `amd64`，64 位 ARM 选 `arm64`。用软件安装器打开 DEB，安装后从应用菜单启动。首次安装可能需要联网获取依赖。在软件管理器中移除 `career-task-agent` 即可卸载。其他 Linux 发行版暂未验证。
 
 **升级与数据**　点“检查更新”查看稳定版本。旧版识别不到对应安装包时，可从[官方发布页](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)手动选择。保存未发送的内容并退出应用，使用相同平台和架构的新包覆盖安装。卸载标准版会保留[个人数据和工作区](architecture.md)。Mac 和 Ubuntu 版每次启动都需要填写自己的 DeepSeek API Key。使用模型会将有关内容发送给服务商，可能产生费用。
-
-### Windows 7 实验性兼容版
-
-目标为 Windows 7 SP1 及以上的 32 位和 64 位系统，需要 [Microsoft .NET Framework 4.8](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48)。安装、升级和卸载在 Windows 10 上验证，**未在 Windows 7 实机验证**。旧系统的网络协议、根证书或安全策略可能影响联网。请勿在不受信任的设备上输入密钥或敏感信息。
-
-- 双击 `CareerTask-Legacy-Setup-0.3.0.exe` 安装，在开始菜单打开“职行助手兼容版 CareerTask Legacy”。只能用兼容版安装包升级，不能与标准版互相覆盖。
-- 支持求职和通用文本对话。可粘贴脱敏后的简历文字和岗位要求。没有文件工具、PDF 或 DOCX 导入、求职档案和报告管理。
-- 切换模式时，侧栏会标出另一种模式的草稿。按 F11 切换全屏阅读，按 Esc 返回。**退出将清除本次密钥、对话和草稿**，请先复制需要保留的内容。
-- 从兼容版 v0.2.2 升级时，先退出旧版，再选择原安装目录安装。卸载时退出应用，进入“控制面板 → 程序和功能”，选择“职行助手兼容版 CareerTask Legacy”。卸载兼容版不会移除标准版。
-
-## 构建 Windows 7 实验性兼容版
-
-在 64 位 Windows 上使用 Windows PowerShell 5.1 和 .NET Framework 4.8。检出整个仓库即可构建，[兼容版源码](../apps/windows-legacy/)不依赖 Python、Qt、Visual Studio 或其他本机项目。
-
-在仓库根目录运行以下命令，分别编译并检查 AnyCPU、x86 和 x64。
-
-```powershell
-.\packaging\windows-legacy\build.ps1 -CheckPlatforms
-```
-
-[离线自检](../apps/windows-legacy/Checks.cs)在内存中加载 WPF 控件，用模拟响应检查模式切换、草稿、全屏阅读、取消、异常和更新判断。无需 API Key，不启动实际工作窗口。每次构建会创建独立的 `build\windows-legacy-<标识>\` 目录，控制台会输出路径。直接运行其中的 `CareerTaskLegacy.exe` 可打开兼容版。单独检查通用程序可用 `-SelfCheck`，加 `-Snapshot` 可在构建目录生成示例截图。
-
-制作安装包还需 Inno Setup 6。把下方编译器路径换成本机实际位置。
-
-```powershell
-.\packaging\windows-legacy\build.ps1 -CheckPlatforms -ISCC "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-```
-
-[构建脚本](../packaging/windows-legacy/build.ps1)从 `pyproject.toml` 读取版本号，复用标准版图标。[安装脚本](../packaging/windows-legacy/installer.iss)只打包 AnyCPU 程序。安装包 `CareerTask-Legacy-Setup-<版本>.exe` 和同名 `.sha256` 文件在本次构建目录内，脚本不会安装、签名或发布它们。
-
-[持续集成](../.github/workflows/tests.yml)在 Windows 运行器上执行三种目标的离线自检。它不运行安装向导，也不能代替 Windows 7 SP1 实机验收。
 
 ## 维护者构建
 

@@ -15,9 +15,8 @@
 | 标准 Qt | 首次设置页右上角，或工作台右下角“关于”旁。点 **English / 中文** 切至英文，点 **简体中文** 切回。 | 和经典 Tk 共享本机当前用户的选择。 |
 | 经典 Tk（源码） | 顶部“查找”左侧的 **English** 或 **中文**。 | 和 Qt 共享，重新打开另一个窗口时生效。 |
 | [可选 Web 工作台](workbench.md)（本地开发版） | 顶部模型选择器旁的 **English** 或 **简体中文**。 | 和 Qt、Tk 共用本地偏好。等待任务和审批结束后切换。重启服务会沿用选择。 |
-| Win7 兼容版（实验性） | 左栏底部“检查更新”上方的 **English** 或 **简体中文**。 | 独立保存语言。退出后密钥、草稿和聊天不会保留。 |
 
-Windows 安装向导的语言用于安装和卸载，应用内可单独选择。系统文件对话框跟随操作系统。兼容版仅支持文本对话等基础功能，不含文件工具、简历导入和档案管理。
+Windows 安装向导的语言用于安装和卸载，应用内可单独选择。系统文件对话框跟随操作系统。
 
 ## 余额与 Token 用量
 
@@ -34,7 +33,7 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 
 ## 获取双语版
 
-**已发布的 v0.3.0 六个安装包不含语言切换。** 可以[从源码启动](#从源码启动)，也可以使用维护者提供的预览包。预览包可能沿用相同版本号，请核对构建提交和同批 SHA-256。应用内“检查更新”仅显示正式发布。
+**已发布的 v0.3.0 安装包不含语言切换。** 可以[从源码启动](#从源码启动)，也可以使用维护者提供的预览包。预览包可能沿用相同版本号，请核对构建提交和同批 SHA-256。应用内“检查更新”仅显示正式发布。
 
 已发布的 v0.3.0 Mac 版依赖的动态库要求 macOS 15，请勿在 macOS 13 或 14 使用旧版。Windows ARM64 和旧系统适用的 Linux ARM64 安装包也只在预览构建中提供。
 
@@ -50,7 +49,7 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 | macOS 13+ (Intel / Apple Silicon) | `python -m pip install --only-binary=:all: --require-hashes -r packaging/macos/macos13.txt` |
 | Ubuntu 22.04 / Debian 12 ARM64 | `python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt` |
 
-执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。经典 Tk 另需 Tk 和[源码配置](usage.md)，用 `python main.py classic --career` 启动求职模式。Win7 版请按[独立 WPF 构建说明](desktop-packages.md#构建-windows-7-实验性兼容版)生成程序。
+执行 `python main.py` 打开标准版。Qt 源码版和安装版共用个人目录，请先退出另一个版本。经典 Tk 另需 Tk 和[源码配置](usage.md)，用 `python main.py classic --career` 启动求职模式。
 
 ## 选择预览安装包
 
@@ -58,7 +57,6 @@ Windows 安装向导的语言用于安装和卸载，应用内可单独选择。
 | --- | --- |
 | Windows 10/11 x64 | 标准 Setup EXE，按当前用户安装，可选安装目录和桌面快捷方式 |
 | Windows ARM64 | 名称以 `-arm64.exe` 结尾的 Setup EXE |
-| Windows 7 SP1 x86/x64 | Legacy Setup EXE，实验性，需要 .NET Framework 4.8 |
 | macOS 13 起 | Intel 选 x86_64，Apple 芯片选 arm64，打开 DMG 后拖入“应用程序” |
 | Ubuntu 22.04/24.04、Debian 12/13 x64 | amd64 DEB，用系统软件安装器打开 |
 | Ubuntu 22.04、Debian 12 ARM64 | jammy-arm64 DEB，用系统软件安装器打开 |
@@ -95,5 +93,3 @@ Windows 安装包未签名，Mac 版未经 Apple 公证。请先核对构建来�
 | Windows | `%LOCALAPPDATA%\CareerTask` |
 | macOS | `~/Library/Application Support/CareerTask` |
 | Linux | `$XDG_DATA_HOME/career-task-agent`，未配置时为 `~/.local/share/career-task-agent` |
-
-**Win7 实验性兼容版**提供双模式文本对话、模板、全屏阅读与更新检查，没有工作区工具、文件导入和标准版档案管理。关闭前请复制需要保留的内容，退出后密钥、草稿和聊天不会保留。旧系统若连接失败，请勿关闭证书校验。Win7 SP1 真机的安装、启动、联网、升级和卸载仍待验证。

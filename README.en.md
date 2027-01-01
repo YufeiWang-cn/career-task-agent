@@ -14,7 +14,7 @@ The [English desktop guide](docs/desktop-en.md) covers both modes. The detailed 
 
 [Download the latest source ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [Choose your platform](docs/desktop-en.md#choose-a-preview-package) · [Platform and build notes](docs/desktop-platforms.md#macos-and-linux-packages)
 
-> The six [public v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only. To use English, run the current source or use a bilingual preview supplied by the maintainer. Preview builds can carry the same version number. Check the build commit and SHA-256.
+> The [public v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only. To use English, run the current source or use a bilingual preview supplied by the maintainer. Preview builds can carry the same version number. Check the build commit and SHA-256.
 
 **Balance and usage** · The Qt source build shows your DeepSeek balance in the workspace. Open [Usage](docs/desktop-en.md#balance-and-token-usage) for local token counts by day, week, date range or model. **Account ↗** opens the official platform. The screenshots use demo figures.
 
@@ -70,9 +70,6 @@ Under **Settings → Developer mode**, adjust tool loading, budgets and custom i
 | Standard Qt | Top right at first setup, then bottom right next to **About** | Windows x64 and ARM64, Intel and Apple silicon Macs, Ubuntu and Debian on x64 and ARM64. See the [preview matrix](docs/desktop-en.md#choose-a-preview-package). |
 | Classic Tk | Next to **Find** at the top | Run from source. Qt and Tk share the local language preference. Reopen the other app to pick up a change. |
 | Optional Web | **English** or **简体中文** next to the model selector at the top | Launch separately from source. Web shares the Qt and Tk preference and reads it when the service starts. |
-| Experimental Windows 7 client | Above **Check for updates** in the sidebar | Separate WPF client for Windows 7 SP1 x86/x64 with .NET Framework 4.8. Saves its own language preference. |
-
-The experimental client offers text chat, templates, full-screen reading and update checks. It has no file tools, résumé import or persistent career profiles. Copy anything you need before quitting. Installation, launch, network access, upgrades and removal still need testing on Windows 7 SP1 hardware.
 
 The published v0.3.0 Mac images require macOS 15. New builds target macOS 13 or later. Windows installers are unsigned and the Mac app is not notarized. See [updates, removal and backups](docs/desktop-en.md#updates-removal-and-data).
 
@@ -176,7 +173,7 @@ The example uses a temporary directory and needs no API key. The last command op
 | [Command line](docs/usage.md#保存并退出命令行) | `python main.py cli --career` | `python main.py cli` |
 | Optional Web workspace | `python main.py web --career` | `python main.py web` |
 
-The optional clients have their own [source configuration](docs/usage.md) (Chinese). The [Windows 7 client](apps/windows-legacy/) is an independent C# application.
+The optional clients have their own [source configuration](docs/usage.md) (Chinese).
 
 ### Inside the agent
 

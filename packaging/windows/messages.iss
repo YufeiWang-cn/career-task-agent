@@ -1,4 +1,4 @@
-﻿; Shared by the standard and Legacy installers. Keep zhcn first for existing installs.
+﻿; Keep zhcn first for existing installs.
 [Languages]
 Name: "zhcn"; MessagesFile: "compiler:Default.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"

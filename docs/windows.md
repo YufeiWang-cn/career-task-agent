@@ -4,7 +4,7 @@
 
 本指南介绍 **Windows 10（1809 起）/ 11 x64 标准版**。安装后可从桌面或开始菜单直接打开应用。它使用 Qt Widgets 绘制本机窗口，无需另装 Python 或打开浏览器。模型对话需要联网。
 
-使用 Windows 7 SP1，请先查看[实验性兼容版要求与功能限制](desktop-packages.md#windows-7-实验性兼容版)。Mac 和 Ubuntu 用户请查看[各系统安装指南](desktop-packages.md)。
+Mac 和 Ubuntu 用户请查看[各系统安装指南](desktop-packages.md)。
 
 ## 下载与安装
 
