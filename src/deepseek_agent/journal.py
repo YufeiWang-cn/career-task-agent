@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
+from .i18n import tr
 from .models import ToolCallRequest
 from .planning import PlanStepStatus, TaskPlan
 from .tool_execution import ToolExecutionRecord, ToolExecutionStart
@@ -47,20 +48,14 @@ class RecoveryIssue:
         """返回适合直接展示给用户的恢复提示。"""
         if self.tool_status == "succeeded":
             return (
-                f"工具 {self.tool_name}（调用 {self.call_id}）已经明确执行成功，"
-                "但所属轮次没有完成保存。外部状态可能已经改变，而会话记录可能尚未同步，"
-                "请先检查实际状态。"
+                tr("工具 {0}（调用 {1}）已经明确执行成功，但所属轮次没有完成保存。外部状态可能已经改变，而会话记录可能尚未同步，请先检查实际状态。", self.tool_name, self.call_id)
             )
         if self.tool_status == "result_unknown":
             return (
-                f"工具 {self.tool_name}（调用 {self.call_id}）已经执行，"
-                "但工具结果仍不明确，所属轮次也没有完成保存。"
-                "请先检查外部状态，不要直接自动重试。"
+                tr("工具 {0}（调用 {1}）已经执行，但工具结果仍不明确，所属轮次也没有完成保存。请先检查外部状态，不要直接自动重试。", self.tool_name, self.call_id)
             )
         return (
-            f"工具 {self.tool_name}（调用 {self.call_id}）已经开始执行，"
-            "但没有找到结束记录，因此实际结果未知。请先检查外部状态，"
-            "不要直接自动重试。"
+            tr("工具 {0}（调用 {1}）已经开始执行，但没有找到结束记录，因此实际结果未知。请先检查外部状态，不要直接自动重试。", self.tool_name, self.call_id)
         )
 
 
@@ -110,7 +105,7 @@ class RunJournal:
             try:
                 path.unlink()
             except OSError:
-                logger.warning("无法清理旧运行日志：%s", path.name)
+                logger.warning(tr("无法清理旧运行日志：%s"), path.name)
 
     @property
     def run_id(self) -> str:
@@ -239,13 +234,13 @@ class RunJournal:
         try:
             paths = sorted(self._directory.glob("*.jsonl"))
         except OSError as error:
-            raise RunJournalError(f"无法扫描运行日志目录：{error}") from error
+            raise RunJournalError(tr("无法扫描运行日志目录：{0}", error)) from error
 
         for path in paths:
             try:
                 stream = path.open("r", encoding="utf-8")
             except OSError as error:
-                raise RunJournalError(f"无法读取运行日志 {path.name}：{error}") from error
+                raise RunJournalError(tr("无法读取运行日志 {0}：{1}", path.name, error)) from error
             with stream:
                 for line in stream:
                     try:
@@ -289,7 +284,7 @@ class RunJournal:
                 run_id=str(event.get("run_id", "")),
                 turn_id=str(event.get("turn_id", "")),
                 call_id=str(event.get("call_id", "")),
-                tool_name=str(event.get("tool_name", "未知工具")),
+                tool_name=str(event.get("tool_name", tr("未知工具"))),
                 effect=str(event.get("effect", "unknown")),
                 started_at=str(event.get("timestamp", "")),
                 argument_digest=str(
@@ -332,7 +327,7 @@ class RunJournal:
                     if self._durable:
                         os.fsync(stream.fileno())
         except OSError as error:
-            raise RunJournalError(f"无法写入运行日志：{error}") from error
+            raise RunJournalError(tr("无法写入运行日志：{0}", error)) from error
 
 
 def _summarize_arguments(

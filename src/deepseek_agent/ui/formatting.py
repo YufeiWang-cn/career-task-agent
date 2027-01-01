@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from ..i18n import tr
+
 EXTENSION_LANGUAGES = {
     ".py": "python",
     ".json": "json",
@@ -57,12 +59,12 @@ def _confirmation_content_previews(
         return []
 
     titles = {
-        "content": "内容预览",
-        "text": "文本预览",
-        "old_text": "原文本",
-        "new_text": "新文本",
-        "replacement": "替换内容",
-        "diff": "修改差异",
+        "content": tr("内容预览"),
+        "text": tr("文本预览"),
+        "old_text": tr("原文本"),
+        "new_text": tr("新文本"),
+        "replacement": tr("替换内容"),
+        "diff": tr("修改差异"),
     }
     language_hint = _content_language_hint(arguments)
     previews: list[tuple[str, str, str, str]] = []
@@ -98,7 +100,7 @@ def _format_editor_content(value: str, language_hint: str = "text") -> tuple[str
 
 
 def _conversation_preview(value: str, limit: int = 28) -> str:
-    compact = " ".join(value.split()) or "（空问题）"
+    compact = " ".join(value.split()) or tr("（空问题）")
     if len(compact) <= limit:
         return compact
     return compact[: max(1, limit - 1)] + "…"

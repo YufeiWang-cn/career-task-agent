@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..presentation.json_preview import json_preview
 from ..tools import Tool
 from .viewer_search import ViewerSearch
@@ -93,7 +94,7 @@ def _show_diff(editor: QPlainTextEdit, source: str) -> str:
         cursor.insertText(f"{left:>6} {right:>6}  {line}\n", styles[kind])
     cursor.endEditBlock()
     editor.moveCursor(QTextCursor.MoveOperation.Start)
-    return f"修改差异 · 旧行 / 新行 · {files} 个文件  +{added}  −{deleted}"
+    return tr("修改差异 · 旧行 / 新行 · {0} 个文件  +{1}  −{2}", files, added, deleted)
 
 
 class _Viewer(QDialog):
@@ -117,11 +118,11 @@ class _Viewer(QDialog):
         self.find_bar = ViewerSearch(self, self.tabs)
         header = QHBoxLayout()
         header.addWidget(heading, 1)
-        self.find_button = QPushButton("查找")
+        self.find_button = QPushButton(tr("查找"))
         self.find_button.setAutoDefault(False)
         find_key = QKeySequence(QKeySequence.StandardKey.Find)
         self.find_button.setToolTip(
-            "查找当前页  " + find_key.toString(QKeySequence.SequenceFormat.NativeText)
+            tr("查找当前页  ") + find_key.toString(QKeySequence.SequenceFormat.NativeText)
         )
         self.find_button.clicked.connect(self.find_bar.open_search)
         header.addWidget(self.find_button)
@@ -130,11 +131,11 @@ class _Viewer(QDialog):
         layout.addWidget(self.tabs, 1)
         self._actions = QHBoxLayout()
         layout.addLayout(self._actions)
-        self.fullscreen_button = self._button("切换全屏  F11")
+        self.fullscreen_button = self._button(tr("切换全屏  F11"))
         self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
         self._shortcut = QShortcut(QKeySequence("F11"), self)
         self._shortcut.activated.connect(self._toggle_fullscreen)
-        self.copy_button = self._button("复制原文")
+        self.copy_button = self._button(tr("复制原文"))
         self.copy_button.clicked.connect(self._copy)
         self._actions.addStretch()
 
@@ -231,11 +232,11 @@ class DetailDialog(_Viewer):
         if preview_json:
             preview = json_preview(content)
             if preview is not None:
-                self._add_text("JSON 预览", content, preview=preview)
-            self._add_text("原文", content)
+                self._add_text(tr("JSON 预览"), content, preview=preview)
+            self._add_text(tr("原文"), content)
         else:
-            self._add_text(language.upper() or "原文", content, diff=language.lower() == "diff")
-        self._reject_button("关闭")
+            self._add_text(language.upper() or tr("原文"), content, diff=language.lower() == "diff")
+        self._reject_button(tr("关闭"))
 
 
 class ApprovalDialog(_Viewer):
@@ -243,33 +244,33 @@ class ApprovalDialog(_Viewer):
 
     def __init__(self, parent: QWidget | None, request: ConfirmationRequest) -> None:
         tool = request.tool
-        description = tool.confirmation_description or tool.description
-        super().__init__(parent, f"确认调用 {tool.name} · {description}")
+        description = tr(tool.confirmation_description or tool.description)
+        super().__init__(parent, tr("确认调用 {0} · {1}", tool.name, description))
         self.decision: Literal["allow", "deny", "stop"] = "deny"
-        self._add_text("完整参数", request.arguments)
+        self._add_text(tr("完整参数"), request.arguments)
         try:
             params = json.loads(request.arguments)
         except (ValueError, RecursionError):
             params = None
         if isinstance(params, dict):
             for key, title in (
-                ("content", "内容预览"),
-                ("text", "文本预览"),
-                ("old_text", "原文本"),
-                ("new_text", "新文本"),
-                ("replacement", "替换内容"),
-                ("diff", "修改差异"),
+                ("content", tr("内容预览")),
+                ("text", tr("文本预览")),
+                ("old_text", tr("原文本")),
+                ("new_text", tr("新文本")),
+                ("replacement", tr("替换内容")),
+                ("diff", tr("修改差异")),
             ):
                 value = params.get(key)
                 if isinstance(value, str) and value:
                     self._add_text(title, value, diff=key == "diff")
 
-        self.stop_button = self._button("停止本轮")
+        self.stop_button = self._button(tr("停止本轮"))
         self.stop_button.clicked.connect(self._stop)
-        self.deny_button = self._reject_button("拒绝")
+        self.deny_button = self._reject_button(tr("拒绝"))
         self.deny_button.setDefault(True)
         self.deny_button.setFocus()
-        self.allow_button = self._button("同意执行")
+        self.allow_button = self._button(tr("同意执行"))
         self.allow_button.setProperty("primary", True)
         self.allow_button.clicked.connect(self._allow)
 

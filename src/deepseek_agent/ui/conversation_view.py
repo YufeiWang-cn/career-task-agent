@@ -6,6 +6,7 @@ from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 from typing import Any, Callable
 
+from ..i18n import tr
 from ..planning import TaskPlan
 from .cards import (
     ConversationRail,
@@ -227,7 +228,7 @@ class ConversationView(ttk.Frame):
         )
         self._bottom_button = tk.Button(
             card,
-            text="↓  回到底部",
+            text=tr("↓  回到底部"),
             command=self._scroll_to_bottom,
             background="#FFFFFF",
             activebackground="#EEF2F7",
@@ -454,31 +455,33 @@ class ConversationView(ttk.Frame):
         )
         tk.Label(
             frame,
-            text="准备你的下一份实习或工作" if getattr(self, "_career_mode", False) else "从一个清晰目标开始",
+            text=tr("准备你的下一份实习或工作") if getattr(self, "_career_mode", False) else tr("从一个清晰目标开始"),
             background="#F8FAFC",
             foreground=TEXT_PRIMARY,
             font=("Microsoft YaHei UI", 15, "bold"),
+            wraplength=300,
         ).pack(padx=34, pady=(24, 5))
         tk.Label(
             frame,
-            text="先导入或粘贴简历，也可以从课程和项目经历开始。" if getattr(self, "_career_mode", False)
-            else "描述你想完成的事情，也可以附上文件或项目路径。",
+            text=tr("先导入或粘贴简历，也可以从课程和项目经历开始。") if getattr(self, "_career_mode", False)
+            else tr("描述你想完成的事情，也可以附上文件或项目路径。"),
             background="#F8FAFC",
             foreground=TEXT_SECONDARY,
             font=("Microsoft YaHei UI", 10),
+            wraplength=300,
         ).pack(padx=34, pady=(0, 16))
         actions = tk.Frame(frame, background="#F8FAFC")
-        actions.pack(padx=24, pady=(0, 22))
+        actions.pack(padx=12, pady=(0, 22))
         suggestions = (
-            ("分析项目", "请分析当前项目的结构，并指出最值得改进的地方。"),
-            ("解释代码", "请解释下面代码的作用，并指出潜在问题：\n"),
-            ("编写测试", "请为这个功能补充测试，并说明覆盖的边界情况。"),
+            (tr("分析项目"), tr("请分析当前项目的结构，并指出最值得改进的地方。")),
+            (tr("解释代码"), tr("请解释下面代码的作用，并指出潜在问题：\n")),
+            (tr("编写测试"), tr("请为这个功能补充测试，并说明覆盖的边界情况。")),
         )
         if getattr(self, "_career_mode", False):
             suggestions = (
-                ("已有简历", "我有一份简历，想申请 Agent／后端实习。请帮我诊断并优化：\n"),
-                ("从零整理", "我还没有简历，请通过访谈帮我整理课程、项目与实践经历，一次最多问三个问题。"),
-                ("目标岗位", "请帮我分析这个 Agent／后端岗位，结合我的经历说明匹配依据和缺口：\n"),
+                (tr("已有简历"), tr("我有一份简历，想申请 Agent／后端实习。请帮我诊断并优化：\n")),
+                (tr("从零整理"), tr("我还没有简历，请通过访谈帮我整理课程、项目与实践经历，一次最多问三个问题。")),
+                (tr("目标岗位"), tr("请帮我分析这个 Agent／后端岗位，结合我的经历说明匹配依据和缺口：\n")),
             )
         for column, (label, prompt) in enumerate(suggestions):
             tk.Button(
@@ -495,7 +498,7 @@ class ConversationView(ttk.Frame):
                 highlightthickness=1,
                 cursor="hand2",
                 font=("Microsoft YaHei UI", 10),
-                padx=14,
+                padx=10,
                 pady=7,
             ).grid(row=0, column=column, padx=5)
 
@@ -504,7 +507,7 @@ class ConversationView(ttk.Frame):
         self._chat_view.window_create(
             "end",
             window=frame,
-            padx=36,
+            padx=12,
             pady=52,
             align="center",
         )
@@ -566,7 +569,7 @@ class ConversationView(ttk.Frame):
                 if role == "tool":
                     self._complete_tool_card(
                         str(message.get("tool_call_id", "")),
-                        str(message.get("name", "未知工具")),
+                        str(message.get("name", tr("未知工具"))),
                         "",
                         str(message.get("content", "")),
                     )
@@ -584,7 +587,7 @@ class ConversationView(ttk.Frame):
                     function = call.get("function", {})
                     self._create_tool_card(
                         str(call.get("id", "")),
-                        str(function.get("name", "未知工具")),
+                        str(function.get("name", tr("未知工具"))),
                         str(function.get("arguments", "")),
                     )
         finally:
@@ -600,6 +603,7 @@ class ConversationView(ttk.Frame):
         return True
 
     def _render_history(self, messages: list[dict[str, Any]]) -> None:
+        self._bottom_button.configure(text=tr("↓  回到底部"))
         if self._search_panel.place_info():
             self._close_search()
         self._clear_live_response_tracking()
@@ -615,11 +619,11 @@ class ConversationView(ttk.Frame):
                 if role == "user":
                     question = str(message.get("content", ""))
                     self._register_turn(question, select=False)
-                    self._append_message("您", question, "user")
+                    self._append_message(tr("您"), question, "user")
                 elif role == "tool":
                     self._complete_tool_card(
                         str(message.get("tool_call_id", "")),
-                        str(message.get("name", "未知工具")),
+                        str(message.get("name", tr("未知工具"))),
                         "",
                         str(message.get("content", "")),
                     )
@@ -641,7 +645,7 @@ class ConversationView(ttk.Frame):
                         function = call.get("function", {})
                         self._create_tool_card(
                             str(call.get("id", "")),
-                            str(function.get("name", "未知工具")),
+                            str(function.get("name", tr("未知工具"))),
                             str(function.get("arguments", "")),
                         )
         finally:

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 
+from ..i18n import tr, variants
 from ..conversation import Conversation, Message
 from ..planning import TaskPlan
 from .json_store import (
@@ -92,7 +93,7 @@ class SessionCoordinator:
             if self._project_store.get(project.id) != project or any(
                 item.project_id == project.id for item in self._session_store.list_sessions()
             ):
-                raise ProjectStoreError("项目或其中的会话已变化，项目未删除，请重新核对。")
+                raise ProjectStoreError(tr("项目或其中的会话已变化，项目未删除，请重新核对。"))
             deleted = self._project_store.delete(project.id)
         except Exception:
             if moved:
@@ -170,7 +171,7 @@ class SessionCoordinator:
         # 先按完整 ID 核对已加载的版本。原文件消失时，短 ID 可能指向另一条会话。
         self.check_current(current_plan)
         if key != current_id and self._session_store.load(key).id != current_id:
-            raise SessionStoreError("会话 ID 有歧义，请核对后使用完整 ID。")
+            raise SessionStoreError(tr("会话 ID 有歧义，请核对后使用完整 ID。"))
 
         resolved_project_id = self._resolve_project_id(replacement_project_id)
         # 替代会话先落盘，确保旧会话删除后仍有可用的当前会话。
@@ -276,7 +277,8 @@ class SessionCoordinator:
 
     def save_copy(self, plan: TaskPlan | None) -> Session:
         """经调用方明确要求，把当前历史和计划另存到未分类的新会话。"""
-        title = f"{self.current_title[:76]}（副本）"
+        suffix = tr("{0}（副本）", "")
+        title = self.current_title[:80 - len(suffix)] + suffix
         candidate = Session.create(self._conversation.messages, title=title)
         candidate.update_plan(plan)
         self._session_store.save(candidate)
@@ -299,7 +301,7 @@ class SessionCoordinator:
             messages=deepcopy(self._conversation.messages),
             plan=current.plan,
         )
-        if candidate.title == "新会话":
+        if candidate.title in variants("新会话"):
             first_user_message = next(
                 (
                     message.get("content", "")
@@ -355,9 +357,9 @@ class SessionCoordinator:
         try:
             current = self._project_store.get(project.id)
         except (ProjectStoreError, OSError):
-            raise ProjectStoreError("无法核对原项目，未恢复会话归属。请检查未分类会话。") from None
+            raise ProjectStoreError(tr("无法核对原项目，未恢复会话归属。请检查未分类会话。")) from None
         if current.id != project.id or current.created_at != project.created_at:
-            raise ProjectStoreError("原项目已变化，未恢复会话归属。请检查未分类会话。") from None
+            raise ProjectStoreError(tr("原项目已变化，未恢复会话归属。请检查未分类会话。")) from None
 
         incomplete = False
         for before, after in moved.values():
@@ -373,5 +375,5 @@ class SessionCoordinator:
                 incomplete = True
         if incomplete:
             raise ProjectStoreError(
-                "删除项目失败，部分会话归属未能恢复。请检查原项目和未分类会话。"
+                tr("删除项目失败，部分会话归属未能恢复。请检查原项目和未分类会话。")
             ) from None

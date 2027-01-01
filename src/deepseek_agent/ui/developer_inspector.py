@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
+from ..i18n import tr
 from ..agent import Agent
 from ..presentation.inspector import snapshot as _snapshot
 from .theme import APP_BACKGROUND, TEXT_PRIMARY
@@ -15,7 +16,7 @@ class DeveloperInspector(tk.Toplevel):
     def __init__(self, parent: tk.Tk | tk.Toplevel, agent: Agent) -> None:
         snapshot = _snapshot(agent)
         super().__init__(parent)
-        self.title("开发者检查器")
+        self.title(tr("开发者检查器"))
         self.transient(parent)
         self.geometry("850x650")
         self.minsize(660, 480)
@@ -28,7 +29,7 @@ class DeveloperInspector(tk.Toplevel):
         if snapshot.steps:
             self.rowconfigure(2, weight=1)
             ttk.Label(
-                self, text=f"当前会话上一轮工具记录（{len(snapshot.steps)}）", style="Body.TLabel",
+                self, text=tr("当前会话上一轮工具记录（{count}）", count=len(snapshot.steps)), style="Body.TLabel",
             ).grid(row=1, column=0, sticky="w", pady=(14, 5))
         trace = ttk.Frame(self)
         if snapshot.steps:
@@ -37,7 +38,7 @@ class DeveloperInspector(tk.Toplevel):
             trace, columns=("index", "tool", "state"), show="headings", height=4,
         )
         for key, label, width in (
-            ("index", "顺序", 64), ("tool", "工具", 280), ("state", "状态", 230),
+            ("index", tr("顺序"), 64), ("tool", tr("工具"), 280), ("state", tr("状态"), 230),
         ):
             table.heading(key, text=label, anchor="w")
             table.column(key, width=width, stretch=key != "index")
@@ -50,7 +51,7 @@ class DeveloperInspector(tk.Toplevel):
 
         self._definitions = snapshot.definitions
         ttk.Label(
-            self, text=f"已注册工具（{len(self._definitions)}）    选择工具查看参数结构",
+            self, text=tr("已注册工具（{count}）    选择工具查看参数结构", count=len(self._definitions)),
             style="Body.TLabel",
         ).grid(row=3, column=0, sticky="w", pady=(14, 5))
         detail = ttk.Frame(self)
@@ -86,6 +87,6 @@ class DeveloperInspector(tk.Toplevel):
         self._schema.configure(state="normal")
         try:
             self._schema.delete("1.0", "end")
-            self._schema.insert("end", self._definitions.get(name, "当前没有注册工具。"))
+            self._schema.insert("end", self._definitions.get(name, tr("当前没有注册工具。")))
         finally:
             self._schema.configure(state="disabled")

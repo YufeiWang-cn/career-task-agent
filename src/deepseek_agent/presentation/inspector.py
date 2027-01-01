@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from ..i18n import tr
 from ..agent import Agent
 
 
@@ -65,7 +66,7 @@ def _parameter_shape(schema: dict[str, Any]) -> dict[str, object]:
 
 
 def snapshot(agent: Agent) -> _Snapshot:
-    definitions = dict.fromkeys(agent.tool_names, "当前没有可显示的参数定义。")
+    definitions = dict.fromkeys(agent.tool_names, tr("当前没有可显示的参数定义。"))
     for schema in getattr(agent, "tool_schemas", ()):
         function = schema.get("function", {})
         name = function.get("name")
@@ -78,32 +79,31 @@ def snapshot(agent: Agent) -> _Snapshot:
 
     outcome = agent.last_turn_outcome
     steps = []
-    summary = ["当前会话尚无可显示的轮次记录。"]
+    summary = [tr("当前会话尚无可显示的轮次记录。")]
     # 最近一轮属于 Agent 实例。先核对会话，再读取工具记录及与该轮对应的额度。
     owner = getattr(outcome, "session_id", None)
     if outcome is not None and owner and owner == agent.session_id:
         code = outcome.status.value
-        state = _TURN_STATES.get(code, "未知状态")
-        summary = [f"当前会话上一轮    {state}（{code}）    ·    {outcome.steps_completed} 步"]
+        state = tr(_TURN_STATES.get(code, "未知状态"))
+        summary = [tr("当前会话上一轮    {0}（{1}）    ·    {2} 步", state, code, outcome.steps_completed)]
         budget = agent.model_budget_snapshot.get("turn")
         if isinstance(budget, dict):
-            summary[0] += f"    ·    模型调用 {budget['used']} / {budget['limit']} 次"
+            summary[0] += tr("    ·    模型调用 {0} / {1} 次", budget['used'], budget['limit'])
         for record in outcome.tool_records:
-            name = record.tool_name if record.tool_name in definitions else "未注册工具"
+            name = record.tool_name if record.tool_name in definitions else tr("未注册工具")
             state = record.status.value
-            steps.append((name, f"{_TOOL_STATES[state]} · {state}"))
+            steps.append((name, f"{tr(_TOOL_STATES[state])} · {state}"))
 
     metrics = getattr(agent, "runtime_metrics", None)
     if metrics is not None:
         summary.append(
-            f"本次运行累计（跨会话）    请求 {metrics.model_requests}    调用尝试 {metrics.api_attempts}"
-            f"    重试 {metrics.retries}    请求失败 {metrics.failed_requests}"
+            tr("本次运行累计（跨会话）    请求 {0}    调用尝试 {1}    重试 {2}    请求失败 {3}", metrics.model_requests, metrics.api_attempts, metrics.retries, metrics.failed_requests)
         )
-        source = _TOKEN_SOURCES.get(metrics.token_source, "暂无用量数据")
-        usage = f"累计 Token（跨会话）    {source}"
+        source = tr(_TOKEN_SOURCES.get(metrics.token_source, "暂无用量数据"))
+        usage = tr("累计 Token（跨会话）    {0}", source)
         if metrics.token_source != "unavailable":
-            usage += f"    输入 {metrics.input_tokens}    输出 {metrics.output_tokens}"
+            usage += tr("    输入 {0}    输出 {1}", metrics.input_tokens, metrics.output_tokens)
         if metrics.usage_unknown_attempts:
-            usage += f"    用量未知 {metrics.usage_unknown_attempts} 次"
+            usage += tr("    用量未知 {0} 次", metrics.usage_unknown_attempts)
         summary.append(usage)
     return _Snapshot("\n".join(summary), tuple(steps), definitions)

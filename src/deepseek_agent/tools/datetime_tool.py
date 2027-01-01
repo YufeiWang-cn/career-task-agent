@@ -4,6 +4,7 @@ import json
 from datetime import datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..i18n import tr
 from ..timekeeping import CHINA_TIMEZONE, CHINA_TIMEZONE_NAME
 from .base import JsonObject, Tool, ToolExecutionError
 
@@ -31,7 +32,7 @@ class DateTimeTool(Tool):
     def execute(self, arguments: JsonObject) -> str:
         timezone_name = arguments.get("timezone", CHINA_TIMEZONE_NAME)
         if not isinstance(timezone_name, str) or not timezone_name.strip():
-            raise ToolExecutionError("timezone 必须是非空字符串。")
+            raise ToolExecutionError(tr("timezone 必须是非空字符串。"))
 
         timezone_name = timezone_name.strip()
         try:
@@ -41,14 +42,14 @@ class DateTimeTool(Tool):
             if timezone_name == CHINA_TIMEZONE_NAME:
                 resolved_timezone = CHINA_TIMEZONE
             else:
-                raise ToolExecutionError(f"未知时区：{timezone_name}") from error
+                raise ToolExecutionError(tr("未知时区：{0}", timezone_name)) from error
 
         now = datetime.now(resolved_timezone)
         return json.dumps(
             {
                 "timezone": timezone_name,
                 "datetime": now.isoformat(timespec="seconds"),
-                "weekday": WEEKDAYS[now.weekday()],
+                "weekday": tr(WEEKDAYS[now.weekday()]),
             },
             ensure_ascii=False,
         )

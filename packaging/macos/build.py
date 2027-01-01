@@ -31,6 +31,74 @@ PACKAGE = ROOT / "src" / "deepseek_agent"
 APP = "CareerTask.app"
 BUNDLE_ID = "io.github.yufeiwang-cn.CareerTask"
 NOTICES = "THIRD-PARTY-NOTICES.txt"
+MINIMUM_OS = "13.0"
+DISPLAY_NAMES = {"en": "CareerTask Agent", "zh-Hans": "职行助手"}
+INSTRUCTIONS = """CareerTask Agent · macOS {minimum}+
+
+Drag CareerTask.app to Applications. To upgrade, quit CareerTask and replace
+the app. To uninstall, quit and move only the app to the Trash. Settings,
+profiles and conversations remain in ~/Library/Application Support/CareerTask.
+This build has an ad-hoc signature and is not notarized by Apple.
+
+职行助手 · macOS {minimum} 及以上
+
+将 CareerTask.app 拖到“应用程序”。升级前请先退出，再替换原应用。
+卸载时退出程序，只将应用移至废纸篓。设置、档案和会话保留在
+~/Library/Application Support/CareerTask。
+本构建仅使用本地临时签名，未经 Apple 公证。
+""".format(minimum=MINIMUM_OS)
+
+# Thin 32/64-bit and universal Mach-O files, in either byte order.
+MACH_MAGICS = {
+    magic.to_bytes(4, byteorder)
+    for magic in (0xFEEDFACE, 0xFEEDFACF, 0xCAFEBABE, 0xCAFEBABF)
+    for byteorder in ("big", "little")
+}
+
+
+def localized_name(name: str) -> str:
+    return f'"CFBundleName" = "{name}";\n"CFBundleDisplayName" = "{name}";\n'
+
+
+def deployment_target(commands: str) -> tuple[int, int, int]:
+    """Parse only deployment load commands, never the build SDK or a dylib version."""
+    for block in re.split(r"(?m)^\s*Load command \d+\s*$", commands):
+        if re.search(r"(?m)^\s*cmd LC_BUILD_VERSION\s*$", block):
+            if not re.search(r"(?im)^\s*platform\s+(?:macos|1)\s*$", block):
+                raise ValueError("Expected a macOS deployment target")
+            field = "minos"
+        elif re.search(r"(?m)^\s*cmd LC_VERSION_MIN_MACOSX\s*$", block):
+            field = "version"
+        else:
+            continue
+        match = re.search(rf"(?m)^\s*{field}\s+(\d+)\.(\d+)(?:\.(\d+))?\s*$", block)
+        if match:
+            return int(match[1]), int(match[2]), int(match[3] or 0)
+    raise ValueError("Missing macOS deployment target")
+
+
+def inspect_mach_files(contents: Path, arch: str) -> None:
+    """Check all bundled native code including extension modules and Qt plugins."""
+    minimum = tuple(map(int, MINIMUM_OS.split("."))) + (0,)
+    targets: list[tuple[int, int, int]] = []
+    for path in contents.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as binary:
+            if binary.read(4) not in MACH_MAGICS:
+                continue
+        commands = subprocess.check_output(["otool", "-arch", arch, "-l", path], text=True)
+        try:
+            target = deployment_target(commands)
+        except ValueError as exc:
+            raise RuntimeError(f"Cannot verify {arch} slice of {path}: {exc}") from exc
+        if target > minimum:
+            found = ".".join(map(str, target))
+            raise RuntimeError(f"{path} requires macOS {found}, expected <= {MINIMUM_OS}")
+        targets.append(target)
+    if not targets:
+        raise RuntimeError("The bundle contains no native binaries")
+    print(f"Verified {len(targets)} Mach-O {arch} slices. Highest minimum: {max(targets)}")
 
 
 def build_app(stage: Path, image: Path, release: str, arch: str) -> None:
@@ -78,9 +146,15 @@ def build_app(stage: Path, image: Path, release: str, arch: str) -> None:
     info = plistlib.loads(plist.read_bytes())
     info.update(
         CFBundleVersion=release, CFBundleShortVersionString=release,
-        CFBundleDisplayName="职行助手 CareerTask", LSMinimumSystemVersion="13.0",
+        CFBundleDisplayName="CareerTask", CFBundleDevelopmentRegion="en",
+        CFBundleLocalizations=list(DISPLAY_NAMES), LSMinimumSystemVersion=MINIMUM_OS,
     )
     plist.write_bytes(plistlib.dumps(info))
+    for locale, name in DISPLAY_NAMES.items():
+        folder = app / "Contents/Resources" / f"{locale}.lproj"
+        folder.mkdir(exist_ok=True)
+        (folder / "InfoPlist.strings").write_text(localized_name(name), encoding="utf-16")
+    (image / "Install.txt").write_text(INSTRUCTIONS, encoding="utf-8")
     for path in app.rglob("*"):
         if re.search(r"^\.env($|\.)|\.(sqlite3?|db|log)$", path.name, re.IGNORECASE):
             raise RuntimeError(f"Unexpected local configuration or data: {path.name}")
@@ -106,9 +180,17 @@ def verify_image(mount: Path, release: str, arch: str, stage: Path) -> None:
         or info["CFBundleExecutable"] != launcher.name
         or info["CFBundleShortVersionString"] != release
         or info["CFBundleVersion"] != release
+        or info["LSMinimumSystemVersion"] != MINIMUM_OS
+        or info["CFBundleLocalizations"] != list(DISPLAY_NAMES)
         or (data / "desktop-version.txt").read_text(encoding="ascii").strip() != release
     ):
         raise RuntimeError("Bundle metadata does not match the release")
+    for locale, name in DISPLAY_NAMES.items():
+        strings = resources / f"{locale}.lproj/InfoPlist.strings"
+        if strings.read_text(encoding="utf-16") != localized_name(name):
+            raise RuntimeError(f"Missing localized bundle name: {locale}")
+    if (mount / "Install.txt").read_text(encoding="utf-8") != INSTRUCTIONS:
+        raise RuntimeError("Missing bilingual installation instructions")
     for path in (
         resources / info["CFBundleIconFile"], data / "icon.ico",
         data / "prompts/system.md", data / "prompts/career.md",
@@ -126,6 +208,7 @@ def verify_image(mount: Path, release: str, arch: str, stage: Path) -> None:
         slices = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
         if arch not in slices:
             raise RuntimeError(f"No {arch} slice in {name}")
+    inspect_mach_files(contents, arch)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", mount / APP], check=True)
     home = stage / "probe-home"
     home.mkdir()

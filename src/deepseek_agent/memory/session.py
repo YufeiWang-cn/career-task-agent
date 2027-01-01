@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import uuid4
 
+from ..i18n import tr
 from ..conversation import Message
 from ..planning import TaskPlan
 from ..timekeeping import iso_now_china
@@ -20,7 +21,7 @@ def _now() -> str:
 def _check_message_depth(container: dict[str, Any] | list[Any], depth: int = 1) -> None:
     # JSON 解码能接受的嵌套深度可能超过后续 deepcopy 的递归上限。
     if depth > 128:
-        raise ValueError("会话消息嵌套过深")
+        raise ValueError(tr("会话消息嵌套过深"))
     values = container.values() if isinstance(container, dict) else container
     for value in values:
         if isinstance(value, (dict, list)):
@@ -30,25 +31,25 @@ def _check_message_depth(container: dict[str, Any] | list[Any], depth: int = 1) 
 def _validate_messages(messages: object) -> list[Message]:
     """在会话进入缓存或交给桌面渲染前，检查恢复和工具展示依赖的字段。"""
     if not isinstance(messages, list) or not messages:
-        raise ValueError("会话消息列表无效")
+        raise ValueError(tr("会话消息列表无效"))
     for message in messages:
         if not isinstance(message, dict) or not isinstance(message.get("role"), str):
-            raise ValueError("会话消息格式错误")
+            raise ValueError(tr("会话消息格式错误"))
         if message["role"] == "tool" and not isinstance(message.get("tool_call_id", ""), str):
-            raise ValueError("会话工具结果标识无效")
+            raise ValueError(tr("会话工具结果标识无效"))
         calls = message.get("tool_calls")
         if calls is None:
             continue
         if not isinstance(calls, list):
-            raise ValueError("会话工具调用列表无效")
+            raise ValueError(tr("会话工具调用列表无效"))
         for call in calls:
             if not isinstance(call, dict) or not isinstance(call.get("id"), str):
-                raise ValueError("会话工具调用标识无效")
+                raise ValueError(tr("会话工具调用标识无效"))
             function = call.get("function")
             if not isinstance(function, dict) or not isinstance(function.get("arguments", ""), str):
-                raise ValueError("会话工具调用参数格式错误")
+                raise ValueError(tr("会话工具调用参数格式错误"))
     if messages[0]["role"] != "system":
-        raise ValueError("会话记录缺少 system 消息")
+        raise ValueError(tr("会话记录缺少 system 消息"))
     _check_message_depth(messages)
     return messages
 
@@ -73,13 +74,13 @@ class Session:
     def create(
         cls,
         messages: list[Message],
-        title: str = "新会话",
+        title: str | None = None,
         project_id: str | None = None,
     ) -> "Session":
         now = _now()
         return cls(
             id=uuid4().hex,
-            title=title,
+            title=tr("新会话") if title is None else title,
             created_at=now,
             updated_at=now,
             project_id=project_id,
@@ -102,9 +103,9 @@ class Session:
     def rename(self, title: str) -> None:
         normalized_title = title.strip()
         if not normalized_title:
-            raise ValueError("会话名称不能为空")
+            raise ValueError(tr("会话名称不能为空"))
         if len(normalized_title) > 80:
-            raise ValueError("会话名称不能超过 80 个字符")
+            raise ValueError(tr("会话名称不能超过 80 个字符"))
         self.title = normalized_title
         self.updated_at = _now()
 
@@ -133,19 +134,19 @@ class Session:
     def from_dict(cls, data: object, *, copy_messages: bool = True) -> "Session":
         """默认隔离调用方的数据。仅当接管刚解码的独占 JSON 时才可省略复制。"""
         if not isinstance(data, dict):
-            raise ValueError("会话文件必须是 JSON 对象")
+            raise ValueError(tr("会话文件必须是 JSON 对象"))
         required = ("id", "title", "created_at", "updated_at", "messages")
         if any(key not in data for key in required):
-            raise ValueError("会话文件缺少必要字段")
+            raise ValueError(tr("会话文件缺少必要字段"))
         if not all(isinstance(data[key], str) for key in required[:-1]):
-            raise ValueError("会话基本信息格式错误")
+            raise ValueError(tr("会话基本信息格式错误"))
         messages = _validate_messages(data["messages"])
         project_id = data.get("project_id")
         raw_plan = data.get("plan")
         if project_id is not None and not isinstance(project_id, str):
-            raise ValueError("会话所属项目格式错误")
+            raise ValueError(tr("会话所属项目格式错误"))
         if raw_plan is not None and not isinstance(raw_plan, dict):
-            raise ValueError("会话计划格式错误")
+            raise ValueError(tr("会话计划格式错误"))
         # 旧计划没有 ID。重复读取同一文件时不能每次生成一个不同的随机标识。
         if raw_plan is not None and raw_plan.get("id") is None:
             raw_plan = dict(raw_plan, id=f"legacy-{data['id']}")

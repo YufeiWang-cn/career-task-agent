@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from ..i18n import tr
 from .base import (
     JsonObject,
     Tool,
@@ -89,7 +90,7 @@ def _default_transport(
     with urlopen(request, timeout=timeout_seconds) as response:
         payload = response.read(MAX_RESPONSE_BYTES + 1)
     if len(payload) > MAX_RESPONSE_BYTES:
-        raise ToolExecutionError("网页读取响应过大，已拒绝处理。")
+        raise ToolExecutionError(tr("网页读取响应过大，已拒绝处理。"))
     return payload
 
 
@@ -104,7 +105,7 @@ class TavilyExtractClient:
     ) -> None:
         normalized_key = api_key.strip()
         if not normalized_key:
-            raise ValueError("Tavily API Key 不能为空。")
+            raise ValueError(tr("Tavily API Key 不能为空。"))
         self._api_key = normalized_key
         self._transport = transport or _default_transport
 
@@ -138,21 +139,21 @@ class TavilyExtractClient:
             raw_response = self._transport(body, headers, timeout_seconds)
         except HTTPError as error:
             if error.code in {401, 403}:
-                message = "Tavily 认证失败，请检查 TAVILY_API_KEY。"
+                message = tr("Tavily 认证失败，请检查 TAVILY_API_KEY。")
             elif error.code == 429:
-                message = "Tavily 请求过于频繁或额度不足，请稍后重试。"
+                message = tr("Tavily 请求过于频繁或额度不足，请稍后重试。")
             else:
-                message = f"Tavily 网页读取服务返回 HTTP {error.code}。"
+                message = tr("Tavily 网页读取服务返回 HTTP {0}。", error.code)
             raise ToolExecutionError(message) from error
         except (TimeoutError, URLError, OSError) as error:
-            raise ToolExecutionError("无法连接 Tavily 网页读取服务或请求超时。") from error
+            raise ToolExecutionError(tr("无法连接 Tavily 网页读取服务或请求超时。")) from error
 
         try:
             decoded = json.loads(raw_response.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise ToolExecutionError("Tavily 返回了无法解析的网页读取响应。") from error
+            raise ToolExecutionError(tr("Tavily 返回了无法解析的网页读取响应。")) from error
         if not isinstance(decoded, dict):
-            raise ToolExecutionError("Tavily 返回的网页读取响应格式无效。")
+            raise ToolExecutionError(tr("Tavily 返回的网页读取响应格式无效。"))
         return decoded
 
 
@@ -210,14 +211,14 @@ class ReadWebPageTool(Tool):
         client: TavilyExtractClient | None = None,
     ) -> None:
         if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds 必须大于 0。")
+            raise ValueError(tr("timeout_seconds 必须大于 0。"))
         if (
             not isinstance(max_pages_per_call, int)
             or isinstance(max_pages_per_call, bool)
             or not 1 <= max_pages_per_call <= MAX_PAGES_PER_CALL
         ):
             raise ValueError(
-                f"max_pages_per_call 必须在 1 到 {MAX_PAGES_PER_CALL} 之间。"
+                tr("max_pages_per_call 必须在 1 到 {0} 之间。", MAX_PAGES_PER_CALL)
             )
         if (
             not isinstance(auto_pages_per_turn, int)
@@ -225,8 +226,7 @@ class ReadWebPageTool(Tool):
             or not 0 <= auto_pages_per_turn <= MAX_AUTO_PAGES_PER_TURN
         ):
             raise ValueError(
-                "auto_pages_per_turn 必须在 0 到 "
-                f"{MAX_AUTO_PAGES_PER_TURN} 之间。"
+                tr("auto_pages_per_turn 必须在 0 到 {0} 之间。", MAX_AUTO_PAGES_PER_TURN)
             )
         if (
             not isinstance(chunks_per_source, int)
@@ -234,17 +234,17 @@ class ReadWebPageTool(Tool):
             or not 1 <= chunks_per_source <= MAX_CHUNKS_PER_SOURCE
         ):
             raise ValueError(
-                f"chunks_per_source 必须在 1 到 {MAX_CHUNKS_PER_SOURCE} 之间。"
+                tr("chunks_per_source 必须在 1 到 {0} 之间。", MAX_CHUNKS_PER_SOURCE)
             )
         if extract_depth not in SUPPORTED_EXTRACT_DEPTHS:
-            raise ValueError("extract_depth 只能是 basic 或 advanced。")
+            raise ValueError(tr("extract_depth 只能是 basic 或 advanced。"))
         if (
             not isinstance(max_content_chars, int)
             or isinstance(max_content_chars, bool)
             or not 1 <= max_content_chars <= MAX_CONTENT_CHARS
         ):
             raise ValueError(
-                f"max_content_chars 必须在 1 到 {MAX_CONTENT_CHARS} 之间。"
+                tr("max_content_chars 必须在 1 到 {0} 之间。", MAX_CONTENT_CHARS)
             )
         self.timeout_seconds = timeout_seconds
         self._max_pages_per_call = max_pages_per_call
@@ -262,21 +262,13 @@ class ReadWebPageTool(Tool):
         url_schema = self.parameters["properties"]["urls"]
         url_schema["maxItems"] = self._max_pages_per_call
         url_schema["description"] = (
-            "需要读取的 1 到 "
-            f"{self._max_pages_per_call} 个直接来源 URL。优先选择官方一手来源"
-            "和相互独立的高质量来源，不要传搜索引擎跳转链接。"
+            tr("需要读取的 1 到 {0} 个直接来源 URL。优先选择官方一手来源和相互独立的高质量来源，不要传搜索引擎跳转链接。", self._max_pages_per_call)
         )
         self.description = (
-            "读取并核对 1 到 "
-            f"{self._max_pages_per_call} 个公开网页中与具体问题相关的正文片段。"
-            "搜索摘要只能用于发现来源；回答重要事实前，应优先用本工具读取官方"
-            "一手来源和至少两个相互独立的高质量来源。读取成功只表示已取得页面"
-            "内容，不自动证明内容真实。返回的 source_id 可与搜索结果对应，"
-            "verified_source_ids 只包含成功取得正文的来源。"
+            tr("读取并核对 1 到 {0} 个公开网页中与具体问题相关的正文片段。搜索摘要只能用于发现来源；回答重要事实前，应优先用本工具读取官方一手来源和至少两个相互独立的高质量来源。读取成功只表示已取得页面内容，不自动证明内容真实。返回的 source_id 可与搜索结果对应，verified_source_ids 只包含成功取得正文的来源。", self._max_pages_per_call)
         )
         self.confirmation_description = (
-            "将把下方 URL 和核对问题发送给第三方 Tavily 读取网页正文；"
-            "请确认其中不含带访问令牌的私有链接、隐私或敏感信息。"
+            "将把下方 URL 和核对问题发送给第三方 Tavily 读取网页正文；请确认其中不含带访问令牌的私有链接、隐私或敏感信息。"
         )
         self._turn_page_count = 0
         self._turn_urls: set[str] = set()
@@ -300,11 +292,10 @@ class ReadWebPageTool(Tool):
         )
         reasons: list[str] = []
         if duplicate_urls:
-            reasons.append("包含本轮已提交读取的 URL")
+            reasons.append(tr("包含本轮已提交读取的 URL"))
         if would_exceed:
             reasons.append(
-                "超过本轮自动读取页面数"
-                f"（{self._auto_pages_per_turn} 页）"
+                tr("超过本轮自动读取页面数（{0} 页）", self._auto_pages_per_turn)
             )
         self._confirmation_reason = "；".join(reasons) or None
         return bool(reasons)
@@ -337,7 +328,7 @@ class ReadWebPageTool(Tool):
             extract_depth=self._extract_depth,
         )
         timeout = self.timeout_seconds or DEFAULT_WEB_PAGE_TIMEOUT_SECONDS
-        with WebRequestBatch(context, "网页读取", timeout) as batch:
+        with WebRequestBatch(context, tr("网页读取"), timeout) as batch:
             future = batch.submit(request)
             # 一批只发一次请求，但按提交的页面数计入额度。中断后不退回。
             self._turn_page_count += len(validated.urls)
@@ -353,33 +344,31 @@ class ReadWebPageTool(Tool):
     def _validate_arguments(self, arguments: JsonObject) -> WebPageArguments:
         raw_urls = arguments.get("urls")
         if not isinstance(raw_urls, list):
-            raise ToolExecutionError("read_web_page 的 urls 必须是 URL 数组。")
+            raise ToolExecutionError(tr("read_web_page 的 urls 必须是 URL 数组。"))
         if not 1 <= len(raw_urls) <= self._max_pages_per_call:
             raise ToolExecutionError(
-                "read_web_page 每次必须读取 1 到 "
-                f"{self._max_pages_per_call} 个 URL。"
+                tr("read_web_page 每次必须读取 1 到 {0} 个 URL。", self._max_pages_per_call)
             )
         urls: list[str] = []
         seen: set[str] = set()
         for raw_url in raw_urls:
             url = self._validate_url(raw_url)
             if url in seen:
-                raise ToolExecutionError("read_web_page 的 urls 不能包含重复 URL。")
+                raise ToolExecutionError(tr("read_web_page 的 urls 不能包含重复 URL。"))
             urls.append(url)
             seen.add(url)
 
         question = arguments.get("question")
         if not isinstance(question, str) or not question.strip():
-            raise ToolExecutionError("read_web_page 的 question 必须是非空字符串。")
+            raise ToolExecutionError(tr("read_web_page 的 question 必须是非空字符串。"))
         normalized_question = question.strip()
         if len(normalized_question) > MAX_QUESTION_LENGTH:
             raise ToolExecutionError(
-                "read_web_page 的 question 不能超过 "
-                f"{MAX_QUESTION_LENGTH} 个字符。"
+                tr("read_web_page 的 question 不能超过 {0} 个字符。", MAX_QUESTION_LENGTH)
             )
         if self._contains_sensitive_text(normalized_question):
             raise ToolExecutionError(
-                "read_web_page 的 question 疑似包含密钥或私钥，已拒绝联网发送。"
+                tr("read_web_page 的 question 疑似包含密钥或私钥，已拒绝联网发送。")
             )
         return WebPageArguments(tuple(urls), normalized_question)
 
@@ -391,20 +380,20 @@ class ReadWebPageTool(Tool):
             )
         except PublicWebUrlError as error:
             messages = {
-                "empty_url": "read_web_page 的每个 URL 都必须是非空字符串。",
-                "url_too_long": "read_web_page 的 URL 不能超过 2048 个字符。",
-                "credential_url": "URL 疑似包含访问凭据，已拒绝发送。",
-                "nonstandard_port": "read_web_page 不接受非标准网络端口。",
-                "non_public_host": "read_web_page 不接受本机、内网或保留地址。",
-                "excluded_domain": "read_web_page 拒绝读取用户配置中排除的域名。",
+                "empty_url": tr("read_web_page 的每个 URL 都必须是非空字符串。"),
+                "url_too_long": tr("read_web_page 的 URL 不能超过 2048 个字符。"),
+                "credential_url": tr("URL 疑似包含访问凭据，已拒绝发送。"),
+                "nonstandard_port": tr("read_web_page 不接受非标准网络端口。"),
+                "non_public_host": tr("read_web_page 不接受本机、内网或保留地址。"),
+                "excluded_domain": tr("read_web_page 拒绝读取用户配置中排除的域名。"),
                 "search_redirect": (
-                    "read_web_page 不接受搜索引擎跳转链接，请使用最终来源 URL。"
+                    tr("read_web_page 不接受搜索引擎跳转链接，请使用最终来源 URL。")
                 ),
             }
             raise ToolExecutionError(
                 messages.get(
                     error.reason,
-                    "read_web_page 只接受有效、完整的 HTTP 或 HTTPS URL。",
+                    tr("read_web_page 只接受有效、完整的 HTTP 或 HTTPS URL。"),
                 )
             ) from error
 
@@ -430,7 +419,7 @@ class ReadWebPageTool(Tool):
     ) -> JsonObject:
         raw_results = response.get("results")
         if not isinstance(raw_results, list):
-            raise ToolExecutionError("Tavily 网页读取响应缺少有效的 results。")
+            raise ToolExecutionError(tr("Tavily 网页读取响应缺少有效的 results。"))
         pages: list[JsonObject] = []
         used_requested_urls: set[str] = set()
         integrity_failures: list[JsonObject] = []
@@ -454,7 +443,7 @@ class ReadWebPageTool(Tool):
                 integrity_failures.append(
                     {
                         "url": "",
-                        "error": "网页读取服务返回了不属于请求域名的结果，已忽略。",
+                        "error": tr("网页读取服务返回了不属于请求域名的结果，已忽略。"),
                     }
                 )
                 continue
@@ -493,7 +482,7 @@ class ReadWebPageTool(Tool):
                         {
                             "url": "",
                             "error": (
-                                "网页读取服务返回了无效或未请求的失败 URL，已忽略。"
+                                tr("网页读取服务返回了无效或未请求的失败 URL，已忽略。")
                             ),
                         }
                     )
@@ -508,7 +497,7 @@ class ReadWebPageTool(Tool):
                         {
                             "url": "",
                             "error": (
-                                "网页读取服务返回了不属于请求来源的失败结果，已忽略。"
+                                tr("网页读取服务返回了不属于请求来源的失败结果，已忽略。")
                             ),
                         }
                     )
@@ -531,12 +520,12 @@ class ReadWebPageTool(Tool):
                 failures.append(
                     {
                         "url": requested_url,
-                        "error": "网页读取服务未返回该 URL 的可读正文。",
+                        "error": tr("网页读取服务未返回该 URL 的可读正文。"),
                     }
                 )
         if not pages:
-            details = failures[0]["error"] if failures else "未返回可读正文。"
-            raise ToolExecutionError(f"所有网页均读取失败：{details}")
+            details = failures[0]["error"] if failures else tr("未返回可读正文。")
+            raise ToolExecutionError(tr("所有网页均读取失败：{0}", details))
 
         payload: JsonObject = {
             "provider": "tavily",
@@ -559,8 +548,7 @@ class ReadWebPageTool(Tool):
                 if isinstance(failure.get("source_id"), str)
             ],
             "verification_notice": (
-                "已提取相关页面正文；这不自动证明内容真实，重要结论仍需比较"
-                "至少两个相互独立的高质量来源。"
+                tr("已提取相关页面正文；这不自动证明内容真实，重要结论仍需比较至少两个相互独立的高质量来源。")
             ),
         }
         response_time = response.get("response_time")
@@ -576,10 +564,10 @@ class ReadWebPageTool(Tool):
     @classmethod
     def _safe_provider_error(cls, value: object) -> str:
         if not isinstance(value, str) or not value.strip():
-            return "网页内容提取失败。"
+            return tr("网页内容提取失败。")
         normalized = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", value).strip()
         if cls._contains_sensitive_text(normalized):
-            return "网页内容提取失败（服务返回的错误信息已隐藏）。"
+            return tr("网页内容提取失败（服务返回的错误信息已隐藏）。")
         return normalized[:MAX_ERROR_LENGTH]
 
     @staticmethod

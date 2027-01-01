@@ -8,6 +8,7 @@ from functools import partial
 from tkinter import ttk
 from typing import Any
 
+from ..i18n import tr
 from ..tools import Tool
 from .cards import RenderedMarkdownPreview
 from .diff_viewer import DiffViewer
@@ -53,7 +54,7 @@ class ToolConfirmationDialog:
         self.allowed = False
         self._fullscreen = False
         self._window = tk.Toplevel(parent)
-        self._window.title("确认工具调用")
+        self._window.title(tr("确认工具调用"))
         dialog_width, dialog_height = self._preferred_size(
             parent_width=parent.winfo_width(),
             parent_height=parent.winfo_height(),
@@ -82,20 +83,20 @@ class ToolConfirmationDialog:
         actions = ttk.Frame(self._window, style="App.TFrame")
         deny_button = ttk.Button(
             actions,
-            text="拒绝",
+            text=tr("拒绝"),
             command=self._deny,
             style="Secondary.TButton",
         )
         deny_button.pack(side="right")
         ttk.Button(
             actions,
-            text="允许执行",
+            text=tr("允许执行"),
             command=self._allow,
             style="Accent.TButton",
         ).pack(side="right", padx=(0, 8))
         self._fullscreen_button = ttk.Button(
             actions,
-            text="全屏查看  F11",
+            text=tr("全屏查看  F11"),
             command=self._toggle_fullscreen,
             style="Secondary.TButton",
         )
@@ -116,14 +117,14 @@ class ToolConfirmationDialog:
         content.rowconfigure(3, weight=1)
         ttk.Label(
             content,
-            text="此操作需要您的确认",
+            text=tr("此操作需要您的确认"),
             style="DialogTitle.TLabel",
         ).grid(row=0, column=0, sticky="w")
         self._description_label = ttk.Label(
             content,
             text=(
                 f"{request.tool.name}  ·  "
-                f"{request.tool.confirmation_description or request.tool.description}"
+                f"{tr(request.tool.confirmation_description or request.tool.description)}"
             ),
             style="Body.TLabel",
             wraplength=max(320, dialog_width - 40),
@@ -136,7 +137,7 @@ class ToolConfirmationDialog:
         )
         content.bind("<Configure>", self._resize_description)
 
-        ttk.Label(content, text="调用详情", style="Section.TLabel").grid(
+        ttk.Label(content, text=tr("调用详情"), style="Section.TLabel").grid(
             row=2,
             column=0,
             sticky="w",
@@ -158,7 +159,7 @@ class ToolConfirmationDialog:
         self._arguments_view.pack(fill="both", expand=True)
         self._arguments_view.add_or_update(
             "arguments",
-            "完整参数",
+            tr("完整参数"),
             request.arguments,
             "json",
         )
@@ -177,7 +178,7 @@ class ToolConfirmationDialog:
 
             self._arguments_view.add_or_update(
                 key,
-                title.replace("预览", "源码")
+                title.replace(tr("预览"), tr("源码"))
                 if language == "markdown"
                 else title,
                 value,
@@ -186,7 +187,7 @@ class ToolConfirmationDialog:
             if language == "markdown":
                 self._arguments_view.add_widget(
                     f"rendered_{key}",
-                    "渲染预览",
+                    tr("渲染预览"),
                     "MARKDOWN",
                     partial(RenderedMarkdownPreview, content=value),
                     select=True,
@@ -220,9 +221,9 @@ class ToolConfirmationDialog:
         self._window.attributes("-fullscreen", self._fullscreen)
         self._fullscreen_button.configure(
             text=(
-                "退出全屏  F11"
+                tr("退出全屏  F11")
                 if self._fullscreen
-                else "全屏查看  F11"
+                else tr("全屏查看  F11")
             )
         )
         return "break"

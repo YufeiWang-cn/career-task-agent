@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Iterable
 
+from ..i18n import tr
 from .base import JsonObject, Tool, ToolExecutionError
 
 
@@ -32,8 +33,7 @@ class ToolSearch(Tool):
         self._catalog = {tool.name: tool for tool in tools if tool.name not in always}
         self._loaded: set[str] = set()
         self.description = (
-            "按工具全名或中英文关键词查找能力，最多加载 3 项。下一步按返回的工具定义调用。"
-            "未命中可换用完整工具名。可检索：" + "、".join(sorted(self._catalog))
+            tr("按工具全名或中英文关键词查找能力，最多加载 3 项。下一步按返回的工具定义调用。未命中可换用完整工具名。可检索：") + tr("、").join(sorted(self._catalog))
         )
 
     def begin_turn(self) -> None:
@@ -46,7 +46,7 @@ class ToolSearch(Tool):
         value = arguments.get("query")
         if (set(arguments) != {"query"} or not isinstance(value, str)
                 or not value.strip() or len(value) > 120):
-            raise ToolExecutionError("请仅提供 1 到 120 个字符的 query。")
+            raise ToolExecutionError(tr("请仅提供 1 到 120 个字符的 query。"))
         query = value.strip().casefold()
         matches = [name for name in self._catalog if name.casefold() == query]
         if not matches:

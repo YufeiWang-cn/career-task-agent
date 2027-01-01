@@ -4,6 +4,7 @@ import json
 from collections import deque
 from pathlib import Path
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, Tool, ToolExecutionError
 
@@ -48,11 +49,11 @@ class SearchTextTool(Tool):
         case_sensitive = arguments.get("case_sensitive", True)
 
         if not isinstance(query, str) or not query:
-            raise ToolExecutionError("search_text 的 query 必须是非空字符串。")
+            raise ToolExecutionError(tr("search_text 的 query 必须是非空字符串。"))
         if not isinstance(user_path, str):
-            raise ToolExecutionError("search_text 的 path 必须是字符串。")
+            raise ToolExecutionError(tr("search_text 的 path 必须是字符串。"))
         if not isinstance(case_sensitive, bool):
-            raise ToolExecutionError("search_text 的 case_sensitive 必须是布尔值。")
+            raise ToolExecutionError(tr("search_text 的 case_sensitive 必须是布尔值。"))
 
         try:
             directory = self._guard.resolve_directory(user_path)

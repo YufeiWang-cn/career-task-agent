@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 
+from .i18n import tr
 from .conversation import Message
 from .planning import (
     PlanExecutionScope,
@@ -99,7 +100,7 @@ class PlanRuntime:
                 previous is not None and not previous.terminal and replace_current
             )
             if replacing_active_plan and not plan.explanation:
-                raise ValueError("替换未结束的计划时必须提供 explanation。")
+                raise ValueError(tr("替换未结束的计划时必须提供 explanation。"))
             committed = plan.with_identity(plan.id, 1)
         else:
             assert previous is not None
@@ -177,7 +178,7 @@ class PlanRuntime:
         else:
             same_plan = previous is not None and previous.id == current.id
             if same_plan and current.scope is not self._turn.scope:
-                raise ValueError("同一轮内不能改变计划执行范围。")
+                raise ValueError(tr("同一轮内不能改变计划执行范围。"))
 
         is_execution_plan = current.kind is PlanKind.EXECUTION
         uses_single_step = (
@@ -216,7 +217,7 @@ class PlanRuntime:
             None,
         )
         if target_status is None:
-            raise ValueError("single_step 模式不能在本轮删除目标步骤。")
+            raise ValueError(tr("single_step 模式不能在本轮删除目标步骤。"))
         self._turn.boundary_reached = (
             target_status.terminal or target_status is PlanStepStatus.WAITING_USER
         )
@@ -289,8 +290,7 @@ class PlanRuntime:
             old_status = previous_statuses.get(step.step)
             if old_status is not None and step.status is not old_status:
                 raise ValueError(
-                    "single_step 模式本轮只能推进目标步骤："
-                    f"{self._turn.target}"
+                    tr("single_step 模式本轮只能推进目标步骤：{0}", self._turn.target)
                 )
 
     def _runtime_instruction(self, plan: TaskPlan) -> str:

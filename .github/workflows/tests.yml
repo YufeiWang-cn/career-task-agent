@@ -48,6 +48,9 @@ jobs:
       - name: 离线检查 Ubuntu 打包规则
         run: python -I packaging/linux/test_build.py
 
+      - name: 检查 macOS 安装包架构与版本规则
+        run: python -I packaging/macos/test_build.py
+
       - name: 检查可选工作台阅读功能
         run: node --test tests/web_reader.test.mjs
 

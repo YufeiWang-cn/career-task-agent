@@ -19,7 +19,7 @@ namespace CareerTaskLegacy
 {
     internal static class Program
     {
-        public const string Title = "职行助手 CareerTask 兼容版（实验性）";
+        public static string Title { get { return UiText.Title; } }
         public static BitmapSource LoadIcon()
         {
             using (var stream = typeof(Program).Assembly.GetManifestResourceStream("Icon.ico"))
@@ -44,6 +44,8 @@ namespace CareerTaskLegacy
             }
             try
             {
+                var preference = LanguagePreference.ForCurrentUser();
+                UiText.English = preference.Read(System.Globalization.CultureInfo.CurrentUICulture);
                 var app = new Application();
                 using (var service = Service.Online())
                 {
@@ -57,7 +59,7 @@ namespace CareerTaskLegacy
                         MinHeight = Math.Min(520, screen.Height),
                         Background = Brushes.White
                     };
-                    var ui = new Workspace(service, window);
+                    var ui = new Workspace(service, window, preference);
                     window.Icon = ((Image)ui.Root.FindName("Logo")).Source;
                     window.Content = ui.Root;
                     return app.Run(window);
@@ -65,7 +67,7 @@ namespace CareerTaskLegacy
             }
             catch (Exception)
             {
-                MessageBox.Show("启动或运行失败。请确认系统已安装 .NET Framework 4.8，并重新启动应用。", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(UiText.StartupError, Title, MessageBoxButton.OK, MessageBoxImage.Error);
                 return 1;
             }
         }

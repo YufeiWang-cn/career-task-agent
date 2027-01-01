@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Callable
 from uuid import uuid4
 
+from ..i18n import get_language, tr
 from ..context import ContextWindow
 from ..conversation import Message
 from ..journal import RecoveryIssue
@@ -170,7 +171,7 @@ class AgentRuntime:
     def _exclusive_conversation(self) -> Iterator[None]:
         """从读取检查点到中断记录写完都保持会话归属，回调重入时立即拒绝。"""
         if not self._conversation_lock.acquire(blocking=False):
-            raise RuntimeError("当前 Agent 正在处理对话，请稍后再试。")
+            raise RuntimeError(tr("当前 Agent 正在处理对话，请稍后再试。"))
         try:
             yield
         finally:
@@ -178,7 +179,7 @@ class AgentRuntime:
 
     def _chat(self, prompt: str, callbacks: TurnCallbacks) -> TurnOutcome:
         if self.run_status.active:
-            raise RuntimeError("当前 Agent 已经有一轮任务正在执行。")
+            raise RuntimeError(tr("当前 Agent 已经有一轮任务正在执行。"))
         # 在调用扩展前隔离本轮记录，初始化失败也只能回滚到本轮的起点。
         progress = TurnProgress(
             checkpoint=len(self._conversation),
@@ -193,7 +194,7 @@ class AgentRuntime:
             self._handle_cancelled_turn(error, progress)
             raise
         except KeyboardInterrupt as error:
-            cancelled = AgentCancelledError("本轮对话已停止。")
+            cancelled = AgentCancelledError(tr("本轮对话已停止。"))
             self._handle_cancelled_turn(cancelled, progress)
             raise cancelled from error
         except ToolExecutionBlocked as blocked:
@@ -346,7 +347,7 @@ class AgentRuntime:
                 elif isinstance(event, ToolCallRequest):
                     tool_requests.append(event)
         except ModelCancelledError as error:
-            raise AgentCancelledError("本轮对话已停止。") from error
+            raise AgentCancelledError(tr("本轮对话已停止。")) from error
         progress.reasoning_content = "".join(reasoning_parts)
         return answer_parts, tool_requests
 
@@ -373,7 +374,7 @@ class AgentRuntime:
         callbacks: TurnCallbacks,
     ) -> TurnOutcome | None:
         """处理没有工具请求的模型响应，并判断计划是否需要继续。"""
-        answer = self._record_answer(answer_parts, progress, callbacks, "（模型未返回内容）")
+        answer = self._record_answer(answer_parts, progress, callbacks, tr("（模型未返回内容）"))
 
         if self._plan_runtime.has_active_execution_plan:
             current_plan = self._current_plan
@@ -406,7 +407,7 @@ class AgentRuntime:
         assert current_plan is not None
         waiting_for_user = current_plan.waiting_for_user
         fallback = (
-            "当前步骤正在等待用户输入。" if waiting_for_user else "当前目标步骤已经结束。"
+            tr("当前步骤正在等待用户输入。") if waiting_for_user else tr("当前目标步骤已经结束。")
         )
         answer = self._record_answer(answer_parts, progress, callbacks, fallback)
         status = RunStatus.WAITING_USER if waiting_for_user else RunStatus.COMPLETED
@@ -420,8 +421,7 @@ class AgentRuntime:
         """记录最大执行步数，并以未完成状态结束当前轮次。"""
         self._raise_if_cancelled(callbacks.should_cancel)
         message = (
-            f"Agent 已达到最大执行步数：常规步骤 {self._max_agent_steps} 和收尾步骤 "
-            f"{self._max_finalization_steps} 的上限，任务已停止。"
+            tr("Agent 已达到最大执行步数：常规步骤 {0} 和收尾步骤 {1} 的上限，任务已停止。", self._max_agent_steps, self._max_finalization_steps)
         )
         self._conversation.add_assistant(message)
         return self._complete_turn(RunStatus.STEP_LIMIT_REACHED, message, progress)
@@ -566,7 +566,7 @@ class AgentRuntime:
                 on_tool_call(request)
             interrupted: ToolExecutionInterrupted | None = None
             if pause_reached:
-                record = self._tool_executor.skip(request, "计划已到达暂停边界，本工具未执行。")
+                record = self._tool_executor.skip(request, tr("计划已到达暂停边界，本工具未执行。"))
             elif reason := self._turn_state.tool_feedback.skip_reason(request):
                 record = self._tool_executor.skip(request, reason)
             else:
@@ -719,6 +719,11 @@ class AgentRuntime:
             first["content"] = (
                 str(first.get("content", ""))
                 + self._developer_context
+                + "\n\n[Response language] Honor the user's explicit output language. Otherwise "
+                "use the language of their request, not the language of attached material. "
+                "Preserve quotes, code, original résumé text and factual evidence verbatim. "
+                "If the request language is unclear, use "
+                + ("English." if get_language() == "en" else "Chinese.")
                 + self._runtime_date_context(self._clock())
                 + (self._business.runtime_context() if self._business is not None else "")
                 + ("" if finalization else self._turn_state.tool_feedback.runtime_context())
@@ -770,7 +775,7 @@ class AgentRuntime:
     @staticmethod
     def _raise_if_cancelled(should_cancel: CancelCheck | None) -> None:
         if should_cancel is not None and should_cancel():
-            raise AgentCancelledError("本轮对话已停止。")
+            raise AgentCancelledError(tr("本轮对话已停止。"))
 
     def _close_interrupted_batch(
         self, checkpoint: int, status: RunStatus, *,
@@ -778,11 +783,11 @@ class AgentRuntime:
     ) -> None:
         """补齐模型协议要求的结果，不再请求审批、发送执行事件或调用工具。"""
         if conflict:
-            reason = "会话已变化或无法读取，本工具未执行。"
+            reason = tr("会话已变化或无法读取，本工具未执行。")
         elif status is RunStatus.CANCELLED:
-            reason = "用户停止了本轮任务，本工具未执行。"
+            reason = tr("用户停止了本轮任务，本工具未执行。")
         else:
-            reason = "本轮因调用失败而中断，本工具未执行。"
+            reason = tr("本轮因调用失败而中断，本工具未执行。")
         for request in pending_requests(self._conversation.messages[checkpoint:]):
             # 串行调度，仅未完成后缀的首项可能已经获得审批。
             record = blocked or self._tool_executor.skip(request, reason)
@@ -1001,6 +1006,6 @@ class AgentRuntime:
             # 磁盘已变更时不能向用户报告本轮正常完成。
             raise
         except (OSError, SessionStoreError):
-            self._logger.warning("会话保存失败，本地修改尚未写入。")
+            self._logger.warning(tr("会话保存失败，本地修改尚未写入。"))
             return False
         return True

@@ -12,6 +12,7 @@ from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ..i18n import tr
 from ..timekeeping import now_china
 from .base import (
     JsonObject,
@@ -105,7 +106,7 @@ def _default_transport(
     with urlopen(request, timeout=timeout_seconds) as response:
         payload = response.read(MAX_RESPONSE_BYTES + 1)
     if len(payload) > MAX_RESPONSE_BYTES:
-        raise ToolExecutionError("联网搜索响应过大，已拒绝处理。")
+        raise ToolExecutionError(tr("联网搜索响应过大，已拒绝处理。"))
     return payload
 
 
@@ -120,7 +121,7 @@ class TavilySearchClient:
     ) -> None:
         normalized_key = api_key.strip()
         if not normalized_key:
-            raise ValueError("Tavily API Key 不能为空。")
+            raise ValueError(tr("Tavily API Key 不能为空。"))
         self._api_key = normalized_key
         self._transport = transport or _default_transport
 
@@ -164,21 +165,21 @@ class TavilySearchClient:
             raw_response = self._transport(body, headers, timeout_seconds)
         except HTTPError as error:
             if error.code in {401, 403}:
-                message = "Tavily 认证失败，请检查 TAVILY_API_KEY。"
+                message = tr("Tavily 认证失败，请检查 TAVILY_API_KEY。")
             elif error.code == 429:
-                message = "Tavily 请求过于频繁或额度不足，请稍后重试。"
+                message = tr("Tavily 请求过于频繁或额度不足，请稍后重试。")
             else:
-                message = f"Tavily 搜索服务返回 HTTP {error.code}。"
+                message = tr("Tavily 搜索服务返回 HTTP {0}。", error.code)
             raise ToolExecutionError(message) from error
         except (TimeoutError, URLError, OSError) as error:
-            raise ToolExecutionError("无法连接 Tavily 搜索服务或请求超时。") from error
+            raise ToolExecutionError(tr("无法连接 Tavily 搜索服务或请求超时。")) from error
 
         try:
             decoded = json.loads(raw_response.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise ToolExecutionError("Tavily 返回了无法解析的响应。") from error
+            raise ToolExecutionError(tr("Tavily 返回了无法解析的响应。")) from error
         if not isinstance(decoded, dict):
-            raise ToolExecutionError("Tavily 返回的响应格式无效。")
+            raise ToolExecutionError(tr("Tavily 返回的响应格式无效。"))
         return decoded
 
 
@@ -267,15 +268,15 @@ class WebSearchTool(Tool):
         client: TavilySearchClient | None = None,
     ) -> None:
         if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds 必须大于 0。")
+            raise ValueError(tr("timeout_seconds 必须大于 0。"))
         if not 1 <= default_max_results <= MAX_RESULTS:
-            raise ValueError(f"default_max_results 必须在 1 到 {MAX_RESULTS} 之间。")
+            raise ValueError(tr("default_max_results 必须在 1 到 {0} 之间。", MAX_RESULTS))
         score_limit = normalize_score(minimum_score)
         if score_limit is None:
-            raise ValueError("minimum_score 必须是 0 到 1 之间的有限数字。")
+            raise ValueError(tr("minimum_score 必须是 0 到 1 之间的有限数字。"))
         if default_scope not in SUPPORTED_SEARCH_SCOPES:
             choices = "、".join(sorted(SUPPORTED_SEARCH_SCOPES))
-            raise ValueError(f"default_scope 只能是：{choices}。")
+            raise ValueError(tr("default_scope 只能是：{0}。", choices))
         for name, value in (
             ("domestic_results", domestic_results),
             ("international_results", international_results),
@@ -285,15 +286,14 @@ class WebSearchTool(Tool):
                 or isinstance(value, bool)
                 or not 1 <= value <= MAX_RESULTS
             ):
-                raise ValueError(f"{name} 必须是 1 到 {MAX_RESULTS} 的整数。")
+                raise ValueError(tr("{0} 必须是 1 到 {1} 的整数。", name, MAX_RESULTS))
         if (
             not isinstance(auto_calls_per_turn, int)
             or isinstance(auto_calls_per_turn, bool)
             or not 0 <= auto_calls_per_turn <= MAX_AUTO_CALLS_PER_TURN
         ):
             raise ValueError(
-                "auto_calls_per_turn 必须是 0 到 "
-                f"{MAX_AUTO_CALLS_PER_TURN} 的整数。"
+                tr("auto_calls_per_turn 必须是 0 到 {0} 的整数。", MAX_AUTO_CALLS_PER_TURN)
             )
         self.timeout_seconds = timeout_seconds
         self._default_max_results = default_max_results
@@ -318,13 +318,11 @@ class WebSearchTool(Tool):
         if conflicting_domains:
             conflicts = "、".join(sorted(conflicting_domains))
             raise ValueError(
-                "搜索域名不能同时出现在允许列表和排除列表："
-                f"{conflicts}。"
+                tr("搜索域名不能同时出现在允许列表和排除列表：{0}。", conflicts)
             )
         self.description = self._build_description()
         self.confirmation_description = (
-            "将把下方搜索词发送给第三方 Tavily。balanced 会并行发起国内和"
-            "国际两次网络请求；请确认搜索词中不含密钥、隐私或敏感信息。"
+            "将把下方搜索词发送给第三方 Tavily。balanced 会并行发起国内和国际两次网络请求；请确认搜索词中不含密钥、隐私或敏感信息。"
         )
         self._client = client or TavilySearchClient(api_key)
         self._turn_request_count = 0
@@ -353,11 +351,10 @@ class WebSearchTool(Tool):
         )
         reasons: list[str] = []
         if duplicate:
-            reasons.append("与本轮之前的搜索重复")
+            reasons.append(tr("与本轮之前的搜索重复"))
         if would_exceed:
             reasons.append(
-                "超过本轮自动网络请求次数"
-                f"（{self._auto_calls_per_turn} 次）"
+                tr("超过本轮自动网络请求次数（{0} 次）", self._auto_calls_per_turn)
             )
         self._confirmation_reason = "；".join(reasons) or None
         return bool(reasons)
@@ -400,7 +397,7 @@ class WebSearchTool(Tool):
         validated = self._validate_arguments(arguments)
         timeout = self.timeout_seconds or DEFAULT_SEARCH_TIMEOUT_SECONDS
         if validated.scope == "balanced":
-            with WebRequestBatch(context, "联网搜索", timeout, size=2) as batch:
+            with WebRequestBatch(context, tr("联网搜索"), timeout, size=2) as batch:
                 payload = self._execute_balanced(validated, batch)
         else:
             request = partial(
@@ -411,7 +408,7 @@ class WebSearchTool(Tool):
                 topic=validated.topic,
                 time_range=validated.time_range,
             )
-            with WebRequestBatch(context, "联网搜索", timeout) as batch:
+            with WebRequestBatch(context, tr("联网搜索"), timeout) as batch:
                 future = batch.submit(request)
                 self._record_request(validated)
                 response = batch.result(future)
@@ -433,7 +430,7 @@ class WebSearchTool(Tool):
     ) -> JsonObject:
         international_query = arguments.international_query
         if international_query is None:
-            raise ToolExecutionError("balanced 搜索缺少 international_query。")
+            raise ToolExecutionError(tr("balanced 搜索缺少 international_query。"))
         requests = {
             "domestic": (arguments.query, self._domestic_results),
             "international": (international_query, self._international_results),
@@ -475,7 +472,7 @@ class WebSearchTool(Tool):
             details = "；".join(
                 f"{scope}: {message}" for scope, message in sorted(errors.items())
             )
-            raise ToolExecutionError(f"国内和国际联网搜索均失败。{details}")
+            raise ToolExecutionError(tr("国内和国际联网搜索均失败。{0}", details))
         return merge_balanced_results(
             groups,
             errors,
@@ -525,8 +522,7 @@ class WebSearchTool(Tool):
         query = self._validate_query(query, "query")
         if not isinstance(scope, str) or scope not in SUPPORTED_SEARCH_SCOPES:
             raise ToolExecutionError(
-                "web_search 的 scope 只能是 balanced、domestic、international "
-                "或 unrestricted。"
+                tr("web_search 的 scope 只能是 balanced、domestic、international 或 unrestricted。")
             )
         if scope == "balanced":
             international_query = self._validate_query(
@@ -535,7 +531,7 @@ class WebSearchTool(Tool):
             )
         elif international_query is not None:
             raise ToolExecutionError(
-                "international_query 仅可用于 balanced 搜索。"
+                tr("international_query 仅可用于 balanced 搜索。")
             )
         if max_results is not None and (
             not isinstance(max_results, int)
@@ -543,25 +539,24 @@ class WebSearchTool(Tool):
             or not 1 <= max_results <= MAX_RESULTS
         ):
             raise ToolExecutionError(
-                f"web_search 的 max_results 必须是 1 到 {MAX_RESULTS} 的整数。"
+                tr("web_search 的 max_results 必须是 1 到 {0} 的整数。", MAX_RESULTS)
             )
         if scope != "unrestricted" and max_results is not None:
             raise ToolExecutionError(
-                "balanced、domestic 和 international 搜索必须省略 max_results，"
-                "结果数量由用户配置决定。"
+                tr("balanced、domestic 和 international 搜索必须省略 max_results，结果数量由用户配置决定。")
             )
         if max_results is None:
             max_results = self._default_results_for(scope)
         if not isinstance(topic, str) or topic not in SUPPORTED_TOPICS:
             raise ToolExecutionError(
-                "web_search 的 topic 只能是 general、news 或 finance。"
+                tr("web_search 的 topic 只能是 general、news 或 finance。")
             )
         if time_range is not None and (
             not isinstance(time_range, str)
             or time_range not in SUPPORTED_TIME_RANGES
         ):
             raise ToolExecutionError(
-                "web_search 的 time_range 只能是 day、week、month 或 year。"
+                tr("web_search 的 time_range 只能是 day、week、month 或 year。")
             )
         self._reject_stale_freshness_year(
             query,
@@ -605,24 +600,20 @@ class WebSearchTool(Tool):
             return
         years = "、".join(str(year) for year in stale_years)
         raise ToolExecutionError(
-            f"web_search 的 {name} 同时包含最新类表达、"
-            f"time_range={time_range} 和过期年份 {years}；"
-            f"当前北京时间日期为 {current:%Y-%m-%d}。"
-            "若用户未明确指定历史年份，请删除年份后重试；"
-            "若用户确实要求历史主题，请移除相对时间范围并明确历史语境。"
+            tr("web_search 的 {0} 同时包含最新类表达、time_range={1} 和过期年份 {2}；当前北京时间日期为 {3:%Y-%m-%d}。若用户未明确指定历史年份，请删除年份后重试；若用户确实要求历史主题，请移除相对时间范围并明确历史语境。", name, time_range, years, current)
         )
 
     def _validate_query(self, value: object, name: str) -> str:
         if not isinstance(value, str) or not value.strip():
-            raise ToolExecutionError(f"web_search 的 {name} 必须是非空字符串。")
+            raise ToolExecutionError(tr("web_search 的 {0} 必须是非空字符串。", name))
         query = value.strip()
         if len(query) > MAX_QUERY_LENGTH:
             raise ToolExecutionError(
-                f"web_search 的 {name} 不能超过 {MAX_QUERY_LENGTH} 个字符。"
+                tr("web_search 的 {0} 不能超过 {1} 个字符。", name, MAX_QUERY_LENGTH)
             )
         if self._contains_sensitive_data(query):
             raise ToolExecutionError(
-                f"{name} 疑似包含 API Key、Token、密码或私钥，已拒绝联网发送。"
+                tr("{0} 疑似包含 API Key、Token、密码或私钥，已拒绝联网发送。", name)
             )
         return query
 
@@ -636,29 +627,14 @@ class WebSearchTool(Tool):
     def _build_description(self) -> str:
         if self._default_scope == "balanced":
             scope_instruction = (
-                "用户未限定来源时，默认只调用一次 scope=balanced：query 使用中文"
-                "关键词，international_query 使用表达同一目标的英文关键词；工具会"
-                "并行执行国内和国际两路请求。"
+                tr("用户未限定来源时，默认只调用一次 scope=balanced：query 使用中文关键词，international_query 使用表达同一目标的英文关键词；工具会并行执行国内和国际两路请求。")
             )
         else:
             scope_instruction = (
-                "用户未限定来源时，默认使用 "
-                f"scope={self._default_scope}。"
+                tr("用户未限定来源时，默认使用 scope={0}。", self._default_scope)
             )
         return (
-            "搜索公开互联网中的当前信息，返回标题、来源 URL 和相关摘要。"
-            "每条结果带有稳定 source_id，后续正文读取会沿用该标识。"
-            "这些摘要不是网页正文；除非用户只需要候选链接，否则重要事实应继续"
-            "使用 read_web_page 读取并比较具体来源。"
-            f"{scope_instruction}"
-            f"domestic 默认 {self._domestic_results} 条，"
-            f"international 默认 {self._international_results} 条，"
-            f"unrestricted 默认 {self._default_max_results} 条。"
-            "以来源质量为先，结果不足时不要用低质量来源凑数。"
-            "scope 表示请求意图，不代表搜索服务已证明每个来源的地域归属。"
-            "查询会发送给第三方搜索服务，不得包含 API Key、密码或隐私数据。"
-            f"相关度低于 {self._minimum_score:g} 的结果会被过滤；"
-            "低置信度且与查询缺少关键词关联的结果也不会返回。"
+            tr("搜索公开互联网中的当前信息，返回标题、来源 URL 和相关摘要。每条结果带有稳定 source_id，后续正文读取会沿用该标识。这些摘要不是网页正文；除非用户只需要候选链接，否则重要事实应继续使用 read_web_page 读取并比较具体来源。{0}domestic 默认 {1} 条，international 默认 {2} 条，unrestricted 默认 {3} 条。以来源质量为先，结果不足时不要用低质量来源凑数。scope 表示请求意图，不代表搜索服务已证明每个来源的地域归属。查询会发送给第三方搜索服务，不得包含 API Key、密码或隐私数据。相关度低于 {4:g} 的结果会被过滤；低置信度且与查询缺少关键词关联的结果也不会返回。", scope_instruction, self._domestic_results, self._international_results, self._default_max_results, self._minimum_score)
         )
 
     @staticmethod

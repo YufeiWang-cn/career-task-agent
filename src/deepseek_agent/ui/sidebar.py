@@ -5,6 +5,7 @@ from functools import partial
 from tkinter import messagebox, simpledialog, ttk
 from typing import Callable, Literal, Protocol
 
+from ..i18n import tr
 from ..memory import (
     Project,
     Session,
@@ -12,6 +13,7 @@ from ..memory import (
     SessionListChangedError,
     SessionWriteConflictError,
 )
+from .localized_labels import LocalizedLabels
 from .theme import SIDEBAR_BACKGROUND, SIDEBAR_TEXT, TEXT_SECONDARY
 
 
@@ -80,6 +82,7 @@ class ProjectSessionSidebar(ttk.Frame):
     ) -> None:
         super().__init__(parent, style="Sidebar.TFrame")
         self._root = self.winfo_toplevel()
+        self._labels = LocalizedLabels(self._root)
         self._agent = agent
         self._is_busy = is_busy
         self._render_history = render_history
@@ -105,17 +108,22 @@ class ProjectSessionSidebar(ttk.Frame):
         brand.pack(fill="x")
         ttk.Label(
             brand,
-            text="职行助手 · 求职" if getattr(self._agent, "career_enabled", False) else "职行助手 · 通用",
+            textvariable=(
+                self._labels.bind("职行助手 · 求职")
+                if getattr(self._agent, "career_enabled", False)
+                else self._labels.bind("职行助手 · 通用")
+            ),
+            wraplength=185,
             style="SidebarTitle.TLabel",
         ).pack(anchor="w")
         ttk.Label(
             brand,
-            text="Agent 工作区",
+            textvariable=self._labels.bind("Agent 工作区"),
             style="SidebarMuted.TLabel",
         ).pack(anchor="w", pady=(3, 0))
         self._new_session_button = ttk.Button(
             self,
-            text="＋  新建会话",
+            textvariable=self._labels.bind("＋  新建会话"),
             command=self.new_session,
             style="Sidebar.TButton",
         )
@@ -126,7 +134,7 @@ class ProjectSessionSidebar(ttk.Frame):
         project_header.pack(fill="x")
         ttk.Label(
             project_header,
-            text="项目",
+            textvariable=self._labels.bind("项目"),
             style="SidebarMuted.TLabel",
         ).pack(side="left")
         self._create_project_button = ttk.Button(
@@ -164,7 +172,8 @@ class ProjectSessionSidebar(ttk.Frame):
         ttk.Separator(self).pack(fill="x", padx=14, pady=(0, 9))
         ttk.Label(
             self,
-            text="会话  ·  右键管理",
+            textvariable=self._labels.bind("会话  ·  右键管理"),
+            wraplength=155,
             style="SidebarMuted.TLabel",
         ).pack(anchor="w", padx=16, pady=(0, 6))
         session_filter = tk.Frame(self, background=SIDEBAR_BACKGROUND)
@@ -172,7 +181,7 @@ class ProjectSessionSidebar(ttk.Frame):
         self._filter_var = tk.StringVar()
         tk.Label(
             session_filter,
-            text="筛选",
+            textvariable=self._labels.bind("筛选"),
             background="#FFFFFF",
             foreground=TEXT_SECONDARY,
             font=("Microsoft YaHei UI", 9),
@@ -283,13 +292,13 @@ class ProjectSessionSidebar(ttk.Frame):
             "",
             "end",
             iid=ALL_PROJECTS,
-            text=f"全部会话  ({len(all_sessions)})",
+            text=tr("全部会话  ({count})", count=len(all_sessions)),
         )
         self._project_tree.insert(
             "",
             "end",
             iid=UNASSIGNED_PROJECT,
-            text=f"未分类  ({counts.get(None, 0)})",
+            text=tr("未分类  ({count})", count=counts.get(None, 0)),
         )
         for project in self._projects:
             self._project_tree.insert(
@@ -373,35 +382,45 @@ class ProjectSessionSidebar(ttk.Frame):
     def _on_project_selected(self, _event: tk.Event | None = None) -> None:
         self._refresh_sessions()
 
+    def refresh_language(self) -> None:
+        """切换会话与项目的操作菜单，保留筛选词和当前选择。"""
+        self._labels.refresh()
+        self._menu_target = None
+        for menu in (self._project_menu, self._session_menu, self._move_menu):
+            menu.destroy()
+        self._build_context_menus()
+        selected = self._session_tree.selection()
+        self.refresh(select_session_id=selected[0] if selected else None)
+
     def _build_context_menus(self) -> None:
-        self._project_menu = tk.Menu(self._root, tearoff=False)
-        self._project_menu.add_command(label="新建项目", command=self._create_project)
+        self._project_menu = tk.Menu(self, tearoff=False)
+        self._project_menu.add_command(label=tr("新建项目"), command=self._create_project)
         self._project_menu.add_separator()
         self._project_menu.add_command(
-            label="重命名项目",
+            label=tr("重命名项目"),
             command=self._rename_selected_project,
         )
         self._project_menu.add_command(
-            label="删除项目",
+            label=tr("删除项目"),
             command=self._delete_selected_project,
         )
 
-        self._move_menu = tk.Menu(self._root, tearoff=False)
-        self._session_menu = tk.Menu(self._root, tearoff=False)
-        self._session_menu.add_command(label="新建会话", command=self.new_session)
+        self._move_menu = tk.Menu(self, tearoff=False)
+        self._session_menu = tk.Menu(self, tearoff=False)
+        self._session_menu.add_command(label=tr("新建会话"), command=self.new_session)
         self._session_menu.add_separator()
         self._session_menu.add_command(
-            label="打开会话",
+            label=tr("打开会话"),
             command=self._load_selected_session,
         )
         self._session_menu.add_command(
-            label="重命名会话",
+            label=tr("重命名会话"),
             command=self._rename_selected_session,
         )
-        self._session_menu.add_cascade(label="移动到项目", menu=self._move_menu)
+        self._session_menu.add_cascade(label=tr("移动到项目"), menu=self._move_menu)
         self._session_menu.add_separator()
         self._session_menu.add_command(
-            label="删除会话",
+            label=tr("删除会话"),
             command=lambda: self._delete_selected_session(self._menu_target),
         )
 
@@ -418,8 +437,8 @@ class ProjectSessionSidebar(ttk.Frame):
             if project_id not in {ALL_PROJECTS, UNASSIGNED_PROJECT}
             else "disabled"
         )
-        self._project_menu.entryconfigure("重命名项目", state=state)
-        self._project_menu.entryconfigure("删除项目", state=state)
+        self._project_menu.entryconfigure(tr("重命名项目"), state=state)
+        self._project_menu.entryconfigure(tr("删除项目"), state=state)
         try:
             self._project_menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -435,12 +454,12 @@ class ProjectSessionSidebar(ttk.Frame):
         session = self._selected_session() if item else None
         self._menu_target = session, self._agent.session_id
         state = "normal" if session is not None else "disabled"
-        for label in ("打开会话", "重命名会话", "移动到项目", "删除会话"):
+        for label in (tr("打开会话"), tr("重命名会话"), tr("移动到项目"), tr("删除会话")):
             self._session_menu.entryconfigure(label, state=state)
 
         self._move_menu.delete(0, "end")
         self._move_menu.add_command(
-            label="未分类",
+            label=tr("未分类"),
             command=lambda: self._move_session_to_project(None),
         )
         if self._projects:
@@ -458,16 +477,16 @@ class ProjectSessionSidebar(ttk.Frame):
     def _create_project(self) -> None:
         if self._is_busy():
             return
-        name = simpledialog.askstring("创建项目", "项目名称：", parent=self._root)
+        name = simpledialog.askstring(tr("创建项目"), tr("项目名称："), parent=self._root)
         if name is None:
             return
         try:
             project = self._agent.create_project(name)
         except Exception as error:
-            messagebox.showerror("创建失败", str(error), parent=self._root)
+            messagebox.showerror(tr("创建失败"), str(error), parent=self._root)
             return
         self.refresh(select_project_id=project.id)
-        self._set_status(f"已创建项目：{project.name}")
+        self._set_status(tr("已创建项目：{name}", name=project.name))
 
     def _rename_selected_project(self) -> None:
         if self._is_busy():
@@ -476,8 +495,8 @@ class ProjectSessionSidebar(ttk.Frame):
         if project is None:
             return
         name = simpledialog.askstring(
-            "重命名项目",
-            "新的项目名称：",
+            tr("重命名项目"),
+            tr("新的项目名称："),
             initialvalue=project.name,
             parent=self._root,
         )
@@ -486,11 +505,11 @@ class ProjectSessionSidebar(ttk.Frame):
         try:
             renamed = self._agent.rename_project(project.id, name)
         except Exception as error:
-            messagebox.showerror("重命名失败", str(error), parent=self._root)
+            messagebox.showerror(tr("重命名失败"), str(error), parent=self._root)
             return
         self.refresh(select_project_id=renamed.id)
         self._update_header()
-        self._set_status(f"项目已重命名为：{renamed.name}")
+        self._set_status(tr("项目已重命名为：{name}", name=renamed.name))
 
     def _delete_selected_project(self) -> None:
         if self._is_busy():
@@ -504,9 +523,12 @@ class ProjectSessionSidebar(ttk.Frame):
             if session.project_id == project.id
         )
         if not messagebox.askyesno(
-            "删除项目",
-            f"确定删除项目“{project.name}”吗？\n"
-            f"其中的 {session_count} 个会话会移动到“未分类”，不会被删除。",
+            tr("删除项目"),
+            tr(
+                "确定删除项目“{name}”吗？\n其中的 {session_count} 个会话会移动到“未分类”，不会被删除。",
+                name=project.name,
+                session_count=session_count,
+            ),
             parent=self._root,
             default=messagebox.NO,
         ):
@@ -520,12 +542,12 @@ class ProjectSessionSidebar(ttk.Frame):
             try:
                 self.refresh()
             except Exception:
-                notice += "\n列表未能刷新，请检查项目数据后再操作。"
-            messagebox.showerror("删除失败", notice, parent=self._root)
+                notice += tr("\n列表未能刷新，请检查项目数据后再操作。")
+            messagebox.showerror(tr("删除失败"), notice, parent=self._root)
             return
         self.refresh(select_project_id=UNASSIGNED_PROJECT)
         self._update_header()
-        self._set_status(f"项目已删除：{project.name}")
+        self._set_status(tr("项目已删除：{name}", name=project.name))
 
     def new_session(self) -> None:
         if self._is_busy():
@@ -539,13 +561,13 @@ class ProjectSessionSidebar(ttk.Frame):
             )
             session = self._agent.start_new_session(target_project_id)
         except Exception as error:
-            messagebox.showerror("创建失败", str(error), parent=self._root)
+            messagebox.showerror(tr("创建失败"), str(error), parent=self._root)
             return
         self._filter_var.set("")
         self._render_history()
         self.refresh(select_session_id=session.id)
         self._update_header()
-        self._set_status("已创建新会话")
+        self._set_status(tr("已创建新会话"))
 
     def _load_selected_session(self, _event: tk.Event | None = None) -> None:
         if self._is_busy():
@@ -556,24 +578,24 @@ class ProjectSessionSidebar(ttk.Frame):
         try:
             self._agent.load_session(session.id)
         except Exception as error:
-            messagebox.showerror("加载失败", str(error), parent=self._root)
+            messagebox.showerror(tr("加载失败"), str(error), parent=self._root)
             return
         self._render_history()
         self.refresh(select_session_id=session.id)
         self._update_header()
-        self._set_status(f"已加载会话：{session.title}")
+        self._set_status(tr("已加载会话：{title}", title=session.title))
 
     def _rename_selected_session(self) -> None:
         if self._is_busy():
             return
         session = self._selected_session()
         if session is None:
-            messagebox.showinfo("重命名会话", "请先选择一个会话。", parent=self._root)
+            messagebox.showinfo(tr("重命名会话"), tr("请先选择一个会话。"), parent=self._root)
             return
         active_id = self._agent.session_id
         title = simpledialog.askstring(
-            "重命名会话",
-            "新的会话名称：",
+            tr("重命名会话"),
+            tr("新的会话名称："),
             initialvalue=session.title,
             parent=self._root,
         )
@@ -582,17 +604,17 @@ class ProjectSessionSidebar(ttk.Frame):
         try:
             renamed = self._agent.rename_session(session.id, title)
         except SessionConflictError as error:
-            self._recover_session_conflict(active_id, error, "会话未重命名")
+            self._recover_session_conflict(active_id, error, tr("会话未重命名"))
             return
         except SessionWriteConflictError as error:
-            self._show_list_conflict("会话未重命名", error)
+            self._show_list_conflict(tr("会话未重命名"), error)
             return
         except Exception as error:
-            messagebox.showerror("重命名失败", str(error), parent=self._root)
+            messagebox.showerror(tr("重命名失败"), str(error), parent=self._root)
             return
         self.refresh(select_session_id=renamed.id)
         self._update_header()
-        self._set_status(f"会话已重命名为：{renamed.title}")
+        self._set_status(tr("会话已重命名为：{title}", title=renamed.title))
 
     def _move_session_to_project(self, project_id: str | None) -> None:
         if self._is_busy():
@@ -604,17 +626,17 @@ class ProjectSessionSidebar(ttk.Frame):
         try:
             moved = self._agent.move_session(session.id, project_id)
         except SessionConflictError as error:
-            self._recover_session_conflict(active_id, error, "会话未移动")
+            self._recover_session_conflict(active_id, error, tr("会话未移动"))
             return
         except SessionWriteConflictError as error:
-            self._show_list_conflict("会话未移动", error)
+            self._show_list_conflict(tr("会话未移动"), error)
             return
         except Exception as error:
-            messagebox.showerror("移动失败", str(error), parent=self._root)
+            messagebox.showerror(tr("移动失败"), str(error), parent=self._root)
             return
         self.refresh(select_session_id=moved.id)
         self._update_header()
-        self._set_status("会话已移动")
+        self._set_status(tr("会话已移动"))
 
     def _delete_selected_session(self, menu_target: tuple[Session | None, str] | None = None) -> None:
         if self._is_busy():
@@ -622,14 +644,14 @@ class ProjectSessionSidebar(ttk.Frame):
         session = self._selected_session()
         active_id = self._agent.session_id
         if menu_target is not None and (menu_target[0] is not session or menu_target[1] != active_id):
-            self._set_status("会话未删除，请重新选择。")
+            self._set_status(tr("会话未删除，请重新选择。"))
             return
         if session is None:
-            messagebox.showinfo("删除会话", "请先选择一个会话。", parent=self._root)
+            messagebox.showinfo(tr("删除会话"), tr("请先选择一个会话。"), parent=self._root)
             return
         if not messagebox.askyesno(
-            "删除会话",
-            f"确定永久删除会话“{session.title}”吗？\n此操作无法撤销。",
+            tr("删除会话"),
+            tr("确定永久删除会话“{title}”吗？\n此操作无法撤销。", title=session.title),
             parent=self._root,
             default=messagebox.NO,
         ):
@@ -637,7 +659,7 @@ class ProjectSessionSidebar(ttk.Frame):
         if self._is_busy() or self._agent.session_id != active_id:
             return
         if self._selected_session() is not session:
-            self._set_status("会话未删除，请重新选择。")
+            self._set_status(tr("会话未删除，请重新选择。"))
             return
         was_current = session.id == active_id
         try:
@@ -648,19 +670,19 @@ class ProjectSessionSidebar(ttk.Frame):
             else:
                 self._agent.delete_session(session.id, expected_session=session)
         except SessionListChangedError as error:
-            self._show_list_conflict("会话未删除", error)
+            self._show_list_conflict(tr("会话未删除"), error)
             return
         except SessionConflictError as error:
-            self._recover_session_conflict(active_id, error, "会话未删除")
+            self._recover_session_conflict(active_id, error, tr("会话未删除"))
             return
         except Exception as error:
-            messagebox.showerror("删除失败", str(error), parent=self._root)
+            messagebox.showerror(tr("删除失败"), str(error), parent=self._root)
             return
         if was_current:
             self._render_history()
         self.refresh(select_session_id=self._agent.session_id)
         self._update_header()
-        self._set_status("会话已删除")
+        self._set_status(tr("会话已删除"))
 
     def _show_list_conflict(self, title: str, error: Exception) -> None:
         self._set_status(title)
@@ -668,15 +690,15 @@ class ProjectSessionSidebar(ttk.Frame):
         try:
             self.refresh(select_session_id=self._agent.session_id)
         except Exception:
-            notice += "\n列表未能刷新，请检查项目数据后再操作。"
+            notice += tr("\n列表未能刷新，请检查项目数据后再操作。")
         messagebox.showwarning(title, notice, parent=self._root)
 
     def _recover_session_conflict(self, source_id: str, error: SessionConflictError, title: str) -> None:
         """只恢复对话，不自动重试原操作。"""
         self._set_status(title)
-        action = "另存本地副本" if error.pending else "重新载入"
+        action = tr("另存本地副本") if error.pending else tr("重新载入")
         if not messagebox.askyesno(
-            title, f"{error}\n现在{action}吗？",
+            title, tr("{error}\n现在{action}吗？", error=error, action=action),
             parent=self._root, default=messagebox.NO,
         ):
             return
@@ -688,9 +710,9 @@ class ProjectSessionSidebar(ttk.Frame):
             else:
                 self._agent.load_session(source_id)
         except Exception as recovery_error:
-            messagebox.showerror("恢复失败", str(recovery_error), parent=self._root)
+            messagebox.showerror(tr("恢复失败"), str(recovery_error), parent=self._root)
             return
         self._render_history()
         self.refresh(select_session_id=self._agent.session_id)
         self._update_header()
-        self._set_status(f"已{action}，请核对后再操作")
+        self._set_status(tr("已{action}，请核对后再操作", action=action))

@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ..i18n import tr
 from ..conversation import Message
 from ..context.estimator import estimate_messages_tokens, estimate_text_tokens
 from ..models.base import (
@@ -34,7 +35,7 @@ CANCEL_POLL_INTERVAL_SECONDS = 0.1
 
 def _check_stream_cancelled(should_cancel: Callable[[], bool] | None) -> None:
     if should_cancel is not None and should_cancel():
-        raise ModelCancelledError("接收模型响应时收到停止请求。")
+        raise ModelCancelledError(tr("接收模型响应时收到停止请求。"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,13 +51,13 @@ class RetryPolicy:
 
     def __post_init__(self) -> None:
         if self.max_retries < 0:
-            raise ValueError("max_retries 不能小于 0")
+            raise ValueError(tr("max_retries 不能小于 0"))
         if self.base_delay_seconds < 0:
-            raise ValueError("base_delay_seconds 不能小于 0")
+            raise ValueError(tr("base_delay_seconds 不能小于 0"))
         if self.max_delay_seconds < 0:
-            raise ValueError("max_delay_seconds 不能小于 0")
+            raise ValueError(tr("max_delay_seconds 不能小于 0"))
         if not 0 <= self.jitter_fraction <= 0.5:
-            raise ValueError("jitter_fraction 必须在 0 到 0.5 之间")
+            raise ValueError(tr("jitter_fraction 必须在 0 到 0.5 之间"))
 
     def delay_for_retry(self, retry_number: int) -> float:
         return min(
@@ -118,7 +119,7 @@ class RetryingChatModel:
         if selector is None:
             if model_name == self.model_name:
                 return
-            raise RuntimeError("当前模型实现不支持运行时切换。")
+            raise RuntimeError(tr("当前模型实现不支持运行时切换。"))
         selector(model_name)
 
     def stream(
@@ -143,12 +144,12 @@ class RetryingChatModel:
 
         for attempt_index in range(self._policy.max_retries + 1):
             if should_cancel is not None and should_cancel():
-                raise ModelCancelledError("模型调用前收到停止请求。")
+                raise ModelCancelledError(tr("模型调用前收到停止请求。"))
             if attempt_index > 0 and before_retry is not None:
                 # 在供应商异常处理和额度扣减之外检查，零延迟和跳过退避也经过这里。
                 before_retry()
                 if should_cancel is not None and should_cancel():
-                    raise ModelCancelledError("重试检查期间收到停止请求。")
+                    raise ModelCancelledError(tr("重试检查期间收到停止请求。"))
             try:
                 budgets = (
                     (self._turn_budget,) if self._budget is None
@@ -201,7 +202,7 @@ class RetryingChatModel:
                         duration,
                     )
                     raise ModelCallError(
-                        f"{message}；流式输出已经开始，为避免重复内容未自动重试。",
+                        tr("{0}；流式输出已经开始，为避免重复内容未自动重试。", message),
                         category=category,
                         retryable=retryable,
                         partial=True,
@@ -241,7 +242,7 @@ class RetryingChatModel:
                     attempt_index + 1,
                     duration,
                 )
-                suffix = "，已达到最大重试次数" if retryable else ""
+                suffix = tr("，已达到最大重试次数") if retryable else ""
                 raise ModelCallError(
                     f"{message}{suffix}。",
                     category=category,
@@ -285,12 +286,12 @@ class RetryingChatModel:
         remaining = delay_seconds
         while remaining > 0:
             if should_cancel():
-                raise ModelCancelledError("等待重试时收到停止请求。")
+                raise ModelCancelledError(tr("等待重试时收到停止请求。"))
             slice_seconds = min(CANCEL_POLL_INTERVAL_SECONDS, remaining)
             self._sleeper(slice_seconds)
             remaining -= slice_seconds
         if should_cancel():
-            raise ModelCancelledError("等待重试时收到停止请求。")
+            raise ModelCancelledError(tr("等待重试时收到停止请求。"))
 
     @staticmethod
     def _event_token_text(event: StreamEvent) -> str:

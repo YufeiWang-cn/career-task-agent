@@ -5,6 +5,7 @@ import tkinter as tk
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
+from ..i18n import tr
 from .theme import (
     EDITOR_BACKGROUND,
     EDITOR_BORDER,
@@ -159,14 +160,14 @@ class DiffViewer(tk.Frame):
 
         tk.Label(
             summary,
-            text="旧行   新行",
+            text=tr("旧行   新行"),
             width=11,
             anchor="e",
             background="#F3F5F8",
             foreground=EDITOR_MUTED,
             font=("Microsoft YaHei UI", 9),
         ).pack(side="left", fill="y", padx=(0, 1), pady=0)
-        file_label = f"{self._parsed.files} 个文件"
+        file_label = tr("{files} 个文件", files=self._parsed.files)
         tk.Label(
             summary,
             text=file_label,
@@ -191,7 +192,7 @@ class DiffViewer(tk.Frame):
 
         self._copy_button = tk.Button(
             summary,
-            text="复制 diff",
+            text=tr("复制 diff"),
             command=self._copy,
             background="#EEF2F6",
             activebackground="#DDE3EB",
@@ -330,7 +331,7 @@ class DiffViewer(tk.Frame):
     def _copy(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(self._content)
-        self._copy_button.configure(text="已复制")
+        self._copy_button.configure(text=tr("已复制"))
         if self._copy_reset_job is not None:
             self.after_cancel(self._copy_reset_job)
         self._copy_reset_job = self.after(1200, self._reset_copy_button)
@@ -338,7 +339,7 @@ class DiffViewer(tk.Frame):
     def _reset_copy_button(self) -> None:
         self._copy_reset_job = None
         if self._copy_button.winfo_exists():
-            self._copy_button.configure(text="复制 diff")
+            self._copy_button.configure(text=tr("复制 diff"))
 
     def destroy(self) -> None:
         if self._copy_reset_job is not None:

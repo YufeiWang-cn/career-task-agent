@@ -1,5 +1,6 @@
 """读取安全工作区内受大小限制的 UTF-8 文本文件。"""
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, Tool, ToolExecutionError
 
@@ -29,7 +30,7 @@ class ReadTextFileTool(Tool):
     def execute(self, arguments: JsonObject) -> str:
         user_path = arguments.get("path")
         if not isinstance(user_path, str):
-            raise ToolExecutionError("read_text_file 的 path 必须是字符串。")
+            raise ToolExecutionError(tr("read_text_file 的 path 必须是字符串。"))
         try:
             _path, content = self._guard.read_text(user_path)
             return content

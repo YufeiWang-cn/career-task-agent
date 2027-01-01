@@ -1,6 +1,7 @@
 """Generate offline notices with the same Python environment that built the onedir."""
 
 import argparse
+import platform
 import re
 import sys
 import sysconfig
@@ -13,6 +14,8 @@ from packaging.utils import canonicalize_name
 
 LICENSES = Path(__file__).with_name("licenses")
 QT = "6.10.3"
+JAMMY_QT = "6.8.0"
+JAMMY_PYSIDE = "6.8.0.2"
 QT_DISTRIBUTIONS = ("PySide6-Essentials", "shiboken6")
 QT_BASE = {
     "Core", "Gui", "Widgets", "Network", "OpenGL", "OpenGLWidgets", "PrintSupport",
@@ -43,10 +46,14 @@ def _qt_inventory(root: Path) -> tuple[set[str], set[str]]:
     return modules, plugins
 
 
-def _qt_notices(stage: Path, check: bool) -> str:
+def _qt_notices(stage: Path, check: bool, *, jammy_arm64: bool = False) -> str:
+    if jammy_arm64 and (sys.platform != "linux" or platform.machine() != "aarch64"):
+        raise ValueError("The Jammy PySide6 build is restricted to ARM64 Linux")
+    qt = JAMMY_QT if jammy_arm64 else QT
+    binding = JAMMY_PYSIDE if jammy_arm64 else QT
     for package in QT_DISTRIBUTIONS:
-        if metadata.version(package) != QT:
-            raise ValueError(f"Review Qt notices before changing {package} from {QT}")
+        if metadata.version(package) != binding:
+            raise ValueError(f"Review Qt notices before changing {package} from {binding}")
 
     sources = {"qtbase"}
     apps = list(stage.glob("*.app"))
@@ -60,13 +67,14 @@ def _qt_notices(stage: Path, check: bool) -> str:
             raise ValueError("Review license and source for Qt modules: " + ", ".join(sorted(unknown)))
         if modules & QT_SVG:
             sources.add("qtsvg")
-        if modules & QT_WAYLAND:
+        # The 6.8 Wayland client still lives in qtwayland, not qtbase.
+        if modules & QT_WAYLAND or (jammy_arm64 and "WaylandClient" in modules):
             sources.add("qtwayland")
         if plugins & QT_IMAGES:
             sources.add("qtimageformats")
         if any(internal.rglob("*.qm")):
             sources.add("qttranslations")
-        inventory = "Qt 动态库  " + "、".join(f"Qt6{name}" for name in sorted(modules))
+        inventory = "Qt 动态库 / Qt libraries  " + ", ".join(f"Qt6{name}" for name in sorted(modules))
         if "opengl32sw" in plugins:
             inventory += "\n软件 OpenGL  opengl32sw.dll（Mesa / LLVM）"
     else:
@@ -75,18 +83,26 @@ def _qt_notices(stage: Path, check: bool) -> str:
         sources.update(("qtsvg", "qtimageformats", "qttranslations"))
 
     urls = [
-        f"https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{QT}-src/"
-        f"pyside-setup-everywhere-src-{QT}.tar.xz"
+        f"https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{binding}-src/"
+        f"pyside-setup-everywhere-src-{qt}.tar.xz"
     ]
     for name in sorted(sources):
         urls.append(
-            f"https://download.qt.io/archive/qt/6.10/{QT}/submodules/"
-            f"{name}-everywhere-src-{QT}.tar.xz"
+            f"https://download.qt.io/archive/qt/{qt.rsplit('.', 1)[0]}/{qt}/submodules/"
+            f"{name}-everywhere-src-{qt}.tar.xz"
         )
     return f"""Qt / Qt for Python
 Copyright (C) The Qt Company Ltd. and other contributors.
-PySide6-Essentials {QT}、shiboken6 {QT} 与 Qt {QT} 使用 GNU LGPL v3。
+PySide6-Essentials {binding}、shiboken6 {binding} 与 Qt {qt} 使用 GNU LGPL v3。
 {inventory}
+
+PySide6-Essentials, shiboken6 and Qt are dynamically linked under GNU LGPL v3.
+You may modify and replace them with compatible builds and reverse engineer
+the program to debug those modifications. Quit the app and preserve file names
+and paths under _internal or, on macOS, Contents/Frameworks. Re-sign local
+macOS copies after changes. Keep the same architecture and binary interface.
+The LGPL v3 and GPL v3 texts follow. The links below provide the corresponding
+sources, build scripts and third-party licenses.
 
 程序通过独立的动态库加载这些组件。你可以修改这些库，用接口兼容的修改版替换它们，
 并为调试这些修改对程序进行逆向工程。关闭程序后，在安装目录的 _internal 下按原文件名
@@ -140,31 +156,37 @@ def _package_notices(dist: metadata.Distribution) -> str:
     return "\n\n".join(sections)
 
 
-def generate(stage: Path, *, check_qt: bool = False) -> None:
+def generate(stage: Path, *, check_qt: bool = False, jammy_arm64: bool = False) -> None:
     python_version = ".".join(map(str, sys.version_info[:3]))
     license_path = Path(sys.base_prefix) / "LICENSE.txt"
     if not license_path.is_file():
         license_path = Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"
     installer = {
-        "win32": "安装程序使用 Inno Setup 制作。https://jrsoftware.org/",
-        "darwin": "macOS 磁盘映像由 hdiutil 制作。",
-        "linux": "Debian 软件包由 dpkg-deb 制作。",
+        "win32": "安装程序使用 Inno Setup 制作。Installer built with Inno Setup. https://jrsoftware.org/",
+        "darwin": "macOS 磁盘映像由 hdiutil 制作。Disk image created with hdiutil.",
+        "linux": "Debian 软件包由 dpkg-deb 制作。Debian package built with dpkg-deb.",
     }[sys.platform]
     sections = [
         "职行助手 CareerTask Agent\n第三方组件与许可 / Third-party notices",
-        _qt_notices(stage, check_qt),
+        _qt_notices(stage, check_qt, jammy_arm64=jammy_arm64),
         "Python " + python_version + "\nhttps://www.python.org/\n\n"
         + license_path.read_text(encoding="utf-8-sig"),
         "Python 依赖、可选组件和构建工具\n"
         "以下按发行包列出许可，包含 PyInstaller 引导程序及构建工具，"
         "部分工具仅在构建时使用。\n"
+        "Python dependencies, optional components, PyInstaller bootloader and build tools.\n"
+        "Some tools are used only during the build.\n"
         + installer,
         *(_package_notices(dist) for dist in _packages()),
     ]
-    for name in ("LGPL-3.0", "GPL-3.0", f"Qt-Third-Party-{QT}"):
-        text = (LICENSES / f"{name}.txt").read_text(encoding="utf-8")
+    qt_license = (
+        LICENSES.parent / "linux" / f"Qt-Third-Party-{JAMMY_QT}.txt"
+        if jammy_arm64 else LICENSES / f"Qt-Third-Party-{QT}.txt"
+    )
+    for path in (LICENSES / "LGPL-3.0.txt", LICENSES / "GPL-3.0.txt", qt_license):
+        text = path.read_text(encoding="utf-8")
         if not text.strip():
-            raise ValueError(f"Missing license content in {name}")
+            raise ValueError(f"Missing license content in {path.name}")
         sections.append(text)
     document = ("\n\n" + "=" * 76 + "\n\n").join(sections)
     stage.mkdir(exist_ok=True, parents=True)
@@ -175,5 +197,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path, help="PyInstaller onedir root")
     parser.add_argument("--check-qt", action="store_true", help="Require a staged Qt installation")
+    parser.add_argument("--jammy-arm64", action="store_true", help="Linux ARM64 with Qt 6.8.0")
     args = parser.parse_args()
-    generate(args.stage, check_qt=args.check_qt)
+    generate(args.stage, check_qt=args.check_qt, jammy_arm64=args.jammy_arm64)

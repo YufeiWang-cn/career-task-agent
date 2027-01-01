@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..i18n import tr
 from ..timekeeping import timestamp_sort_key
 from .session import FileVersion, Session
 
@@ -32,15 +33,15 @@ class SessionWriteConflictError(SessionStoreError):
     def __init__(self, session_id: str, *, unavailable: bool = False) -> None:
         self.session_id = session_id
         self.unavailable = unavailable
-        reason = "会话已删除或无法读取" if unavailable else "会话已变化"
-        super().__init__(f"{reason}，未覆盖最新内容。请核对会话后再操作。")
+        reason = tr("会话已删除或无法读取") if unavailable else tr("会话已变化")
+        super().__init__(tr("{0}，未覆盖最新内容。请核对会话后再操作。", reason))
 
 
 class SessionListChangedError(SessionStoreError):
     """列表中的删除目标已经过期，当前对话无需恢复。"""
 
     def __init__(self) -> None:
-        super().__init__("会话未删除。目标会话已变化或无法核对，请在列表中重新选择并查看最新内容。")
+        super().__init__(tr("会话未删除。目标会话已变化或无法核对，请在列表中重新选择并查看最新内容。"))
 
 
 class SessionConflictError(SessionStoreError):
@@ -52,10 +53,10 @@ class SessionConflictError(SessionStoreError):
         self.pending = pending
         self.unavailable = unavailable
         self.during_turn = during_turn
-        reason = "会话文件已删除或无法读取。" if unavailable else "其他窗口已修改这条会话。"
+        reason = tr("会话文件已删除或无法读取。") if unavailable else tr("其他窗口已修改这条会话。")
         action = (
-            "本地还有未保存的内容，请先另存副本，勿重复执行工具。"
-            if pending else "请重新载入并核对内容，或新建会话。"
+            tr("本地还有未保存的内容，请先另存副本，勿重复执行工具。")
+            if pending else tr("请重新载入并核对内容，或新建会话。")
         )
         super().__init__(reason + action)
 
@@ -121,7 +122,7 @@ class JsonSessionStore:
             _record_version(session, version, content)
             self._invalidate(session.id)
         except OSError:
-            raise SessionStoreError("无法保存会话，请检查目录权限和可用空间。") from None
+            raise SessionStoreError(tr("无法保存会话，请检查目录权限和可用空间。")) from None
         finally:
             try:
                 temporary_path.unlink(missing_ok=True)
@@ -168,13 +169,13 @@ class JsonSessionStore:
             data = json.loads(content)
             session = Session.from_dict(data, copy_messages=False)
         except FileNotFoundError:
-            raise _SessionFileMissing("无法读取会话文件，请检查文件是否存在及读取权限。") from None
+            raise _SessionFileMissing(tr("无法读取会话文件，请检查文件是否存在及读取权限。")) from None
         except OSError:
-            raise SessionStoreError("无法读取会话文件，请检查文件是否存在及读取权限。") from None
+            raise SessionStoreError(tr("无法读取会话文件，请检查文件是否存在及读取权限。")) from None
         except (ValueError, RecursionError):
-            raise SessionStoreError("会话文件内容无效，请检查格式或从备份恢复。") from None
+            raise SessionStoreError(tr("会话文件内容无效，请检查格式或从备份恢复。")) from None
         if session.id != path.stem:
-            raise SessionStoreError("会话文件名与内部 ID 不一致。")
+            raise SessionStoreError(tr("会话文件名与内部 ID 不一致。"))
         _record_version(session, version, content)
         return session, version
 
@@ -189,7 +190,7 @@ class JsonSessionStore:
             try:
                 sessions.append(self._listed_session(path))
             except SessionStoreError as error:
-                logger.warning("已跳过一个会话文件。%s", error)
+                logger.warning(tr("已跳过一个会话文件。%s"), error)
         return sorted(
             sessions,
             key=lambda session: timestamp_sort_key(session.updated_at),
@@ -239,7 +240,7 @@ class JsonSessionStore:
         try:
             self._path_for(resolved_id).unlink()
         except OSError:
-            raise SessionStoreError("无法删除会话，请检查文件是否存在及目录权限。") from None
+            raise SessionStoreError(tr("无法删除会话，请检查文件是否存在及目录权限。")) from None
         self._invalidate(resolved_id)
         return resolved_id
 
@@ -291,15 +292,15 @@ class JsonSessionStore:
     def _resolve_id(self, session_id: str) -> str:
         value = session_id.strip().lower()
         if not value or any(character not in "0123456789abcdef" for character in value):
-            raise SessionStoreError("会话 ID 格式错误")
+            raise SessionStoreError(tr("会话 ID 格式错误"))
         exact_path = self._path_for(value)
         if exact_path.exists():
             return value
         matches = [path.stem for path in self._directory.glob(f"{value}*.json")]
         if not matches:
-            raise SessionStoreError(f"未找到会话：{session_id}")
+            raise SessionStoreError(tr("未找到会话：{0}", session_id))
         if len(matches) > 1:
-            raise SessionStoreError(f"会话 ID 前缀不唯一：{session_id}")
+            raise SessionStoreError(tr("会话 ID 前缀不唯一：{0}", session_id))
         return matches[0]
 
     def _path_for(self, session_id: str) -> Path:

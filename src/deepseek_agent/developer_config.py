@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field, fields, replace
 
+from .i18n import tr
 from .config import DEFAULT_MAX_AGENT_STEPS, Settings
 
 LIMITS = (
@@ -23,21 +24,21 @@ class DeveloperConfig:
 
     def __post_init__(self) -> None:
         if type(self.enabled) is not bool or self.tool_mode not in ("all", "search"):
-            raise ValueError("开发者模式或工具加载方式无效。")
+            raise ValueError(tr("开发者模式或工具加载方式无效。"))
         for key, title, low, high in LIMITS:
             value = getattr(self, key)
             if type(value) is not int or not low <= value <= high:
-                raise ValueError(f"{title}请填写 {low} 至 {high} 之间的整数。")
+                raise ValueError(tr("{0}请填写 {1} 至 {2} 之间的整数。", tr(title), low, high))
         if not isinstance(self.instructions, str) or len(self.instructions) > MAX_INSTRUCTIONS:
-            raise ValueError(f"自定义指令不能超过 {MAX_INSTRUCTIONS} 个字符。")
+            raise ValueError(tr("自定义指令不能超过 {0} 个字符。", MAX_INSTRUCTIONS))
         if "\x00" in self.instructions:
-            raise ValueError("自定义指令含无效字符。")
+            raise ValueError(tr("自定义指令含无效字符。"))
         self.instructions.encode("utf-8")
 
     @classmethod
     def from_json(cls, data: object) -> "DeveloperConfig":
         if not isinstance(data, dict) or set(data).difference(f.name for f in fields(cls)):
-            raise ValueError("开发者配置字段无效。")
+            raise ValueError(tr("开发者配置字段无效。"))
         config = cls(**data)
         return config if config.enabled else cls()
 

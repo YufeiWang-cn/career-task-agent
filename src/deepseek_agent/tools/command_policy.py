@@ -4,6 +4,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from ..i18n import tr
 from .base import JsonObject, ToolEffect, ToolExecutionError
 from .command_executor import CommandExecutor, LocalCommandExecutor
 
@@ -94,60 +95,60 @@ class CommandPolicyResolver:
         unexpected_keys = set(arguments) - {"command", "cwd"}
         if unexpected_keys:
             names = "、".join(sorted(str(key) for key in unexpected_keys))
-            raise ToolExecutionError(f"run_command 包含不支持的参数：{names}")
+            raise ToolExecutionError(tr("run_command 包含不支持的参数：{0}", names))
 
         command = self._validate_command(arguments.get("command"))
         self._reject_outside_path_tokens(command[1:])
         executable = Path(command[0]).name.lower().removesuffix(".exe")
         if executable in SHELL_EXECUTABLES:
-            raise ToolExecutionError(f"禁止启动 Shell：{command[0]}")
+            raise ToolExecutionError(tr("禁止启动 Shell：{0}", command[0]))
         if executable == "git":
             return self._git_policy(command)
         if executable in {"python", "python3"}:
             return self._python_policy(command)
-        raise ToolExecutionError("当前只允许受控的 git、python 和 python3 命令。")
+        raise ToolExecutionError(tr("当前只允许受控的 git、python 和 python3 命令。"))
 
     @staticmethod
     def _validate_command(raw_command: object) -> list[str]:
         if not isinstance(raw_command, list) or not raw_command:
             raise ToolExecutionError(
-                f"command 必须是包含 1 到 {MAX_COMMAND_ARGUMENTS} 个非空字符串的数组。"
+                tr("command 必须是包含 1 到 {0} 个非空字符串的数组。", MAX_COMMAND_ARGUMENTS)
             )
         if len(raw_command) > MAX_COMMAND_ARGUMENTS:
             raise ToolExecutionError(
-                f"command 最多包含 {MAX_COMMAND_ARGUMENTS} 个字符串。"
+                tr("command 最多包含 {0} 个字符串。", MAX_COMMAND_ARGUMENTS)
             )
         if not all(isinstance(item, str) and item for item in raw_command):
-            raise ToolExecutionError("command 中的每一项都必须是非空字符串。")
+            raise ToolExecutionError(tr("command 中的每一项都必须是非空字符串。"))
         if any(
             len(item) > MAX_ARGUMENT_LENGTH or "\x00" in item
             for item in raw_command
         ):
-            raise ToolExecutionError("命令参数过长或包含空字符。")
+            raise ToolExecutionError(tr("命令参数过长或包含空字符。"))
         if any(item in SHELL_OPERATORS for item in raw_command):
-            raise ToolExecutionError("不支持 Shell 管道、重定向或命令拼接。")
+            raise ToolExecutionError(tr("不支持 Shell 管道、重定向或命令拼接。"))
         return raw_command
 
     @staticmethod
     def _git_policy(command: list[str]) -> CommandPolicy:
         if "/" in command[0] or "\\" in command[0]:
             raise ToolExecutionError(
-                "git 必须通过系统 PATH 启动，不能指定自定义程序路径。"
+                tr("git 必须通过系统 PATH 启动，不能指定自定义程序路径。")
             )
         # 只允许 PATH 中解析到的 Git，避免运行工作区里伪装成 git.exe 的程序。
         git_executable = shutil.which("git")
         if git_executable is None:
-            raise ToolExecutionError("系统 PATH 中未找到 git。")
+            raise ToolExecutionError(tr("系统 PATH 中未找到 git。"))
         normalized = [git_executable, *command[1:]]
         if len(command) < 2 or command[1].startswith("-"):
-            raise ToolExecutionError("git 命令必须直接指定受支持的子命令。")
+            raise ToolExecutionError(tr("git 命令必须直接指定受支持的子命令。"))
         if any(
             _matches_forbidden_git_option(argument) for argument in command[1:]
         ):
-            raise ToolExecutionError("git 命令包含可能绕过工作区或写入文件的选项。")
+            raise ToolExecutionError(tr("git 命令包含可能绕过工作区或写入文件的选项。"))
         subcommand = command[1].lower()
         if subcommand in FORBIDDEN_GIT_COMMANDS:
-            raise ToolExecutionError(f"当前版本禁止执行破坏性 git {subcommand}。")
+            raise ToolExecutionError(tr("当前版本禁止执行破坏性 git {0}。", subcommand))
         if subcommand in READ_ONLY_GIT_COMMANDS:
             return CommandPolicy(tuple(normalized), ToolEffect.READ_ONLY, False)
         if subcommand in CONFIRMED_GIT_COMMANDS:
@@ -156,7 +157,7 @@ class CommandPolicyResolver:
                 ToolEffect.EXTERNAL_SIDE_EFFECT,
                 True,
             )
-        raise ToolExecutionError(f"不支持 git 子命令：{subcommand}")
+        raise ToolExecutionError(tr("不支持 git 子命令：{0}", subcommand))
 
     def _python_policy(self, command: list[str]) -> CommandPolicy:
         normalized = [self._executor.python_executable(), *command[1:]]
@@ -170,19 +171,19 @@ class CommandPolicyResolver:
                     ToolEffect.EXTERNAL_SIDE_EFFECT,
                     True,
                 )
-            raise ToolExecutionError(f"不支持执行 Python 模块：{module}")
+            raise ToolExecutionError(tr("不支持执行 Python 模块：{0}", module))
         if len(command) >= 2 and command[1].lower().endswith(".py"):
             script = Path(command[1])
             if script.is_absolute() or ".." in script.parts:
-                raise ToolExecutionError("Python 脚本必须使用工作区内的相对路径。")
+                raise ToolExecutionError(tr("Python 脚本必须使用工作区内的相对路径。"))
             return CommandPolicy(
                 tuple(normalized),
                 ToolEffect.EXTERNAL_SIDE_EFFECT,
                 True,
             )
         if any(item in {"-c", "-"} for item in command[1:]):
-            raise ToolExecutionError("禁止执行内联 Python 代码或标准输入脚本。")
-        raise ToolExecutionError("不支持该 Python 命令形式。")
+            raise ToolExecutionError(tr("禁止执行内联 Python 代码或标准输入脚本。"))
+        raise ToolExecutionError(tr("不支持该 Python 命令形式。"))
 
     @staticmethod
     def _reject_outside_path_tokens(arguments: list[str]) -> None:
@@ -197,7 +198,7 @@ class CommandPolicyResolver:
                 path.is_absolute() or ".." in path.parts for path in candidate_paths
             )
             if escapes_workspace:
-                raise ToolExecutionError("命令参数不得引用工作区外的路径。")
+                raise ToolExecutionError(tr("命令参数不得引用工作区外的路径。"))
 
 
 __all__ = ["CommandPolicy", "CommandPolicyResolver", "MAX_COMMAND_ARGUMENTS"]

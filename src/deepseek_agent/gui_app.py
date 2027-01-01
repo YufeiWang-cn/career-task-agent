@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from .i18n import get_language, load_language, set_language, tr
 from .config import PROJECT_ROOT, Settings
 from .observability import build_file_logger
 from .ui import run_gui
@@ -9,6 +10,15 @@ from .ui import run_gui
 
 def main(mode: str | None = None) -> None:
     """启动 DeepSeek Agent 桌面界面。"""
+    previous = get_language()
+    try:
+        load_language()
+        _start(mode)
+    finally:
+        set_language(previous, persist=False)
+
+
+def _start(mode: str | None) -> None:
     try:
         settings = Settings.from_env()
         if mode is not None:
@@ -19,7 +29,7 @@ def main(mode: str | None = None) -> None:
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("启动失败", str(error), parent=root)
+        messagebox.showerror(tr("启动失败"), str(error), parent=root)
         root.destroy()
         return
 

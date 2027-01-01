@@ -7,6 +7,7 @@ from concurrent.futures import FIRST_COMPLETED, CancelledError, Future, ThreadPo
 from threading import BoundedSemaphore, Event
 from typing import Protocol
 
+from ..i18n import tr
 from .base import JsonObject, ToolExecutionContext, ToolExecutionError
 
 
@@ -45,7 +46,7 @@ class WebRequestBatch:
             if not self._slots.acquire(blocking=False):
                 if reserved:
                     self._slots.release(reserved)
-                raise ToolExecutionError("仍有联网请求正在处理，本次未提交，请稍后再试。")
+                raise ToolExecutionError(tr("仍有联网请求正在处理，本次未提交，请稍后再试。"))
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -57,7 +58,7 @@ class WebRequestBatch:
 
     def _interrupted(self, message: str) -> ToolExecutionError:
         if self._submitted:
-            message += "已提交的请求可能消耗服务额度，请先核对用量。"
+            message += tr("已提交的请求可能消耗服务额度，请先核对用量。")
         return ToolExecutionError(message, side_effect_possible=bool(self._submitted))
 
     def check(self) -> float | None:
@@ -65,14 +66,14 @@ class WebRequestBatch:
         deadline = self._context.deadline
         remaining = None if deadline is None else deadline - self._context.clock()
         if remaining is not None and remaining <= 0:
-            raise self._interrupted(f"{self._operation}超过执行期限。")
+            raise self._interrupted(tr("{0}超过执行期限。", self._operation))
         if self._context.cancellation_requested:
-            raise self._interrupted(f"{self._operation}已取消。")
+            raise self._interrupted(tr("{0}已取消。", self._operation))
         return remaining
 
     def submit(self, request: _Request) -> Future[JsonObject]:
         if self._submitted >= self._size:
-            raise RuntimeError("联网请求超过本批预留数量。")
+            raise RuntimeError(tr("联网请求超过本批预留数量。"))
         remaining = self.check()
         timeout = self._timeout if remaining is None else min(self._timeout, remaining)
         # 线程池可能先入队再启动线程。提交失败时，其他线程即使取出该项也不能外发。
@@ -93,7 +94,7 @@ class WebRequestBatch:
             accepted = True
             return future
         except RuntimeError as error:
-            raise self._interrupted(f"{self._operation}未能提交请求。") from error
+            raise self._interrupted(tr("{0}未能提交请求。", self._operation)) from error
         finally:
             ready.set()
 

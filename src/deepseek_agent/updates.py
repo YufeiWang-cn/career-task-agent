@@ -6,7 +6,9 @@ import sys
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
-from platform import machine
+from platform import libc_ver, machine
+
+from .i18n import tr
 
 
 _REPOSITORY = "YufeiWang-cn/career-task-agent"
@@ -37,7 +39,7 @@ class UpdateInfo:
 def _version_numbers(version: str) -> tuple[int, int, int]:
     match = _VERSION.fullmatch(version) if len(version) <= 64 else None
     if not match:
-        raise UpdateError("无法识别稳定版本号，版本应采用 X.Y.Z 格式。")
+        raise UpdateError(tr("无法识别稳定版本号，版本应采用 X.Y.Z 格式。"))
     return int(match[1]), int(match[2]), int(match[3])
 
 
@@ -56,36 +58,43 @@ def _latest_release() -> dict[str, object]:
             )
             with connection.getresponse() as response:
                 if response.status == 404:
-                    raise UpdateError("暂未找到公开的稳定版本，仓库可能尚未发布或需要访问权限。")
+                    raise UpdateError(tr("暂未找到公开的稳定版本，仓库可能尚未发布或需要访问权限。"))
                 if response.status in (403, 429):
-                    raise UpdateRateLimited("GitHub 暂时限制了访问，无法确定最新版本。")
+                    raise UpdateRateLimited(tr("GitHub 暂时限制了访问，无法确定最新版本。"))
                 if response.status != 200:
-                    raise UpdateError("暂时无法获取官方发布信息，请稍后再试。")
+                    raise UpdateError(tr("暂时无法获取官方发布信息，请稍后再试。"))
                 body = response.read(_MAX_RESPONSE_BYTES + 1)
     except (OSError, HTTPException, ValueError):
-        raise UpdateError("暂时无法连接 GitHub，请检查网络后重试。") from None
+        raise UpdateError(tr("暂时无法连接 GitHub，请检查网络后重试。")) from None
 
     if len(body) > _MAX_RESPONSE_BYTES:
-        raise UpdateError("官方发布信息过大，已停止检查。")
+        raise UpdateError(tr("官方发布信息过大，已停止检查。"))
     try:
         release = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError):
-        raise UpdateError("无法解析官方发布信息，请稍后再试。") from None
+        raise UpdateError(tr("无法解析官方发布信息，请稍后再试。")) from None
     if not isinstance(release, dict):
-        raise UpdateError("官方发布信息格式异常，请稍后再试。")
+        raise UpdateError(tr("官方发布信息格式异常，请稍后再试。"))
     return release
 
 
 def _installer_names(platform: str) -> tuple[str, ...]:
-    if platform == "win32":
-        return ("CareerTask-Setup-{}.exe",)
-    if platform not in ("darwin", "linux"):
-        raise UpdateError("当前系统暂无对应安装包。")
+    if platform not in ("win32", "darwin", "linux"):
+        raise UpdateError(tr("当前系统暂无对应安装包。"))
     arch = _ARCHITECTURES.get(machine().lower())
     if arch is None:
-        raise UpdateError("当前处理器架构暂无对应安装包。")
+        raise UpdateError(tr("当前处理器架构暂无对应安装包。"))
+    if platform == "win32":
+        if arch == "arm64":
+            return ("CareerTask-Setup-{}-arm64.exe",)
+        return ("CareerTask-Setup-{}.exe",)
     if platform == "darwin":
         return ("CareerTask-{}-macos-" + arch + ".dmg", "CareerTask-{}.dmg")
+    if arch == "arm64":
+        name, version = libc_ver()
+        glibc = re.match(r"^(\d+)\.(\d+)", version)
+        if name == "glibc" and glibc and (int(glibc[1]), int(glibc[2])) < (2, 39):
+            return ("CareerTask-{}-linux-jammy-arm64.deb",)
     deb_arch = "amd64" if arch == "x86_64" else "arm64"
     return ("CareerTask-{}-linux-" + deb_arch + ".deb", "CareerTask-{}.AppImage")
 
@@ -97,26 +106,26 @@ def check_update(current_version: str, *, platform: str | None = None) -> Update
     release = _latest_release()
     tag = release.get("tag_name")
     if release.get("draft") is not False or release.get("prerelease") is not False:
-        raise UpdateError("暂未找到可用的正式发布版本。")
+        raise UpdateError(tr("暂未找到可用的正式发布版本。"))
     if not isinstance(tag, str) or not tag.startswith("v"):
-        raise UpdateError("官方发布标签应采用 vX.Y.Z 格式。")
+        raise UpdateError(tr("官方发布标签应采用 vX.Y.Z 格式。"))
     version = tag[1:]
     if _version_numbers(version) <= current:
         return None
 
     page = f"{_RELEASES}/tag/{tag}"
     if release.get("html_url") != page:
-        raise UpdateError("发布页地址与官方仓库不一致，已停止检查。")
+        raise UpdateError(tr("发布页地址与官方仓库不一致，已停止检查。"))
     assets = release.get("assets")
     if not isinstance(assets, list):
-        raise UpdateError("无法确认新版本的安装包信息。")
+        raise UpdateError(tr("无法确认新版本的安装包信息。"))
     for installer in installers:
         name = installer.format(version)
         matches = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
         if matches:
             break
     else:
-        raise UpdateError("新版本暂未提供当前系统的安装包。")
+        raise UpdateError(tr("新版本暂未提供当前系统的安装包。"))
     asset = matches[0]
     size = asset.get("size")
     if (
@@ -126,5 +135,5 @@ def check_update(current_version: str, *, platform: str | None = None) -> Update
         or size <= 0
         or asset.get("browser_download_url") != f"{_RELEASES}/download/{tag}/{name}"
     ):
-        raise UpdateError("无法核实官方安装包信息，已停止检查。")
+        raise UpdateError(tr("无法核实官方安装包信息，已停止检查。"))
     return UpdateInfo(version=version, page_url=page)

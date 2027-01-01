@@ -44,11 +44,11 @@ namespace CareerTaskLegacy
         {
             get
             {
-                if (Preview != null) return "【临时回复，已截断】\n" + Preview.Answer;
+                if (Preview != null) return UiText.Partial + Preview.Answer;
                 return Turns.Count == 0 ? null : Turns[Turns.Count - 1].Answer;
             }
         }
-        public string Label { get { return Career ? "求职对话" : "通用对话"; } }
+        public string Label { get { return Career ? UiText.Career : UiText.General; } }
         public Session(bool career) { Career = career; }
         public void Clear()
         {
@@ -61,11 +61,8 @@ namespace CareerTaskLegacy
         public string RequestBody(string question)
         {
             if (String.IsNullOrWhiteSpace(question) || question.Length > MaxInput)
-                throw new DisplayError("请填写问题，每次最多 16,000 个字符。");
-            string prompt = (Career
-                ? "你是职行助手的中文求职顾问。帮助用户分析岗位、梳理真实经历、修改简历和模拟面试。不要捏造工作经历、数据、证书或录用承诺，缺少关键事实时请用户补充。"
-                : "你是职行助手的中文通用对话助手。直接回答问题，给出清晰可执行的建议，明确说明不确定的地方。")
-                + "只根据当前对话提供帮助。你没有工具、文件读取、联网搜索和持久记忆，不能声称已执行操作。不要索取密码、API Key 或其他敏感信息。请用便于纯文本阅读的短段落回答。";
+                throw new DisplayError(UiText.InputLimit);
+            string prompt = UiText.SystemPrompt(Career);
             var messages = new List<object> { new { role = "system", content = prompt } };
             int start = Turns.Count;
             int remaining = ContextChars - question.Length;
@@ -153,17 +150,17 @@ namespace CareerTaskLegacy
                         if (code != 200)
                         {
                             if (!chat) throw new DisplayError(code == 403 || code == 429
-                                ? "GitHub 暂时限制访问，请稍后再检查更新。"
-                                : "无法获取官方稳定版信息，请稍后再试。");
-                            if (code == 401 || code == 403) throw new DisplayError("密钥无效或无权限，请检查 DeepSeek API Key。");
-                            if (code == 402) throw new DisplayError("DeepSeek 账户余额不足，请检查账户。");
-                            if (code == 429) throw new DisplayError("请求太频繁，请稍后再试。");
-                            if (code == 400 || code == 422) throw new DisplayError("模型未接受请求，请缩短内容后再试。");
-                            throw new DisplayError("DeepSeek 暂时无法完成请求，请稍后再试。");
+                                ? UiText.UpdateLimit
+                                : UiText.UpdateFailed);
+                            if (code == 401 || code == 403) throw new DisplayError(UiText.Denied);
+                            if (code == 402) throw new DisplayError(UiText.NoBalance);
+                            if (code == 429) throw new DisplayError(UiText.RateLimit);
+                            if (code == 400 || code == 422) throw new DisplayError(UiText.Rejected);
+                            throw new DisplayError(UiText.Unavailable);
                         }
                         byte[] bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                         limit.Token.ThrowIfCancellationRequested();
-                        if (bytes.Length > (chat ? MaxJson : 512 * 1024)) throw new DisplayError("返回内容过大，已停止处理。");
+                        if (bytes.Length > (chat ? MaxJson : 512 * 1024)) throw new DisplayError(UiText.TooLarge);
                         return new UTF8Encoding(false, true).GetString(bytes);
                     }
                 }
@@ -172,15 +169,15 @@ namespace CareerTaskLegacy
                 {
                     stop.ThrowIfCancellationRequested();
                     if (limit.IsCancellationRequested)
-                        throw new DisplayError(chat ? "响应超时，问题已保留。服务端可能仍在处理。" : "检查更新超时，请稍后重试。");
-                    throw new DisplayError("无法安全连接 " + (chat ? "DeepSeek" : "GitHub") + "，请检查网络、系统时间和 TLS 1.2 支持。");
+                        throw new DisplayError(chat ? UiText.Timeout : UiText.UpdateTimeout);
+                    throw new DisplayError(String.Format(UiText.Connectivity, chat ? "DeepSeek" : "GitHub"));
                 }
             }
         }
 
         public async Task<Reply> ChatAsync(string key, string body, CancellationToken stop)
         {
-            if (!ValidKey(key)) throw new DisplayError("请检查左侧的 DeepSeek API Key。");
+            if (!ValidKey(key)) throw new DisplayError(UiText.InvalidKey);
             using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint))
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -223,18 +220,18 @@ namespace CareerTaskLegacy
                     {
                         if (!String.IsNullOrWhiteSpace(answer))
                         {
-                            string text = answer.Trim().Replace(key, "[密钥已隐藏]");
+                            string text = answer.Replace(key, UiText.Hidden);
                             if (text.Length > 80000)
                                 return new Reply(text.Substring(0, Char.IsHighSurrogate(text[79999]) ? 79999 : 80000), true);
                             return new Reply(text, reason == "length");
                         }
-                        if (reason == "length") throw new DisplayError("模型达到长度限制，未返回可显示的文字。请缩小问题范围后重试。");
+                        if (reason == "length") throw new DisplayError(UiText.NoText);
                     }
                 }
             }
             catch (DisplayError) { throw; }
             catch (Exception) {}
-            throw new DisplayError("未收到完整的文字回复，问题已保留，请稍后再试。");
+            throw new DisplayError(UiText.Incomplete);
         }
 
         internal static Release ParseUpdate(string json)
@@ -252,7 +249,7 @@ namespace CareerTaskLegacy
                 var assets = Field(root, "assets") as object[];
                 if (assets == null) throw new FormatException();
                 var matches = assets.Where(item => Field(item, "name") as string == release.File).ToArray();
-                if (matches.Length == 0) throw new DisplayError("官方发布页暂无兼容版。请使用本地 CareerTask-Legacy 安装包，Windows 7 不支持标准版。");
+                if (matches.Length == 0) throw new DisplayError(UiText.NoLegacy);
                 if (matches.Length != 1) throw new FormatException();
                 object asset = matches[0];
                 object size = Field(asset, "size");
@@ -264,7 +261,7 @@ namespace CareerTaskLegacy
             }
             catch (DisplayError) { throw; }
             catch (Exception) {}
-            throw new DisplayError("无法核实官方兼容版的发布信息，已停止检查。");
+            throw new DisplayError(UiText.BadUpdate);
         }
     }
 }

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from ..i18n import tr
 from ..updates import LATEST_RELEASE_PAGE, UpdateError, UpdateInfo, UpdateRateLimited, check_update
 
 
@@ -32,36 +33,36 @@ def _check(version: str, results: Queue[_Result]) -> None:
     except UpdateError as error:
         results.put(str(error))
     except Exception:
-        results.put("暂时无法检查更新，请稍后再试。")
+        results.put(tr("暂时无法检查更新，请稍后再试。"))
 
 
 class _UpdateDialog(QDialog):
     def __init__(self, parent: QWidget, version: str) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("职行助手 · 检查更新")
+        self.setWindowTitle(tr("职行助手 · 检查更新"))
         self.setMinimumWidth(360)
         self.resize(450, 190)
         self._page: str | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(12)
-        title = QLabel(f"职行助手 · 当前版本 {version}")
+        title = QLabel(tr("职行助手 · 当前版本 {0}", version))
         title.setTextFormat(Qt.TextFormat.PlainText)
         title.setStyleSheet("font-size: 17px; font-weight: 600; color: #172E2C")
         layout.addWidget(title)
-        self.status = QLabel("正在检查 GitHub 上的最新稳定版本…")
+        self.status = QLabel(tr("正在检查 GitHub 上的最新稳定版本…"))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.status.setWordWrap(True)
         layout.addWidget(self.status, 1)
         buttons = QHBoxLayout()
         buttons.addStretch()
-        close = QPushButton("关闭")
+        close = QPushButton(tr("关闭"))
         close.setDefault(True)
         close.clicked.connect(self.reject)
         buttons.addWidget(close)
-        self.visit = QPushButton("打开 GitHub 发布页")
+        self.visit = QPushButton(tr("打开 GitHub 发布页"))
         self.visit.setAutoDefault(False)
         self.visit.setProperty("primary", True)
         self.visit.hide()
@@ -87,20 +88,18 @@ class _UpdateDialog(QDialog):
         if isinstance(result, UpdateInfo):
             self._page = result.page_url
             self.status.setText(
-                f"发现新版本 {result.version}。是否打开官方发布页？\n"
-                "请自行下载安装包，退出应用后再安装。"
+                tr("发现新版本 {0}。是否打开官方发布页？\n请自行下载安装包，退出应用后再安装。", result.version)
             )
             self.visit.show()
         elif result is _Fallback.RATE_LIMITED:
             self._page = LATEST_RELEASE_PAGE
             self.status.setText(
-                "GitHub 暂时限制了访问，尚未确定是否有更新。\n"
-                "你可以稍后再试，或在官方发布页手动核对版本号。"
+                tr("GitHub 暂时限制了访问，尚未确定是否有更新。\n你可以稍后再试，或在官方发布页手动核对版本号。")
             )
-            self.visit.setText("手动查看最新版")
+            self.visit.setText(tr("手动查看最新版"))
             self.visit.show()
         else:
-            self.status.setText(result if isinstance(result, str) else "当前已是最新稳定版本。")
+            self.status.setText(result if isinstance(result, str) else tr("当前已是最新稳定版本。"))
 
     def _open_release(self) -> None:
         # 仅接收已核对的正式版本页或固定的官方地址，不读取错误响应中的链接。
@@ -109,7 +108,7 @@ class _UpdateDialog(QDialog):
         if QDesktopServices.openUrl(QUrl(self._page)):
             self.accept()
         else:
-            self.status.setText("未能打开浏览器。请手动访问\n" + self._page)
+            self.status.setText(tr("未能打开浏览器。请手动访问\n") + self._page)
 
 
 def check_updates(parent: QWidget, version: str) -> None:
@@ -125,12 +124,12 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
     """本机数据位置、发布说明和第三方许可入口。"""
     dialog = QDialog(parent)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    dialog.setWindowTitle("关于职行助手")
+    dialog.setWindowTitle(tr("关于职行助手"))
     dialog.resize(540, 430)
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(20, 18, 20, 18)
     layout.setSpacing(12)
-    title = QLabel(f"职行助手   CareerTask Agent  ·  {version}")
+    title = QLabel(tr("职行助手   CareerTask Agent  ·  {0}", version))
     title.setTextFormat(Qt.TextFormat.PlainText)
     title.setStyleSheet("font-size: 18px; font-weight: 600; color: #106757")
     layout.addWidget(title)
@@ -138,30 +137,23 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
     notes.setReadOnly(True)
     installed = sys.platform == "win32" and getattr(sys, "frozen", False)
     uninstall = (
-        "卸载时，请先退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到"
-        "“职行助手 CareerTask Agent”，选择卸载。个人档案和工作区文件会保留。\n\n"
+        tr("卸载时，请先退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到“职行助手 CareerTask Agent”，选择卸载。个人档案和工作区文件会保留。\n\n")
         if installed else ""
     )
     notes.setPlainText(
-        f"本机数据目录\n{directory}\n\n"
-        f"当前安装包未签名。请从项目官方发布页获取更新。\n\n{uninstall}"
-        "Open Source Notices · 开源许可\n"
-        f"本应用动态链接 Qt {qVersion()}、PySide6 {PySide6.__version__} 和 "
-        f"Shiboken {shiboken6.__version__}，按 LGPLv3 使用。\n"
-        "第三方许可、对应源码获取方式及替换说明请参阅安装目录中的 "
-        "THIRD-PARTY-NOTICES.txt。"
+        tr("本机数据目录\n{0}\n\n当前安装包未签名。请从项目官方发布页获取更新。\n\n{1}Open Source Notices · 开源许可\n本应用动态链接 Qt {2}、PySide6 {3} 和 Shiboken {4}，按 LGPLv3 使用。\n第三方许可、对应源码获取方式及替换说明请参阅安装目录中的 THIRD-PARTY-NOTICES.txt。", directory, uninstall, qVersion(), PySide6.__version__, shiboken6.__version__)
     )
     layout.addWidget(notes)
     actions = QHBoxLayout()
-    update = QPushButton("检查更新")
+    update = QPushButton(tr("检查更新"))
     update.setAutoDefault(False)
     update.clicked.connect(lambda: check_updates(dialog, version))
     actions.addWidget(update)
     if installed:
-        manage = QPushButton("管理安装")
-        manage.setToolTip("打开 Windows 应用管理页，不会自动卸载")
+        manage = QPushButton(tr("管理安装"))
+        manage.setToolTip(tr("打开 Windows 应用管理页，不会自动卸载"))
         manage.setAutoDefault(False)
-        hint = QLabel("未能打开系统设置。请在 Windows 设置中选择“应用”管理安装。")
+        hint = QLabel(tr("未能打开系统设置。请在 Windows 设置中选择“应用”管理安装。"))
         hint.setWordWrap(True)
         hint.hide()
         layout.addWidget(hint)
@@ -172,7 +164,7 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
         manage.clicked.connect(open_settings)
         actions.addWidget(manage)
     actions.addStretch()
-    close = QPushButton("关闭")
+    close = QPushButton(tr("关闭"))
     close.setDefault(True)
     close.clicked.connect(dialog.accept)
     actions.addWidget(close)

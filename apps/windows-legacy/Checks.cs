@@ -147,12 +147,24 @@ namespace CareerTaskLegacy
             view.UpdateLayout();
             Assert(view.ActualWidth <= width && view.ActualHeight <= height);
             Assert(((ScrollViewer)view.FindName("Viewport")).ActualHeight > 90);
-            foreach (string name in new [] { "Read","Heading","Input","Send","Token","About","Update","Status" })
+            foreach (string name in new [] { "Read","Copy","Heading","Input","Send","Token","About","Update","Status","Language","Counter" })
             {
                 var item = (FrameworkElement)view.FindName(name);
                 Point pos = item.TranslatePoint(new Point(), view);
                 Assert(item.ActualHeight > 0 && item.ActualWidth > 0 && pos.X >= -1 && pos.Y >= -1 &&
                     pos.X + item.ActualWidth <= width + 1 && pos.Y + item.ActualHeight <= height + 1);
+            }
+            // A button can fit the grid even if its English caption is clipped inside its border.
+            foreach (string name in new [] { "Read","Copy","Send","Language","Reset","Forget" })
+            {
+                var button = (Button)view.FindName(name);
+                var caption = new TextBlock {
+                    FontFamily = button.FontFamily, FontWeight = button.FontWeight, FontSize = button.FontSize,
+                    Text = (string)button.Content
+                };
+                caption.Measure(new Size(Double.PositiveInfinity, Double.PositiveInfinity));
+                var pad = button.Padding;
+                Assert(caption.DesiredSize.Width + pad.Left + pad.Right <= button.ActualWidth + 2);
             }
             if (preview == null) return;
             stage = 28;
@@ -179,6 +191,191 @@ namespace CareerTaskLegacy
                 Dispatcher.PushFrame(frame);
             }
             task.GetAwaiter().GetResult();
+        }
+
+        private static bool HasChinese(string value)
+        {
+            return value.Any(c => c >= '\u4e00' && c <= '\u9fff');
+        }
+
+        private static void CheckLanguage(bool english)
+        {
+            // Validate both halves of every catalogue entry, including prompts and error text.
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            foreach (var property in typeof(UiText).GetProperties(flags))
+            {
+                string message = (string)property.GetValue(null, null);
+                Assert(!String.IsNullOrWhiteSpace(message) && HasChinese(message) != english);
+            }
+            var resources = new ResourceDictionary();
+            UiText.Apply(resources);
+            foreach (string key in resources.Keys)
+            {
+                string message = (string)resources[key];
+                Assert(!String.IsNullOrWhiteSpace(message));
+                if (key == "Switch") Assert(message == (english ? "简体中文" : "English"));
+                else if (key != "Edition") Assert(HasChinese(message) != english);
+            }
+            Assert(HasChinese(UiText.About()) != english);
+            foreach (bool career in new [] { true, false })
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    Assert(HasChinese(UiText.Example(career, i, false)) != english);
+                    Assert(HasChinese(UiText.Example(career, i, true)) != english);
+                }
+            }
+
+            // Test real confirmation controls without constructing a window.
+            bool? choice = null;
+            var panel = Notice.Content(UiText.Exit, true, accepted => choice = accepted);
+            var buttons = (StackPanel)panel.Children[0];
+            var yes = (Button)buttons.Children[0];
+            var no = (Button)buttons.Children[1];
+            Assert((string)yes.Content == (english ? "Yes" : "是"));
+            Assert((string)no.Content == (english ? "No" : "否") && no.IsDefault && no.IsCancel);
+            no.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(choice == false);
+            yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(choice == true);
+        }
+
+        private static void CheckSwitch(bool snapshots)
+        {
+            stage = 70;
+            CheckLanguage(false);
+            string directory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "check-" + Guid.NewGuid().ToString("N"));
+            string file = Path.Combine(directory, "language.txt");
+            var preference = new LanguagePreference(directory);
+            var chinese = new System.Globalization.CultureInfo("zh-CN");
+            var english = new System.Globalization.CultureInfo("en-US");
+            Assert(preference.Read(english) && !preference.Read(chinese));
+            Assert(!preference.Read(new System.Globalization.CultureInfo("fr-FR")));
+            try
+            {
+                var fake = new Offline();
+                using (var network = new Service(fake))
+                {
+                    var ui = new Workspace(network, null, preference);
+                    Grid root = ui.Root;
+                    var input = (TextBox)root.FindName("Input");
+                    var key = (PasswordBox)root.FindName("Token");
+                    var status = (TextBlock)root.FindName("Status");
+                    var language = (Button)root.FindName("Language");
+                    var messages = (StackPanel)root.FindName("Messages");
+                    stage = 71;
+                    Click(root, "Language");
+                    Assert(UiText.English && PreferenceMatches(directory, "en"));
+                    Assert(new LanguagePreference(directory).Read(chinese));
+                    CheckLanguage(true);
+                    stage = 72;
+                    Layout(root, 740, 505, snapshots ? "legacy-en-small.png" : null);
+                    stage = 73;
+                    Layout(root, 1080, 705, snapshots ? "legacy-en.png" : null);
+                    Assert(status.Text.Contains("Enter") && (string)language.Content == "简体中文");
+                    Assert(((TextBlock)root.FindName("Heading")).Text == "Career");
+                    foreach (string mode in new [] { "Career", "General" })
+                    {
+                        Click(root, mode);
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Click(root, "Prompt" + i);
+                            Assert(input.Text.Replace("\r\n", "\n") == UiText.Example(mode == "Career", i, true) && fake.Calls == 0);
+                            input.Clear();
+                        }
+                    }
+
+                    stage = 74;
+                    key.Password = Token;
+                    const string draft = "  Answer in English. 原始资料： 2024–2025  ";
+                    input.Text = draft;
+                    Click(root, "Career");
+                    Assert(((TextBlock)root.FindName("GeneralLabel")).Text.Contains("Draft"));
+                    Assert(ui.DraftNotice().Contains("general") && !ui.DraftNotice().Contains(draft));
+                    const string request = "  请用中文答复。Résumé: C# & WPF  ";
+                    input.Text = request;
+                    input.Select(3, 5);
+                    Click(root, "Language");
+                    Assert(!UiText.English && input.Text == request && input.SelectionStart == 3 && input.SelectionLength == 5);
+                    Assert(key.Password == Token && PreferenceMatches(directory, "zh") && !preference.Read(english));
+                    Assert(ui.Current.RequestBody(request).Contains("优先遵循用户明确指定"));
+                    Click(root, "Language");
+                    Assert(ui.DraftNotice().Contains("Both chats") && input.Text == request);
+                    Assert(UiText.English && key.Password == Token && PreferenceMatches(directory, "en"));
+                    stage = 75;
+                    fake.Status = 401;
+                    Pump(ui.SendAsync());
+                    Assert(input.Text == request && status.Text.Contains("invalid") && !status.Text.Contains(Token));
+                    fake.Status = 429;
+                    Pump(ui.CheckAsync());
+                    Assert(status.Text.Contains("GitHub") && !HasChinese(status.Text));
+                    fake.Status = 200;
+                    Pump(ui.CheckAsync());
+                    Assert(status.Text.Contains(NextPatch) && !HasChinese(status.Text));
+                    fake.Delay = true;
+                    var pending = ui.SendAsync();
+                    Assert(!language.IsEnabled && !pending.IsCompleted && input.IsReadOnly);
+                    Click(root, "Language");
+                    Assert(UiText.English);
+                    Click(root, "Halt");
+                    Pump(pending);
+                    Assert(language.IsEnabled && status.Text.Contains("charges") && input.Text == request);
+
+                    stage = 76;
+                    fake.Delay = false;
+                    fake.Answer = "  答复原文 / Original answer  ";
+                    Pump(ui.SendAsync());
+                    Assert(fake.Body.Contains("explicit language request") && fake.Body.Contains("current question"));
+                    Assert(fake.Body.Contains("job search adviser") && !fake.Body.Contains("2024"));
+                    Assert(ui.Current.Turns.Single().Question == request && ui.Current.Latest == fake.Answer);
+                    Layout(root, 740, 505, snapshots ? "legacy-en-chat.png" : null);
+                    var card = (StackPanel)((Border)messages.Children[1]).Child;
+                    var caption = (TextBlock)card.Children[0];
+                    var reply = (TextBox)card.Children[1];
+                    Assert(caption.Text == "CareerTask" && reply.Text == fake.Answer);
+                    Click(root, "Language");
+                    Assert(caption.Text == "职行助手" && reply.Text == fake.Answer);
+                    Click(root, "Language");
+                    Assert(caption.Text == "CareerTask" && reply.Text == fake.Answer);
+                    ui.ToggleReading();
+                    Assert(((Button)root.FindName("Read")).Content.ToString().Contains("Exit"));
+                    ui.ToggleReading();
+                    Assert(((Button)root.FindName("Read")).Content.ToString().Contains("Full screen"));
+
+                    stage = 77;
+                    Click(root, "General");
+                    Assert(input.Text == draft && ui.Current.Turns.Count == 0);
+                    fake.Answer = "Partial answer " + Token;
+                    fake.Finish = "length";
+                    Pump(ui.SendAsync());
+                    Assert(fake.Body.Contains("general assistant") && !fake.Body.Contains("job search adviser"));
+                    Assert(!fake.Body.Contains("Résumé") && input.Text == draft && ui.Current.Turns.Count == 0);
+                    Assert(status.Text.Contains("cut short") && ui.Current.Latest.Contains("key hidden"));
+                    Assert(!ui.Current.Latest.Contains(Token) && ui.Current.Latest.StartsWith("[Partial reply"));
+                    Click(root, "Forget");
+                    Assert(key.Password == "" && status.Text.Contains("cleared"));
+                    Assert(PreferenceMatches(directory, "en"));
+
+                    stage = 78;
+                    File.WriteAllText(file, "unknown");
+                    Assert(preference.Read(english) && !preference.Read(chinese));
+                    var blocked = new Workspace(network, null, new LanguagePreference(file));
+                    Click(blocked.Root, "Language");
+                    Assert(!UiText.English && ((TextBlock)blocked.Root.FindName("Status")).Text.Contains("无法保存"));
+                    Assert(File.ReadAllText(file) == "unknown");
+                }
+            }
+            finally
+            {
+                if (File.Exists(file)) File.Delete(file);
+                if (Directory.Exists(directory)) Directory.Delete(directory);
+            }
+        }
+
+        private static bool PreferenceMatches(string directory, string value)
+        {
+            return Directory.GetFiles(directory).Length == 1 &&
+                File.ReadAllText(Path.Combine(directory, "language.txt")) == value;
         }
 
         public static int Run(bool snapshots)
@@ -344,6 +541,7 @@ namespace CareerTaskLegacy
                     Assert(Math.Abs(box.VerticalOffset - box.ScrollableHeight) < 1);
                     key.Clear();
                 }
+                CheckSwitch(snapshots);
                 return 0;
             }
             catch (Exception) { return stage; }

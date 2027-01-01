@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from ..i18n import get_language, set_language, tr
 from ..desktop_profile import DesktopProfile
 from ..developer_config import DeveloperConfig, LIMITS, MAX_INSTRUCTIONS
 
@@ -104,24 +105,41 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.profile = profile
-        self.setWindowTitle("职行助手 · " + ("启动设置" if parent is None else "设置"))
+        self.directory: Path | None = None
+        self._version = version
+        self._check = on_check
         self.setStyleSheet(_STYLE)
         self.setMinimumSize(380, 320)
         available = self.screen().availableGeometry()
         height = 770 if profile.developer.enabled else 605
         self.resize(min(625, available.width() - 40), min(height, available.height() - 60))
-        layout = QVBoxLayout(self)
+        self._outer = QVBoxLayout(self)
+        self._outer.setContentsMargins(0, 0, 0, 0)
+        self._build_form()
+
+    def _build_form(self) -> None:
+        profile = self.profile
+        parent = self.parentWidget()
+        self.setWindowTitle(tr("职行助手 · ") + (tr("启动设置") if parent is None else tr("设置")))
+        self._form = QWidget()
+        self._outer.addWidget(self._form)
+        layout = QVBoxLayout(self._form)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
         header = QHBoxLayout()
         mark = _Mark()
         mark.setFixedSize(40, 40)
         header.addWidget(mark)
-        header.addWidget(_label("职行助手", "title"))
+        header.addWidget(_label(tr("职行助手"), "title"))
         self.subtitle = _label("CareerTask Agent")
         header.addWidget(self.subtitle)
         header.addStretch()
-        header.addWidget(_label(f"版本 {version}"))
+        self._version_label = _label(tr("版本 {0}", self._version))
+        header.addWidget(self._version_label)
+        if parent is None:
+            self.language_button = _button(tr("English / 中文"), self.switch_language)
+            self.language_button.setProperty("link", True)
+            header.addWidget(self.language_button)
         layout.addLayout(header)
 
         self.form_scroll = QScrollArea()
@@ -134,9 +152,9 @@ class SettingsDialog(QDialog):
         body.setSpacing(12)
         self._basic(_card(body))
         self._developer(_card(body), profile.developer)
-        storage = "密钥由当前 Windows 用户保护。" if sys.platform == "win32" else "密钥只在本次运行中使用。"
+        storage = tr("密钥由当前 Windows 用户保护。") if sys.platform == "win32" else tr("密钥只在本次运行中使用。")
         body.addWidget(_label(
-            storage + "配置和会话保存在本机。\n对话和相关材料会发送给 DeepSeek，调用可能产生费用。",
+            storage + tr("配置和会话保存在本机。\n对话和相关材料会发送给 DeepSeek，调用可能产生费用。"),
             "notice",
         ))
         body.addStretch()
@@ -147,17 +165,44 @@ class SettingsDialog(QDialog):
         self.feedback.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.feedback.hide()
         layout.addWidget(self.feedback)
-        actions = QHBoxLayout()
-        self.check = _button("检查更新", on_check)
+        actions = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._actions = actions
+        self.check = _button(tr("检查更新"), self._check)
         actions.addWidget(self.check)
         actions.addStretch()
-        actions.addWidget(_button("取消", self.reject))
-        self.save = _button("启动工作台" if parent is None else "保存并切换", self.accept)
+        actions.addWidget(_button(tr("取消"), self.reject))
+        self.save = _button(tr("启动工作台") if parent is None else tr("保存并切换"), self.accept)
         self.save.setProperty("primary", True)
         self.save.setDefault(True)
         actions.addWidget(self.save)
         layout.addLayout(actions)
         (self.folder if profile.key else self.key).setFocus()
+
+        self._adapt(self.width())
+
+    def switch_language(self) -> None:
+        try:
+            set_language("zh" if get_language() == "en" else "en", self.directory)
+        except OSError:
+            self._error(tr("无法保存语言设置，请检查个人目录的写入权限。"), self.language_button)
+            return
+        key, folder = self.key.text(), self.folder.text()
+        general, enabled = self.general.isChecked(), self.enabled.isChecked()
+        instructions, tools = self.instructions.toPlainText(), self.tools.currentIndex()
+        values = {name: field.value() for name, field in self.limits.items()}
+        self.key.clear()
+        self._form.hide()
+        self._outer.removeWidget(self._form)
+        self._form.deleteLater()
+        self._build_form()
+        self.key.setText(key)
+        self.folder.setText(folder)
+        (self.general if general else self.career).setChecked(True)
+        self.enabled.setChecked(enabled)
+        self.instructions.setPlainText(instructions)
+        self.tools.setCurrentIndex(tools)
+        for name, value in values.items():
+            self.limits[name].setValue(value)
 
     def _basic(self, box: QVBoxLayout) -> None:
         row = QHBoxLayout()
@@ -165,70 +210,70 @@ class SettingsDialog(QDialog):
         key_title.setWordWrap(True)
         row.addWidget(key_title, 1)
         row.addStretch()
-        self.get_key = _button("获取密钥 ↗", self._obtain_key)
+        self.get_key = _button(tr("获取密钥 ↗"), self._obtain_key)
         self.get_key.setProperty("link", True)
         row.addWidget(self.get_key)
         box.addLayout(row)
         self.key = QLineEdit()
         self.key.setAccessibleName("DeepSeek API Key")
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key.setPlaceholderText("已配置，留空沿用原密钥" if self.profile.key else "首次使用请填写密钥")
+        self.key.setPlaceholderText(tr("已配置，留空沿用原密钥") if self.profile.key else tr("首次使用请填写密钥"))
         box.addWidget(self.key)
         box.addSpacing(5)
-        box.addWidget(_label("工作区文件夹", "heading"))
+        box.addWidget(_label(tr("工作区文件夹"), "heading"))
         row = QHBoxLayout()
         self.folder = QLineEdit(str(self.profile.workspace))
-        self.folder.setAccessibleName("工作区文件夹")
+        self.folder.setAccessibleName(tr("工作区文件夹"))
         row.addWidget(self.folder, 1)
-        self.browse = _button("选择文件夹…", self._browse)
+        self.browse = _button(tr("选择文件夹…"), self._browse)
         row.addWidget(self.browse)
         box.addLayout(row)
-        box.addWidget(_label("每个工作区使用独立的会话和求职档案。"))
+        box.addWidget(_label(tr("每个工作区使用独立的会话和求职档案。")))
         box.addSpacing(5)
-        box.addWidget(_label("工作模式", "heading"))
+        box.addWidget(_label(tr("工作模式"), "heading"))
         self.modes = QHBoxLayout()
-        self.career = QRadioButton("求职助手\n简历诊断与岗位匹配")
-        self.general = QRadioButton("通用助手\n问答、代码与文件")
+        self.career = QRadioButton(tr("求职助手\n简历诊断与岗位匹配"))
+        self.general = QRadioButton(tr("通用助手\n问答、代码与文件"))
         for button in (self.career, self.general):
             self.modes.addWidget(button, 1)
         box.addLayout(self.modes)
         (self.general if self.profile.mode == "general" else self.career).setChecked(True)
 
     def _developer(self, box: QVBoxLayout, options: DeveloperConfig) -> None:
-        self.enabled = QCheckBox("开发者模式")
+        self.enabled = QCheckBox(tr("开发者模式"))
         self.enabled.setChecked(options.enabled)
         box.addWidget(self.enabled)
-        box.addWidget(_label("自定义工具加载方式、执行上限和指令。开启后仍需确认敏感操作。"))
+        box.addWidget(_label(tr("自定义工具加载方式、执行上限和指令。开启后仍需确认敏感操作。")))
         self.advanced = QWidget()
         grid = QGridLayout(self.advanced)
         grid.setContentsMargins(0, 6, 0, 0)
         grid.setColumnStretch(0, 1)
         self.tools = QComboBox()
-        self.tools.setAccessibleName("工具加载方式")
-        self.tools.addItem("全部加载", "all")
-        self.tools.addItem("按需检索", "search")
+        self.tools.setAccessibleName(tr("工具加载方式"))
+        self.tools.addItem(tr("全部加载"), "all")
+        self.tools.addItem(tr("按需检索"), "search")
         self.tools.setCurrentIndex(self.tools.findData(options.tool_mode))
-        grid.addWidget(_label("工具加载方式", "heading"), 0, 0)
+        grid.addWidget(_label(tr("工具加载方式"), "heading"), 0, 0)
         grid.addWidget(self.tools, 0, 1)
-        grid.addWidget(_label("按需检索可节省上下文。提高调用上限可能增加费用。"), 1, 0, 1, 2)
+        grid.addWidget(_label(tr("按需检索可节省上下文。提高调用上限可能增加费用。")), 1, 0, 1, 2)
         self.limits: dict[str, QSpinBox] = {}
         for row, (key, title, low, high) in enumerate(LIMITS, start=2):
             field = QSpinBox()
-            field.setAccessibleName(title)
+            field.setAccessibleName(tr(title))
             field.setRange(low, high)
             field.setValue(getattr(options, key))
             field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             self.limits[key] = field
-            grid.addWidget(_label(f"{title} · {low}–{high}"), row, 0)
+            grid.addWidget(_label(f"{tr(title)} · {low}–{high}"), row, 0)
             grid.addWidget(field, row, 1)
         self.instructions = QPlainTextEdit()
-        self.instructions.setAccessibleName("自定义指令")
-        self.instructions.setPlaceholderText("指令会发送给模型，请勿填写密钥等敏感信息。")
+        self.instructions.setAccessibleName(tr("自定义指令"))
+        self.instructions.setPlaceholderText(tr("指令会发送给模型，请勿填写密钥等敏感信息。"))
         self.instructions.setPlainText(options.instructions)
         self.instructions.setTabChangesFocus(True)
         self.instructions.setFixedHeight(110)
         self.counter = _label("")
-        grid.addWidget(_label("自定义指令（可选）", "heading"), 5, 0)
+        grid.addWidget(_label(tr("自定义指令（可选）"), "heading"), 5, 0)
         grid.addWidget(self.counter, 5, 1, Qt.AlignmentFlag.AlignRight)
         grid.addWidget(self.instructions, 6, 0, 1, 2)
         self.instructions.textChanged.connect(self._count)
@@ -239,8 +284,15 @@ class SettingsDialog(QDialog):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        compact = event.size().width() < 470
-        self.subtitle.setVisible(not compact)
+        self._adapt(event.size().width())
+
+    def _adapt(self, width: int) -> None:
+        compact = width < (700 if get_language() == "en" else 510)
+        self._version_label.setVisible(width >= 600 or self.parentWidget() is not None)
+        self._actions.setDirection(
+            QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
+        )
+        self.subtitle.setVisible(not compact and get_language() == "zh")
         self.modes.setDirection(
             QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight
         )
@@ -261,10 +313,10 @@ class SettingsDialog(QDialog):
 
     def _obtain_key(self) -> None:
         if not QDesktopServices.openUrl(QUrl(_KEY_URL)):
-            self._error(f"请在浏览器打开 {_KEY_URL}", self.key)
+            self._error(tr("请在浏览器打开 {0}", _KEY_URL), self.key)
 
     def _browse(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "选择工作区文件夹", self.folder.text())
+        path = QFileDialog.getExistingDirectory(self, tr("选择工作区文件夹"), self.folder.text())
         if path:
             self.folder.setText(str(Path(path)))
 
@@ -278,10 +330,10 @@ class SettingsDialog(QDialog):
         key = self.key.text().strip() or self.profile.key
         folder = self.folder.text().strip()
         if not key:
-            self._error("请填写 DeepSeek API Key。", self.key)
+            self._error(tr("请填写 DeepSeek API Key。"), self.key)
             return
         if not folder:
-            self._error("请填写或选择工作区文件夹。", self.folder)
+            self._error(tr("请填写或选择工作区文件夹。"), self.folder)
             return
         try:
             developer = self._options()

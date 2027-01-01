@@ -1,4 +1,4 @@
-"""Build a native Ubuntu 24.04 deb and smoke-test its extracted application as a regular user."""
+"""Build a native Linux deb and smoke-test its extracted application as a regular user."""
 
 import argparse
 import hashlib
@@ -25,6 +25,10 @@ MENU = Path("usr/share/applications") / f"{PACKAGE}.desktop"
 ICON = Path("usr/share/icons/hicolor/scalable/apps") / f"{PACKAGE}.svg"
 # uname -m, ELF e_machine, GitHub runner architecture
 ARCHES = {"amd64": ("x86_64", 62, "X64"), "arm64": ("aarch64", 183, "ARM64")}
+BASELINES = {"22.04": "2.35", "24.04": "2.39"}
+# Only the older ARM64 target needs a separate Qt build. Its newer official
+# PySide6 wheels require glibc 2.39, even when pip runs on a 22.04 build host.
+JAMMY_ARM = ("arm64", "22.04")
 
 # PyInstaller ships Python and Qt. Platform plugins still link the host's display stack.
 # https://doc.qt.io/qt-6.10/linux-requirements.html
@@ -42,6 +46,24 @@ RECOMMENDS = ["fonts-noto-cjk", "xdg-utils"]
 TOOLS = ["binutils", "dpkg", "desktop-file-utils"]
 
 
+def runtime_packages(baseline: str, *, control_file: bool = False) -> list[str]:
+    """Resolve pre- and post-time64 package names without weakening the glibc floor."""
+    packages = []
+    for package in RUNTIME:
+        if control_file and package == "libc6":
+            package = f"libc6 (>= {BASELINES[baseline]})"
+        elif baseline == "22.04" and package.endswith("t64"):
+            old = package.removesuffix("t64")
+            package = f"{old} | {package}" if control_file else old
+        packages.append(package)
+    return packages
+
+
+def package_filename(release: str, arch: str, baseline: str) -> str:
+    variant = "jammy-" if (arch, baseline) == JAMMY_ARM else ""
+    return f"CareerTask-{release}-linux-{variant}{arch}.deb"
+
+
 def version() -> str:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     value = project["version"]
@@ -54,16 +76,20 @@ def output(*args: str | Path) -> str:
     return subprocess.check_output(args, text=True).strip()
 
 
-def check_host(arch: str) -> None:
+def check_host(arch: str, baseline: str) -> None:
     if sys.platform != "linux" or platform.machine() != ARCHES[arch][0]:
         raise RuntimeError(f"Build on a native Linux {arch} runner")
     if os.geteuid() == 0 or output("dpkg", "--print-architecture") != arch:
         raise RuntimeError("Run as a regular user on the requested dpkg architecture")
-    if not metadata.version("pyinstaller").startswith("6."):
-        raise RuntimeError("PyInstaller 6 is required")
+    expected_glibc = BASELINES[baseline]
+    if os.confstr("CS_GNU_LIBC_VERSION") != f"glibc {expected_glibc}":
+        raise RuntimeError(f"Build this package on glibc {expected_glibc} ({baseline})")
+    if metadata.version("pyinstaller") != "6.22.3":
+        raise RuntimeError("PyInstaller 6.22.3 is required")
+    expected = "6.8.0.2" if (arch, baseline) == JAMMY_ARM else "6.10.3"
     for package in ("PySide6-Essentials", "shiboken6"):
-        if metadata.version(package) != "6.10.3":
-            raise RuntimeError(f"Expected {package} 6.10.3")
+        if metadata.version(package) != expected:
+            raise RuntimeError(f"Expected {package} {expected}")
 
 
 def check_runner(arch: str) -> None:
@@ -87,7 +113,7 @@ def check_elf(path: Path, arch: str) -> None:
         raise RuntimeError(f"Expected a 64-bit {arch} ELF file: {path}")
 
 
-def freeze(stage: Path, bundle: Path, release: str) -> None:
+def freeze(stage: Path, bundle: Path, release: str, *, jammy_arm: bool) -> None:
     metadata_dir = stage / f"deepseek_agent-{release}.dist-info"
     metadata_dir.mkdir()
     (metadata_dir / "METADATA").write_text(
@@ -138,9 +164,10 @@ def freeze(stage: Path, bundle: Path, release: str) -> None:
     subprocess.run([*options, ROOT / "packaging/desktop.py"], cwd=stage, check=True)
     bundle.parent.mkdir(parents=True)
     (stage / "dist/CareerTask").rename(bundle)
-    subprocess.run(
-        [sys.executable, "-I", ROOT / "packaging/notices.py", bundle, "--check-qt"], check=True
-    )
+    notices = [sys.executable, "-I", ROOT / "packaging/notices.py", bundle, "--check-qt"]
+    if jammy_arm:
+        notices.append("--jammy-arm64")
+    subprocess.run(notices, check=True)
 
 
 def inspect_bundle(bundle: Path, release: str, arch: str) -> None:
@@ -210,8 +237,8 @@ def self_check(bundle: Path) -> None:
         )
 
 
-def control(release: str, arch: str, size_kib: int) -> str:
-    depends = ["libc6 (>= 2.39)" if item == "libc6" else item for item in RUNTIME]
+def control(release: str, arch: str, size_kib: int, baseline: str = "24.04") -> str:
+    depends = runtime_packages(baseline, control_file=True)
     return f"""Package: {PACKAGE}
 Version: {release}
 Architecture: {arch}
@@ -225,12 +252,18 @@ Recommends: {", ".join(RECOMMENDS)}
 Description: CareerTask Agent - career guidance and supervised desktop tasks
  Review resumes, prepare for interviews and run tasks in a selected workspace.
  Includes the Python runtime and Qt desktop interface. Requires a DeepSeek API key.
+ .
+ 职行助手支持简历诊断、面试准备和工作区任务执行。
+ 内含 Python 和 Qt 桌面界面，需要 DeepSeek API 密钥。
+ .
+ Upgrades and removal keep your personal data and workspace files.
+ 升级和卸载会保留个人资料及工作区文件。
 """
 
 
-def build_deb(stage: Path, release: str, arch: str) -> Path:
+def build_deb(stage: Path, release: str, arch: str, baseline: str) -> Path:
     tree = stage / "root"
-    freeze(stage, tree / APP, release)
+    freeze(stage, tree / APP, release, jammy_arm=(arch, baseline) == JAMMY_ARM)
     inspect_bundle(tree / APP, release, arch)
     for path in (MENU, ICON):
         (tree / path).parent.mkdir(parents=True)
@@ -238,8 +271,10 @@ def build_deb(stage: Path, release: str, arch: str) -> Path:
     subprocess.run(["desktop-file-validate", tree / MENU], check=True)
     size_kib = int(output("du", "-sk", tree).split()[0])
     (tree / "DEBIAN").mkdir(mode=0o755)
-    (tree / "DEBIAN/control").write_text(control(release, arch, size_kib), encoding="utf-8")
-    deb = stage / f"CareerTask-{release}-linux-{arch}.deb"
+    (tree / "DEBIAN/control").write_text(
+        control(release, arch, size_kib, baseline), encoding="utf-8"
+    )
+    deb = stage / package_filename(release, arch, baseline)
     subprocess.run(["dpkg-deb", "--root-owner-group", "--build", tree, deb], check=True)
     for field, expected in (("Package", PACKAGE), ("Version", release), ("Architecture", arch)):
         if output("dpkg-deb", "--field", deb, field) != expected:
@@ -295,12 +330,13 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--apt-packages", action="store_true", help="Print runner prerequisites")
     mode.add_argument("--arch", choices=ARCHES)
+    parser.add_argument("--baseline", choices=BASELINES, default="24.04")
     parser.add_argument("--test-install", action="store_true", help="GitHub-hosted runners only")
     args = parser.parse_args()
     if args.apt_packages:
-        print(*TOOLS, *RUNTIME, *RECOMMENDS)
+        print(*TOOLS, *runtime_packages(args.baseline), *RECOMMENDS)
         return
-    check_host(args.arch)
+    check_host(args.arch, args.baseline)
     if args.test_install:
         check_runner(args.arch)
     os.umask(0o022)
@@ -309,7 +345,7 @@ def main() -> None:
     destination.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="linux-", dir=destination) as folder:
         stage = Path(folder)
-        deb = build_deb(stage, release, args.arch)
+        deb = build_deb(stage, release, args.arch, args.baseline)
         extracted = stage / "extracted"
         subprocess.run(["dpkg-deb", "--extract", deb, extracted], check=True)
         verify_tree(extracted, release, args.arch)

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from ..i18n import tr
 from ..timekeeping import timestamp_sort_key
 from .project import Project
 
@@ -35,7 +36,7 @@ class JsonProjectStore:
 
         projects = self._load_all()
         if any(item.name.casefold() == project.name.casefold() for item in projects):
-            raise ProjectStoreError(f"项目名称已存在：{project.name}")
+            raise ProjectStoreError(tr("项目名称已存在：{0}", project.name))
         projects.append(project)
         self._save_all(projects)
         return project
@@ -43,16 +44,16 @@ class JsonProjectStore:
     def get(self, project_id: str) -> Project:
         value = project_id.strip().lower()
         if not value:
-            raise ProjectStoreError("项目 ID 不能为空")
+            raise ProjectStoreError(tr("项目 ID 不能为空"))
         matches = [
             project
             for project in self._load_all()
             if project.id == value or project.id.startswith(value)
         ]
         if not matches:
-            raise ProjectStoreError(f"未找到项目：{project_id}")
+            raise ProjectStoreError(tr("未找到项目：{0}", project_id))
         if len(matches) > 1:
-            raise ProjectStoreError(f"项目 ID 前缀不唯一：{project_id}")
+            raise ProjectStoreError(tr("项目 ID 前缀不唯一：{0}", project_id))
         return matches[0]
 
     def rename(self, project_id: str, name: str) -> Project:
@@ -66,7 +67,7 @@ class JsonProjectStore:
             item.id != current.id and item.name.casefold() == renamed.name.casefold()
             for item in projects
         ):
-            raise ProjectStoreError(f"项目名称已存在：{renamed.name}")
+            raise ProjectStoreError(tr("项目名称已存在：{0}", renamed.name))
         updated = [renamed if item.id == current.id else item for item in projects]
         self._save_all(updated)
         return renamed
@@ -81,33 +82,33 @@ class JsonProjectStore:
     def _find(projects: list[Project], project_id: str) -> Project:
         value = project_id.strip().lower()
         if not value:
-            raise ProjectStoreError("项目 ID 不能为空")
+            raise ProjectStoreError(tr("项目 ID 不能为空"))
         matches = [
             project
             for project in projects
             if project.id == value or project.id.startswith(value)
         ]
         if not matches:
-            raise ProjectStoreError(f"未找到项目：{project_id}")
+            raise ProjectStoreError(tr("未找到项目：{0}", project_id))
         if len(matches) > 1:
-            raise ProjectStoreError(f"项目 ID 前缀不唯一：{project_id}")
+            raise ProjectStoreError(tr("项目 ID 前缀不唯一：{0}", project_id))
         return matches[0]
 
     def _load_all(self) -> list[Project]:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                raise ValueError("项目数据必须是 JSON 对象")
+                raise ValueError(tr("项目数据必须是 JSON 对象"))
             raw_projects = data.get("projects")
             if not isinstance(raw_projects, list) or not all(
                 isinstance(item, dict) for item in raw_projects
             ):
-                raise ValueError("项目列表无效")
+                raise ValueError(tr("项目列表无效"))
             return [Project.from_dict(item) for item in raw_projects]
         except FileNotFoundError:
             return []
         except (OSError, RecursionError, TypeError, ValueError):
-            raise ProjectStoreError("无法读取项目数据，请检查文件格式与读取权限。") from None
+            raise ProjectStoreError(tr("无法读取项目数据，请检查文件格式与读取权限。")) from None
 
     def _save_all(self, projects: list[Project]) -> None:
         # 每次使用唯一临时文件，避免并发或崩溃遗留文件相互覆盖。
@@ -123,7 +124,7 @@ class JsonProjectStore:
             temporary_path.write_text(content, encoding="utf-8")
             temporary_path.replace(self._path)
         except OSError:
-            raise ProjectStoreError("无法保存项目数据，请检查目录权限与可用空间。") from None
+            raise ProjectStoreError(tr("无法保存项目数据，请检查目录权限与可用空间。")) from None
         finally:
             try:
                 temporary_path.unlink(missing_ok=True)

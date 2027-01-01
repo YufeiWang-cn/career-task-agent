@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=CareerTask Agent
+Name[zh]=职行助手
 Name[zh_CN]=职行助手
 Comment=Review resumes, prepare for interviews and run supervised workspace tasks
+Comment[zh]=诊断简历、准备面试，分步执行工作区任务
 Comment[zh_CN]=诊断简历、准备面试，分步执行工作区任务
 Exec=/opt/career-task-agent/CareerTask
 Icon=career-task-agent
@@ -10,4 +12,5 @@ Terminal=false
 StartupWMClass=CareerTask
 Categories=Office;
 Keywords=Career;Resume;Interview;Agent;
+Keywords[zh]=求职;简历;面试;助手;CareerTask;
 Keywords[zh_CN]=求职;简历;面试;助手;CareerTask;

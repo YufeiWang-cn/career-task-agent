@@ -2,6 +2,7 @@
 
 import json
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, Tool, ToolExecutionError
 
@@ -33,7 +34,7 @@ class ListDirectoryTool(Tool):
     def execute(self, arguments: JsonObject) -> str:
         user_path = arguments.get("path", ".")
         if not isinstance(user_path, str):
-            raise ToolExecutionError("list_directory 的 path 必须是字符串。")
+            raise ToolExecutionError(tr("list_directory 的 path 必须是字符串。"))
         try:
             directory = self._guard.resolve_directory(user_path)
             children = sorted(

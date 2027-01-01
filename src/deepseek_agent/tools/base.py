@@ -8,6 +8,9 @@ from enum import Enum
 from time import monotonic
 from typing import Any
 
+from ..i18n import get_language, tr
+
+
 
 JsonObject = dict[str, Any]
 
@@ -66,6 +69,21 @@ class ToolEffect(str, Enum):
     EXTERNAL_SIDE_EFFECT = "external_side_effect"
 
 
+def _translate_schema(schema: JsonObject) -> None:
+    """Only localize built-in schema text, never examples, defaults or arguments."""
+    description = schema.get("description")
+    if isinstance(description, str):
+        schema["description"] = tr(description)
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        for field in properties.values():
+            if isinstance(field, dict):
+                _translate_schema(field)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        _translate_schema(items)
+
+
 class Tool(ABC):
     """定义所有 Agent 工具必须实现的统一接口和安全属性。"""
 
@@ -117,12 +135,15 @@ class Tool(ABC):
         ``parameters`` 是类属性，schema 的消费方（模型请求、确认界面）
         可能原地修改返回值；这里统一深拷贝，防止污染类级定义。
         """
+        parameters = deepcopy(self.parameters)
+        if get_language() == "en":
+            _translate_schema(parameters)
         return {
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": self.description,
-                "parameters": deepcopy(self.parameters),
+                "description": tr(self.description),
+                "parameters": parameters,
             },
         }
 

@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from ..i18n import tr
 from ..models import ToolCallRequest
 from ..tool_execution import ToolExecutionRecord, ToolExecutionStatus
 
@@ -44,7 +45,7 @@ class ToolFeedback:
             self._guidance = _REPEATED
         else:
             return None
-        return "本次重复请求已跳过，未执行。" + self._guidance
+        return tr("本次重复请求已跳过，未执行。") + self._guidance
 
     def observe(self, record: ToolExecutionRecord) -> None:
         if record.status is ToolExecutionStatus.SKIPPED:
@@ -56,9 +57,9 @@ class ToolFeedback:
             if self._repeated:
                 self._guidance = _REPEATED
             elif record.arguments is None:
-                self._guidance = "工具调用失败。请检查工具是否可用，并按定义提交有效的 JSON 对象。"
+                self._guidance = tr("工具调用失败。请检查工具是否可用，并按定义提交有效的 JSON 对象。")
             else:
-                self._guidance = "工具调用失败。请根据工具结果检查参数和前置条件，修正后再继续。"
+                self._guidance = tr("工具调用失败。请根据工具结果检查参数和前置条件，修正后再继续。")
             return
 
         self._last_failure = None

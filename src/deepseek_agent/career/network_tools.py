@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from ..i18n import tr
 from ..tools import JsonObject, Tool, ToolEffect, ToolExecutionContext, ToolExecutionError
 from .privacy import check_outbound, outbound_preview
 
@@ -14,8 +15,7 @@ class CareerNetworkTool(Tool):
         self._tool = tool
         self.name = tool.name
         self.description = tool.description + (
-            " 求职模式每次联网均需确认。仅发送岗位、城市、技术栈等公开条件；"
-            "不要发送姓名、联系方式、完整简历或私人经历。敏感内容会被阻止。"
+            tr(" 求职模式每次联网均需确认。仅发送岗位、城市、技术栈等公开条件；不要发送姓名、联系方式、完整简历或私人经历。敏感内容会被阻止。")
         )
         self.parameters = deepcopy(tool.parameters)
         self.confirmation_description = "将查询/网页参数发给第三方服务，请核对下方完整内容。"
@@ -29,7 +29,7 @@ class CareerNetworkTool(Tool):
 
     def _validate(self, arguments: JsonObject) -> None:
         if set(arguments) - set(self.parameters.get("properties", {})):
-            raise ToolExecutionError("联网调用包含未知参数，请只提供工具声明的公开查询字段。")
+            raise ToolExecutionError(tr("联网调用包含未知参数，请只提供工具声明的公开查询字段。"))
         check_outbound(arguments)
         outbound_preview(arguments)
 

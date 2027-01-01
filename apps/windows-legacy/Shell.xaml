@@ -61,10 +61,12 @@
   <Border Name="Sidebar" Background="White" BorderBrush="#DDE8E5" BorderThickness="0,0,1,0" Width="225" Padding="16,20,16,14">
     <DockPanel>
       <StackPanel DockPanel.Dock="Bottom">
-        <Button Name="Update" Style="{StaticResource SideAction}" ToolTip="仅在点击后匿名检查 GitHub 官方稳定版">
+        <Button Name="Language" Content="{DynamicResource Switch}" ToolTip="{DynamicResource SwitchHelp}"
+                Background="#EAF5F0" Foreground="#106757" BorderBrush="#BCD7CF" Padding="10,5" Margin="0,6,0,3"/>
+        <Button Name="Update" Style="{StaticResource SideAction}" ToolTip="{DynamicResource CheckHelp}">
           <StackPanel Orientation="Horizontal">
             <Path Stroke="#387466" StrokeThickness="1.6" Margin="0,1,11,0" Data="M 15,6 A 7,7 0 1 0 14.5,12 M 10,6 L 15,6 15,1"/>
-            <TextBlock Text="检查更新"/>
+            <TextBlock Text="{DynamicResource CheckUpdates}"/>
           </StackPanel>
         </Button>
         <Button Name="About" Style="{StaticResource SideAction}">
@@ -72,7 +74,7 @@
             <Border Width="16" Height="16" BorderBrush="#387466" BorderThickness="1.5" CornerRadius="8" Margin="0,0,11,0">
               <TextBlock FontSize="11" Foreground="#387466" FontFamily="Segoe UI" FontWeight="Bold" TextAlignment="Center" Text="i"/>
             </Border>
-            <TextBlock Text="关于与卸载"/>
+            <TextBlock Text="{DynamicResource AboutLabel}"/>
           </StackPanel>
         </Button>
       </StackPanel>
@@ -81,39 +83,39 @@
           <StackPanel Orientation="Horizontal" Margin="3,0,0,0">
             <Image Name="Logo" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/>
             <StackPanel Margin="10,0,0,0">
-              <TextBlock Text="职行助手" FontSize="20" FontWeight="Bold"/>
-              <TextBlock Text="CareerTask Legacy" Style="{StaticResource Hint}"/>
+              <TextBlock Text="{DynamicResource Brand}" FontSize="20" FontWeight="Bold"/>
+              <TextBlock Text="{DynamicResource Edition}" Style="{StaticResource Hint}"/>
             </StackPanel>
           </StackPanel>
           <Border CornerRadius="6" Background="#EAF5F0" Padding="9,4" HorizontalAlignment="Left" Margin="3,11,0,18">
-            <TextBlock Name="Badge" Foreground="#106757" FontSize="12"/>
+            <TextBlock Name="Badge" TextWrapping="Wrap" Foreground="#106757" FontSize="12"/>
           </Border>
-          <Button Name="Reset" Content="＋  新对话" Foreground="#106757" BorderBrush="#BCD7CF" FontWeight="SemiBold" ToolTip="清空当前模式的内容，另一个模式不受影响"/>
-          <TextBlock Text="对话模式" Style="{StaticResource Hint}" Margin="6,19,0,6"/>
+          <Button Name="Reset" Content="{DynamicResource NewChat}" Foreground="#106757" BorderBrush="#BCD7CF" FontWeight="SemiBold" ToolTip="{DynamicResource NewHelp}"/>
+          <TextBlock Text="{DynamicResource Mode}" Style="{StaticResource Hint}" Margin="6,19,0,6"/>
           <Button Name="Career" Style="{StaticResource SideAction}">
             <StackPanel Orientation="Horizontal">
               <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Margin="0,1,11,0" Data="M 1,5 H 17 V 16 H 1 Z M 6,5 V 2 H 12 V 5 M 1,9 H 17 M 9,8 V 11"/>
-              <TextBlock Name="CareerLabel" Text="求职对话"/>
+              <TextBlock Name="CareerLabel"/>
             </StackPanel>
           </Button>
           <Button Name="General" Style="{StaticResource SideAction}" Margin="0,3,0,0">
             <StackPanel Orientation="Horizontal">
               <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Margin="0,1,11,0" Data="M 1,2 H 17 V 13 H 8 L 4,16 V 13 H 1 Z M 5,6 H 13 M 5,9 H 10"/>
-              <TextBlock Name="GeneralLabel" Text="通用对话"/>
+              <TextBlock Name="GeneralLabel"/>
             </StackPanel>
           </Button>
           <Border Height="1" Background="#E4EDE9" Margin="1,16"/>
           <DockPanel>
-            <Button Name="Forget" DockPanel.Dock="Right" FontSize="12" Padding="4,2" Style="{StaticResource SideAction}" Content="清除" ToolTip="从本次会话中清除密钥"/>
+            <Button Name="Forget" DockPanel.Dock="Right" FontSize="12" Padding="4,2" Style="{StaticResource SideAction}" Content="{DynamicResource Clear}" ToolTip="{DynamicResource ClearHelp}"/>
             <TextBlock Text="DeepSeek API Key" FontSize="13" VerticalAlignment="Center" FontWeight="SemiBold"/>
           </DockPanel>
           <Border BorderBrush="#CEE0DA" BorderThickness="1" CornerRadius="8" Margin="0,7,0,8" Padding="7,8">
             <Grid>
               <PasswordBox Name="Token" Padding="0" BorderThickness="0" Background="Transparent" MaxLength="256" AutomationProperties.Name="DeepSeek API Key" InputMethod.IsInputMethodEnabled="False"/>
-              <TextBlock Name="KeyPlaceholder" Text="在此粘贴密钥" Style="{StaticResource Hint}" Margin="2,0" IsHitTestVisible="False"/>
+              <TextBlock Name="KeyPlaceholder" Text="{DynamicResource KeyPlaceholder}" Style="{StaticResource Hint}" Margin="2,0" IsHitTestVisible="False"/>
             </Grid>
           </Border>
-          <TextBlock Text="仅本次运行使用，退出即清除。" Style="{StaticResource Hint}"/>
+          <TextBlock Text="{DynamicResource KeyHint}" Style="{StaticResource Hint}"/>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>
@@ -125,8 +127,8 @@
     <Border Background="White" BorderBrush="#DFEAE6" BorderThickness="0,0,0,1" Padding="22,13">
       <DockPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-          <Button Name="Copy" Content="复制回复" Margin="0,0,9,0" ToolTip="将最近的完整回复复制到剪贴板"/>
-          <Button Name="Read" Content="全屏阅读  F11"/>
+          <Button Name="Copy" Padding="9,8" Content="{DynamicResource CopyLabel}" Margin="0,0,9,0"/>
+          <Button Name="Read" Padding="9,8"/>
         </StackPanel>
         <StackPanel>
           <TextBlock Name="Heading" FontWeight="Bold" FontSize="18"/>
@@ -138,7 +140,7 @@
       <Grid Margin="24,18" MaxWidth="900">
         <StackPanel Name="Welcome" MaxWidth="520" VerticalAlignment="Center" Margin="0,6">
           <TextBlock Name="Hero" FontSize="25" Foreground="#124D41" FontWeight="Bold" TextWrapping="Wrap"/>
-          <TextBlock Text="选择一个起点，补充你的情况后再发送。" Foreground="#55756C" TextWrapping="Wrap" Margin="0,8,0,16"/>
+          <TextBlock Text="{DynamicResource StartHint}" Foreground="#55756C" TextWrapping="Wrap" Margin="0,8,0,16"/>
           <Button Name="Prompt0" Style="{StaticResource Suggestion}">
             <DockPanel><TextBlock DockPanel.Dock="Right" Text="→" Foreground="#207D69"/><TextBlock Name="Example0" TextWrapping="Wrap"/></DockPanel>
           </Button>
@@ -154,7 +156,7 @@
     </ScrollViewer>
     <StackPanel Grid.Row="2" Margin="22,0,22,12" MaxWidth="940">
       <DockPanel Margin="2,6,2,7">
-        <Button Name="Halt" DockPanel.Dock="Right" Content="停止" Visibility="Collapsed" Foreground="#A34627" BorderBrush="#E6BBA7" Padding="15,4" Margin="8,0,0,0"/>
+        <Button Name="Halt" DockPanel.Dock="Right" Content="{DynamicResource Stop}" Visibility="Collapsed" Foreground="#A34627" BorderBrush="#E6BBA7" Padding="15,4" Margin="8,0,0,0"/>
         <TextBlock Name="Status" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap" Foreground="#34675C"/>
       </DockPanel>
       <StackPanel Name="Composer">
@@ -163,16 +165,16 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid>
               <TextBox Name="Input" BorderThickness="0" Background="Transparent" Padding="0" Foreground="#172E2C" FontSize="15"
-                       TextWrapping="Wrap" AcceptsReturn="True" Height="68" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="输入问题"/>
+                       TextWrapping="Wrap" AcceptsReturn="True" Height="68" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Question}"/>
               <TextBlock Name="Placeholder" Foreground="#789188" IsHitTestVisible="False" TextWrapping="Wrap" Margin="3,0"/>
             </Grid>
             <DockPanel Grid.Row="1" Margin="2,7,0,0">
-              <Button Name="Send" Content="发送  ↑" Foreground="White" Background="#106757" BorderBrush="#106757" Padding="22,8" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+              <Button Name="Send" Content="{DynamicResource SendLabel}" Foreground="White" Background="#106757" BorderBrush="#106757" Padding="22,8" DockPanel.Dock="Right" FontWeight="SemiBold"/>
               <TextBlock Name="Counter" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
             </DockPanel>
           </Grid>
         </Border>
-        <TextBlock Text="发送时，问题和本模式近期对话将提交给 DeepSeek 官方接口，可能产生费用。请先去除敏感信息。" Style="{StaticResource Hint}" Margin="3,8,2,0"/>
+        <TextBlock Text="{DynamicResource Privacy}" Style="{StaticResource Hint}" Margin="3,8,2,0"/>
       </StackPanel>
     </StackPanel>
   </Grid>

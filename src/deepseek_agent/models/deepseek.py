@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from openai import OpenAI as Client
     from openai.types.chat import ChatCompletionChunk
 
+from ..i18n import tr
 from ..config import Settings
 from ..conversation import Message
 from .base import (
@@ -50,7 +51,7 @@ class _PendingToolCall:
         """合并一个工具调用增量，并拒绝互相冲突的调用标识。"""
         if tool_call.id:
             if self.call_id and self.call_id != tool_call.id:
-                raise ModelProtocolError("同一工具调用索引返回了不同的调用 ID。")
+                raise ModelProtocolError(tr("同一工具调用索引返回了不同的调用 ID。"))
             self.call_id = tool_call.id
         if tool_call.function:
             if tool_call.function.name:
@@ -62,7 +63,7 @@ class _PendingToolCall:
         """生成完整工具调用，并确保模型已经返回工具名称。"""
         name = "".join(self.name_parts)
         if not name:
-            raise ModelProtocolError(f"索引 {index} 的工具调用缺少工具名称。")
+            raise ModelProtocolError(tr("索引 {0} 的工具调用缺少工具名称。", index))
         return ToolCallRequest(
             id=self.call_id or f"tool_call_{index}",
             name=name,
@@ -93,7 +94,7 @@ class DeepSeekModel:
     def select_model(self, model_name: str) -> None:
         normalized_name = model_name.strip()
         if normalized_name not in self.available_models:
-            raise ValueError(f"不支持的模型：{normalized_name}")
+            raise ValueError(tr("不支持的模型：{0}", normalized_name))
         self._model_name = normalized_name
 
     def stream(
@@ -177,7 +178,7 @@ class DeepSeekModel:
 
             choice = chunk.choices[0]
             if finish_reasons and choice.delta and choice.delta.tool_calls:
-                raise ModelProtocolError("模型已结束响应，不能继续追加工具调用。")
+                raise ModelProtocolError(tr("模型已结束响应，不能继续追加工具调用。"))
             if choice.finish_reason:
                 finish_reasons.add(choice.finish_reason)
             delta = choice.delta
@@ -192,7 +193,7 @@ class DeepSeekModel:
             for tool_call in delta.tool_calls or ():
                 index = tool_call.index
                 if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-                    raise ModelProtocolError("工具调用分片缺少有效的非负索引。")
+                    raise ModelProtocolError(tr("工具调用分片缺少有效的非负索引。"))
                 pending_tool_calls.setdefault(index, _PendingToolCall()).append(
                     tool_call
                 )
@@ -200,17 +201,17 @@ class DeepSeekModel:
         unsupported_reasons = finish_reasons - {"stop", "tool_calls"}
         if unsupported_reasons:
             reasons = "、".join(sorted(unsupported_reasons))
-            raise ModelProtocolError(f"模型流式响应异常结束：{reasons}。")
+            raise ModelProtocolError(tr("模型流式响应异常结束：{0}。", reasons))
 
         if not pending_tool_calls:
             if "tool_calls" in finish_reasons:
-                raise ModelProtocolError("模型声明工具调用结束，但未返回任何调用。")
+                raise ModelProtocolError(tr("模型声明工具调用结束，但未返回任何调用。"))
             return
         if finish_reasons != {"tool_calls"}:
-            raise ModelProtocolError("工具调用缺少明确的 tool_calls 结束标记，已取消整批调用。")
+            raise ModelProtocolError(tr("工具调用缺少明确的 tool_calls 结束标记，已取消整批调用。"))
 
         # 先校验整批，避免后续调用损坏时已发出前面的请求。
         requests = [pending_tool_calls[i].build(i) for i in sorted(pending_tool_calls)]
         if len({request.id for request in requests}) != len(requests):
-            raise ModelProtocolError("不同工具调用索引返回了重复的调用 ID。")
+            raise ModelProtocolError(tr("不同工具调用索引返回了重复的调用 ID。"))
         yield from requests

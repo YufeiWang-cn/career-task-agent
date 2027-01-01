@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
+from ..i18n import load_language, tr, using_language
 from ..desktop_profile import DesktopProfile, ProfileError, data_directory, read_profile, save_profile
 from ..desktop_secrets import SecretError, protect_key, unprotect_key
 from ..developer_config import DeveloperConfig
@@ -33,7 +34,7 @@ def app_version() -> str:
     try:
         return version("deepseek-agent")
     except PackageNotFoundError:
-        return "源码版"
+        return tr("源码版")
 
 
 def build_window(
@@ -60,9 +61,9 @@ def self_check() -> None:
     from .viewer import DetailDialog
 
     if QApplication.platformName() != "offscreen" or not callable(PdfReader):
-        raise RuntimeError("缺少离屏检查依赖")
+        raise RuntimeError(tr("缺少离屏检查依赖"))
     if sys.platform == "win32" and unprotect_key(protect_key("offline")) != "offline":
-        raise RuntimeError("密钥保护不可用")
+        raise RuntimeError(tr("密钥保护不可用"))
     with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
         check_chat(Path(temp) / "sdk")
         directory = Path(temp) / "profile"
@@ -78,10 +79,10 @@ def self_check() -> None:
             save_profile(directory, profile)
             loaded = read_profile(directory)
             if loaded.mode != mode or loaded.developer != options:
-                raise RuntimeError("配置读取失败")
+                raise RuntimeError(tr("配置读取失败"))
             main = build_window(profile, directory, lambda _: None)
             dialogs = [SettingsDialog(main, profile, app_version(), lambda: None),
-                       DetailDialog(main, "离线", "1 + 1", language="python")]
+                       DetailDialog(main, tr("离线"), "1 + 1", language="python")]
             if mode == "career":
                 application = main.agent.career_application
                 dialogs.extend([CareerReportDialog(main, application, workspace),
@@ -91,11 +92,11 @@ def self_check() -> None:
             for widget in [main, *dialogs]:
                 widget.ensurePolished()
                 if widget.grab().isNull():
-                    raise RuntimeError("控件绘制失败")
+                    raise RuntimeError(tr("控件绘制失败"))
             main.agent.save_session()
             main.deleteLater()
         if "tkinter" in sys.modules or "deepseek_agent.web.server" in sys.modules:
-            raise RuntimeError("桌面入口意外加载其他前端")
+            raise RuntimeError(tr("桌面入口意外加载其他前端"))
 
 
 class Application:
@@ -107,13 +108,13 @@ class Application:
         try:
             profile = read_profile(self.directory)
         except SecretError as error:
-            QMessageBox.warning(None, "请重新配置密钥", str(error))
+            QMessageBox.warning(None, tr("请重新配置密钥"), str(error))
             profile = read_profile(self.directory, load_key=False)
         if profile.key:
             try:
                 profile.settings(self.directory)
             except (ProfileError, OSError):
-                QMessageBox.warning(None, "请更新设置", "密钥或工作区已不可用，请重新选择。")
+                QMessageBox.warning(None, tr("请更新设置"), tr("密钥或工作区已不可用，请重新选择。"))
             else:
                 self.show(build_window(profile, self.directory, self.edit))
                 return True
@@ -130,7 +131,7 @@ class Application:
             old.deleteLater()
         if window.agent.recovery_issues:
             warning = QMessageBox(window)
-            warning.setWindowTitle("请先核对上次任务")
+            warning.setWindowTitle(tr("请先核对上次任务"))
             warning.setText("\n".join(issue.message for issue in window.agent.recovery_issues[:5]))
             warning.exec()
             warning.deleteLater()
@@ -141,6 +142,7 @@ class Application:
     def configure(self, profile: DesktopProfile, parent: "WorkspaceWindow | None") -> bool:
         version_text = app_version()
         dialog = SettingsDialog(parent, profile, version_text, lambda: check_updates(dialog, version_text))
+        dialog.directory = self.directory
         conflict: SessionConflictError | None = None
         try:
             while dialog.exec() == QDialog.DialogCode.Accepted:
@@ -163,13 +165,13 @@ class Application:
                 except (ProfileError, SecretError) as error:
                     message = str(error)
                 except Exception:
-                    message = "无法保存会话或打开新工作区，请检查个人目录和工作区的访问权限。"
+                    message = tr("无法保存会话或打开新工作区，请检查个人目录和工作区的访问权限。")
                 else:
                     self.show(replacement)
                     return True
                 if replacement is not None:
                     replacement.deleteLater()
-                QMessageBox.warning(parent, "设置未保存", message)
+                QMessageBox.warning(parent, tr("设置未保存"), message)
         finally:
             dialog.deleteLater()
         if conflict is not None and parent is not None:
@@ -181,8 +183,10 @@ def main() -> int:
     check = sys.argv[1:] == ["--self-check"]
     if check:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    if not check:
+        load_language()
     app = QApplication([sys.argv[0]])
-    app.setApplicationName("职行助手")
+    app.setApplicationName(tr("职行助手"))
     apply_theme(app)
     icon = Path(__file__).resolve().parents[1] / "icon.ico"
     if not icon.exists():
@@ -191,7 +195,9 @@ def main() -> int:
         app.setWindowIcon(QIcon(str(icon)))
     if check:
         try:
-            self_check()
+            for language in ("zh", "en"):
+                with using_language(language):
+                    self_check()
         except Exception:
             if not getattr(sys, "frozen", False):
                 raise
@@ -202,9 +208,9 @@ def main() -> int:
         if controller.start():
             return app.exec()
     except (SecretError, ProfileError) as error:
-        QMessageBox.critical(None, "无法启动职行助手", str(error))
+        QMessageBox.critical(None, tr("无法启动职行助手"), str(error))
         return 1
     except Exception:
-        QMessageBox.critical(None, "无法启动职行助手", "请检查个人数据目录的访问权限或重新安装。")
+        QMessageBox.critical(None, tr("无法启动职行助手"), tr("请检查个人数据目录的访问权限或重新安装。"))
         return 1
     return 0

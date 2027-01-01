@@ -5,6 +5,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
+from ..i18n import tr
 from .editor import SyntaxText
 from .formatting import (
     _format_editor_content,
@@ -240,14 +241,14 @@ class MarkdownCodeCard:
         )
         count_label = tk.Label(
             toolbar,
-            text=f"{self._line_count} 行",
+            text=tr("{line_count} 行", line_count=self._line_count),
             background=EDITOR_TOOLBAR,
             foreground=EDITOR_MUTED,
             font=("Microsoft YaHei UI", 9),
         )
         self._copy_button = tk.Button(
             toolbar,
-            text="复制",
+            text=tr("复制"),
             command=self._copy,
             background="#FFFFFF",
             activebackground="#E7EBF1",
@@ -263,7 +264,7 @@ class MarkdownCodeCard:
         self._copy_button.pack(side="right", padx=9, pady=6)
         self._fullscreen_button = tk.Button(
             toolbar,
-            text="全屏查看",
+            text=tr("全屏查看"),
             command=self._open_fullscreen,
             background="#FFFFFF",
             activebackground="#E7EBF1",
@@ -345,7 +346,7 @@ class MarkdownCodeCard:
     def _copy(self) -> None:
         self.frame.clipboard_clear()
         self.frame.clipboard_append(self._content)
-        self._copy_button.configure(text="已复制")
+        self._copy_button.configure(text=tr("已复制"))
         if self._copy_reset_job is not None:
             self.frame.after_cancel(self._copy_reset_job)
         self._copy_reset_job = self.frame.after(1200, self._reset_copy_label)
@@ -353,7 +354,7 @@ class MarkdownCodeCard:
     def _reset_copy_label(self) -> None:
         self._copy_reset_job = None
         if self._copy_button.winfo_exists():
-            self._copy_button.configure(text="复制")
+            self._copy_button.configure(text=tr("复制"))
 
     def _schedule_height_sync(self) -> None:
         if self._height_job is not None or not self.frame.winfo_exists():

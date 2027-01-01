@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Iterator
 from uuid import uuid4
 
+from ..i18n import tr
 from ..career.domain import CareerDataError, Json
 from ..career.ports import CareerTransaction, Collection, ExportTarget
 
@@ -21,7 +22,7 @@ class SqliteCareerRepository:
         with self.connection() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, 1, 2, 3):
-                raise CareerDataError("求职数据库版本不受支持，请保留文件并升级程序。")
+                raise CareerDataError(tr("求职数据库版本不受支持，请保留文件并升级程序。"))
             if version == 3:
                 return
             if version == 2:
@@ -72,7 +73,7 @@ class SqliteCareerRepository:
         except (sqlite3.Error, OSError) as error:
             # 原库尚未修改；不把可能不完整的备份误标为可恢复文件。
             backup.unlink(missing_ok=True)
-            raise CareerDataError("升级前备份失败，数据库未升级，请检查磁盘空间和权限。") from error
+            raise CareerDataError(tr("升级前备份失败，数据库未升级，请检查磁盘空间和权限。")) from error
 
     @staticmethod
     def _migrate_v1(db: sqlite3.Connection) -> None:
@@ -113,7 +114,7 @@ class SqliteCareerRepository:
                 yield db
         except sqlite3.Error as error:
             raise CareerDataError(
-                "求职数据读取或保存失败；原数据库已保留，请检查文件和权限。"
+                tr("求职数据读取或保存失败；原数据库已保留，请检查文件和权限。")
             ) from error
         finally:
             if db is not None:

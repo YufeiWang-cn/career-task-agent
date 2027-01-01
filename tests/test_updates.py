@@ -110,7 +110,8 @@ class UpdateTests(unittest.TestCase):
             with self.assertRaisesRegex(UpdateError, "当前系统的安装包"):
                 check_update("0.1.0", platform=platform)
 
-    def test_architecture_specific_installer_requires_matching_name_and_download_url(self):
+    @patch("deepseek_agent.updates.libc_ver", return_value=("glibc", "2.39"))
+    def test_architecture_specific_installer_requires_matching_name_and_download_url(self, _libc):
         for system, machine, suffix in (
             ("darwin", "x86_64", "macos-x86_64.dmg"),
             ("darwin", "arm64", "macos-arm64.dmg"),

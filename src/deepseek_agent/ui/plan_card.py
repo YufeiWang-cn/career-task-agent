@@ -2,6 +2,7 @@
 
 import tkinter as tk
 
+from ..i18n import tr
 from ..planning import (
     PlanExecutionScope,
     PlanKind,
@@ -47,7 +48,7 @@ class PlanCard(tk.Frame):
         header.pack(fill="x")
         self._toggle_button = tk.Button(
             header,
-            text="▼  任务计划",
+            text=tr("▼  任务计划"),
             command=self.toggle,
             anchor="w",
             background="#F8FAFC",
@@ -85,9 +86,13 @@ class PlanCard(tk.Frame):
             text=("▼  " if self._expanded else "▶  ") + title
         )
         progress = (
-            f"共 {len(plan.steps)} 步"
+            tr("共 {count} 步", count=len(plan.steps))
             if plan.kind is PlanKind.PROPOSAL
-            else f"{plan.completed_count}/{len(plan.steps)} 已完成"
+            else tr(
+                "{completed_count}/{count} 已完成",
+                completed_count=plan.completed_count,
+                count=len(plan.steps),
+            )
         )
         self._progress.configure(text=progress)
         for child in self._body.winfo_children():
@@ -136,7 +141,7 @@ class PlanCard(tk.Frame):
             self._step_labels.append(label)
             tk.Label(
                 row,
-                text=status_text,
+                text=tr(status_text),
                 background=background,
                 foreground=color,
                 font=("Microsoft YaHei UI", 9),
@@ -149,7 +154,7 @@ class PlanCard(tk.Frame):
         title = (
             self._plan_title(self._plan)
             if self._plan is not None
-            else "执行计划"
+            else tr("执行计划")
         )
         self._toggle_button.configure(
             text=("▼  " if self._expanded else "▶  ") + title
@@ -163,10 +168,10 @@ class PlanCard(tk.Frame):
     def _plan_title(plan: TaskPlan) -> str:
         """返回包含用途和执行范围的计划卡片标题。"""
         if plan.kind is PlanKind.PROPOSAL:
-            return "规划方案"
+            return tr("规划方案")
         if plan.scope is PlanExecutionScope.SINGLE_STEP:
-            return "执行计划 · 单步"
-        return "执行计划 · 连续"
+            return tr("执行计划 · 单步")
+        return tr("执行计划 · 连续")
 
     def _resize_text(self, _event: tk.Event | None = None) -> None:
         """根据卡片宽度调整步骤文本的换行范围。"""

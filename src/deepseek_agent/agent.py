@@ -3,6 +3,7 @@
 import logging
 from typing import cast
 
+from .i18n import tr
 from .bootstrap import assemble_runtime
 from .career.service import CareerService
 from .career.application import CareerApplication
@@ -71,7 +72,7 @@ class Agent(AgentRuntime):
     @property
     def career_application(self) -> CareerApplication:
         if self._career is None:
-            raise ValueError("请使用 python main.py cli --career 或 AGENT_MODE=career 启动求职模式。")
+            raise ValueError(tr("请使用 python main.py cli --career 或 AGENT_MODE=career 启动求职模式。"))
         return self._career.application
 
     def career_snapshot(self) -> dict[str, object]:

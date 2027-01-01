@@ -4,6 +4,7 @@ import hashlib
 import os
 from uuid import uuid4
 
+from ..i18n import tr
 from ..career.domain import CareerDataError, Json
 from ..career.ports import ExportArtifact, ExportTarget
 from ..workspace import WorkspaceGuard, WorkspaceAccessError
@@ -42,7 +43,7 @@ class LocalReportExporter:
     def write_new(self, path: str, content: str) -> ExportArtifact:
         resolved, created, data = self._guard.prepare_text_write(path, content)
         if not created:
-            raise CareerDataError("目标文件已存在，请先核对导出记录；不会覆盖原文件。")
+            raise CareerDataError(tr("目标文件已存在，请先核对导出记录；不会覆盖原文件。"))
         temporary = resolved.with_name(f".{resolved.name}.{uuid4().hex}.tmp")
         try:
             with temporary.open("xb") as output:
@@ -53,11 +54,11 @@ class LocalReportExporter:
             # 不允许退回 exists()+replace()，否则检查后新出现的文件仍可能被覆盖。
             current, created, _ = self._guard.prepare_text_write(path, content)
             if current != resolved or not created:
-                raise CareerDataError("导出目标在写入前发生变化，未覆盖文件，请先核对。")
+                raise CareerDataError(tr("导出目标在写入前发生变化，未覆盖文件，请先核对。"))
             os.link(temporary, resolved)
         except OSError as error:
             raise WorkspaceAccessError(
-                "无法安全创建报告文件；不会退回覆盖写入，请核对导出记录。"
+                tr("无法安全创建报告文件；不会退回覆盖写入，请核对导出记录。")
             ) from error
         finally:
             try:

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from ..i18n import tr
 from ..workspace.guard import DEFAULT_BLOCKED_NAMES, DEFAULT_BLOCKED_PREFIXES
 from .base import ToolEffect, ToolExecutionError
 
@@ -49,7 +50,7 @@ class CommandExecutor:
             return "python"
         # 不从工作区或 PATH 自动选择未经用户指定的本地解释器。
         raise ToolExecutionError(
-            "独立版不提供本地 Python 解释器。请使用源码环境，或配置 Docker 隔离模式。"
+            tr("独立版不提供本地 Python 解释器。请使用源码环境，或配置 Docker 隔离模式。")
         )
 
     def preflight(self) -> None:
@@ -109,20 +110,19 @@ class DockerCommandExecutor(CommandExecutor):
         docker = shutil.which("docker")
         if docker is None:
             raise ToolExecutionError(
-                "容器隔离不可用：系统 PATH 中未找到 Docker。"
+                tr("容器隔离不可用：系统 PATH 中未找到 Docker。")
             )
         environment = self._docker_client_environment()
         self._run_preflight(
             [docker, "version", "--format", "{{.Server.Version}}"],
             environment,
-            "Docker 服务不可用，请先启动 Docker Desktop。",
+            tr("Docker 服务不可用，请先启动 Docker Desktop。"),
         )
         self._run_preflight(
             [docker, "image", "inspect", self._image],
             environment,
             (
-                f"隔离镜像不存在：{self._image}。请先显式拉取该镜像；"
-                "评测器不会自动联网下载。"
+                tr("隔离镜像不存在：{0}。请先显式拉取该镜像；评测器不会自动联网下载。", self._image)
             ),
         )
         self._docker = docker
@@ -141,17 +141,16 @@ class DockerCommandExecutor(CommandExecutor):
         del effect
         docker = self._docker
         if docker is None:  # pragma: no cover - 由 preflight 保证
-            raise ToolExecutionError("容器隔离初始化失败。")
+            raise ToolExecutionError(tr("容器隔离初始化失败。"))
 
         executable = Path(argv[0]).name.lower().removesuffix(".exe")
         if executable == "git":
             raise ToolExecutionError(
-                "容器隔离模式不执行 Git 命令；请使用文件工具，"
-                "或由用户在可信环境中手动执行 Git。"
+                tr("容器隔离模式不执行 Git 命令；请使用文件工具，或由用户在可信环境中手动执行 Git。")
             )
         if not executable.startswith("python"):
             raise ToolExecutionError(
-                "容器隔离模式当前只支持 Python 命令和只读 Git 查询。"
+                tr("容器隔离模式当前只支持 Python 命令和只读 Git 查询。")
             )
 
         workspace = workspace.resolve(strict=True)
@@ -159,7 +158,7 @@ class DockerCommandExecutor(CommandExecutor):
         try:
             relative_cwd = cwd.relative_to(workspace)
         except ValueError as error:
-            raise ToolExecutionError("容器工作目录位于工作区之外。") from error
+            raise ToolExecutionError(tr("容器工作目录位于工作区之外。")) from error
         staging_directory = Path(
             tempfile.mkdtemp(prefix="deepseek-agent-command-")
         )
@@ -173,10 +172,10 @@ class DockerCommandExecutor(CommandExecutor):
             )
         except (OSError, ValueError) as error:
             self._remove_staging_directory(staging_directory)
-            raise ToolExecutionError(f"无法准备隔离工作区副本：{error}") from error
+            raise ToolExecutionError(tr("无法准备隔离工作区副本：{0}", error)) from error
         if "," in str(sandbox_workspace):
             self._remove_staging_directory(staging_directory)
-            raise ToolExecutionError("Docker 隔离暂不支持路径中包含逗号的工作区。")
+            raise ToolExecutionError(tr("Docker 隔离暂不支持路径中包含逗号的工作区。"))
 
         container_name = f"deepseek-agent-{uuid4().hex}"
         mount = f"type=bind,source={sandbox_workspace},target=/workspace"
@@ -269,14 +268,14 @@ class DockerCommandExecutor(CommandExecutor):
                     )
                     if listed.returncode != 0 or (listed.stdout or b"").strip():
                         raise ToolExecutionError(
-                            "无法确认隔离容器已经终止，命令结果状态未知。",
+                            tr("无法确认隔离容器已经终止，命令结果状态未知。"),
                             side_effect_possible=True,
                         )
             except ToolExecutionError:
                 raise
             except (OSError, subprocess.SubprocessError) as error:
                 raise ToolExecutionError(
-                    "无法确认隔离容器已经终止，命令结果状态未知。",
+                    tr("无法确认隔离容器已经终止，命令结果状态未知。"),
                     side_effect_possible=True,
                 ) from error
         if command.staging_directory is not None:
@@ -330,7 +329,7 @@ class DockerCommandExecutor(CommandExecutor):
             or value.startswith("-")
             or any(character.isspace() or ord(character) < 32 for character in value)
         ):
-            raise ValueError("Docker 隔离镜像名称无效。")
+            raise ValueError(tr("Docker 隔离镜像名称无效。"))
         return value
 
     @classmethod
@@ -385,7 +384,7 @@ def build_command_executor(
         return LocalCommandExecutor()
     if mode == DOCKER_EXECUTION_MODE:
         return DockerCommandExecutor(image)
-    raise ValueError(f"不支持的命令执行模式：{mode}")
+    raise ValueError(tr("不支持的命令执行模式：{0}", mode))
 
 
 __all__ = [

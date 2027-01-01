@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..agent import Agent
 from ..presentation.inspector import snapshot
 from .viewer import DetailDialog
@@ -31,7 +32,7 @@ class InspectorDialog(QDialog):
         super().__init__(parent)
         report = snapshot(agent)
         self._definitions = report.definitions
-        self.setWindowTitle("开发者检查器")
+        self.setWindowTitle(tr("开发者检查器"))
         self.resize(930, 690)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -46,10 +47,10 @@ class InspectorDialog(QDialog):
         )
         layout.addWidget(self.summary)
         if report.steps:
-            layout.addWidget(QLabel(f"当前会话上一轮工具记录（{len(report.steps)}）"))
+            layout.addWidget(QLabel(tr("当前会话上一轮工具记录（{0}）", len(report.steps))))
         self.trace = QTreeWidget()
         self.trace.setRootIsDecorated(False)
-        self.trace.setHeaderLabels(["顺序", "工具", "状态"])
+        self.trace.setHeaderLabels([tr("顺序"), tr("工具"), tr("状态")])
         header = self.trace.header()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -61,9 +62,9 @@ class InspectorDialog(QDialog):
         layout.addWidget(self.trace, 1)
 
         tools = QHBoxLayout()
-        tools.addWidget(QLabel(f"已注册工具（{len(self._definitions)}）"))
+        tools.addWidget(QLabel(tr("已注册工具（{0}）", len(self._definitions))))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索工具名或参数名")
+        self.search.setPlaceholderText(tr("搜索工具名或参数名"))
         self.search.setClearButtonEnabled(True)
         tools.addWidget(self.search, 1)
         layout.addLayout(tools)
@@ -80,12 +81,12 @@ class InspectorDialog(QDialog):
         layout.addWidget(split, 2)
 
         actions = QHBoxLayout()
-        actions.addWidget(QLabel("仅显示参数结构，隐藏调用内容及默认值。"))
+        actions.addWidget(QLabel(tr("仅显示参数结构，隐藏调用内容及默认值。")))
         actions.addStretch()
-        self.copy_button = QPushButton("复制 JSON")
-        self.view_button = QPushButton("全屏查看  F11")
+        self.copy_button = QPushButton(tr("复制 JSON"))
+        self.view_button = QPushButton(tr("全屏查看  F11"))
         self.view_button.setProperty("primary", True)
-        close_button = QPushButton("关闭  Esc")
+        close_button = QPushButton(tr("关闭  Esc"))
         for button in (self.copy_button, self.view_button, close_button):
             button.setAutoDefault(False)
             actions.addWidget(button)
@@ -120,7 +121,7 @@ class InspectorDialog(QDialog):
 
     def _select(self, name: str) -> None:
         definition = self._definitions.get(name, "")
-        empty = "没有匹配的工具。" if self._definitions else "当前没有注册工具。"
+        empty = tr("没有匹配的工具。") if self._definitions else tr("当前没有注册工具。")
         self.schema.setPlainText(definition or empty)
         # 快照对未提供 schema 的工具返回一条提示，不把它当作 JSON。
         self._source = definition if definition.startswith("{") else ""
@@ -134,7 +135,7 @@ class InspectorDialog(QDialog):
     def _fullscreen(self) -> None:
         if not self._source:
             return
-        dialog = DetailDialog(self, "工具参数结构", self._source, language="json")
+        dialog = DetailDialog(self, tr("工具参数结构"), self._source, language="json")
         try:
             dialog.showFullScreen()
             dialog.exec()

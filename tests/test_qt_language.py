@@ -1,0 +1,96 @@
+"""Language switching in real offscreen Qt forms and the desktop workspace."""
+
+from test_qt_window import TextDelta, WorkspaceCase
+
+from PySide6.QtWidgets import QAbstractButton, QLabel
+
+from deepseek_agent.desktop.settings import SettingsDialog
+from deepseek_agent.i18n import get_language, load_language, set_language
+
+
+class WorkspaceLanguageTests(WorkspaceCase):
+    mode = "career"
+    developer = True
+
+    def setUp(self):
+        self.addCleanup(set_language, get_language(), persist=False)
+        super().setUp()
+
+    def check_controls(self, host, language_button):
+        self.app.processEvents()
+        self.assertFalse(host.grab().isNull())
+        for control in host.findChildren(QAbstractButton) + host.findChildren(QLabel):
+            if control is language_button or not control.isVisibleTo(host):
+                continue
+            self.assertNotRegex(control.text(), r"[一-鿿]")
+            self.assertNotRegex(control.toolTip(), r"[一-鿿]")
+            if isinstance(control, QAbstractButton) and control.text():
+                self.assertGreaterEqual(control.width(), control.minimumSizeHint().width(),
+                                        control.text())
+
+    def test_first_run_keeps_unsaved_inputs_in_both_languages(self):
+        dialog = SettingsDialog(None, self.win.profile, "0.3.0", lambda: None)
+        self.addCleanup(dialog.deleteLater)
+        dialog.directory = self.win.directory
+        dialog.key.setText("mock-key")
+        dialog.folder.setText(" D:/测试 文件夹 ")
+        dialog.instructions.setPlainText(" 保留原文 {0} ")
+        dialog.general.setChecked(True)
+        dialog.tools.setCurrentIndex(1)
+        dialog.show()
+        dialog.language_button.click()
+        self.assertEqual(load_language(self.win.directory), "en")
+        self.assertEqual(dialog.save.text(), "Open workspace")
+        for width in (410, 620):
+            dialog.resize(width, 535)
+            self.check_controls(dialog, dialog.language_button)
+        dialog.language_button.click()
+        self.assertEqual(load_language(self.win.directory), "zh")
+        self.assertEqual(dialog.key.text(), "mock-key")
+        self.assertEqual(dialog.folder.text(), " D:/测试 文件夹 ")
+        self.assertEqual(dialog.instructions.toPlainText(), " 保留原文 {0} ")
+        self.assertEqual(dialog.tools.currentIndex(), 1)
+        self.assertTrue(dialog.general.isChecked())
+        dialog.reject()
+
+    def test_english_workspace_preserves_mixed_language_input_and_response(self):
+        self.win.language_button.click()
+        original = "请用中文回答。Keep {0} exactly as is."
+        reply = "已接受 · original {0}"
+        self.model.responses.append((TextDelta(reply),))
+        self.send(original)
+        self.finish()
+        self.assertEqual(self.model.requests[-1]["content"], original)
+        self.assertIn(reply, self.win.log.toPlainText())
+        self.assertIn("CareerTask", self.win.log.toPlainText())
+        self.win.language_button.click()
+        self.assertIn(reply, self.win.log.toPlainText())
+        self.assertIn(original, self.win.log.toPlainText())
+        self.assertEqual(len(self.model.requests), 1)
+
+    def test_switch_keeps_active_and_queued_drafts_without_model_calls(self):
+        window = self.win
+        window.prompt.setPlainText("  已接受 {0}\nunchanged ")
+        window.sidebar.search.setText("abc")
+        window.drafts.store(window.current_id, "求职报告")
+        draft_queue = window.drafts
+        agent = window.agent
+        window.language_button.click()
+        self.assertEqual(get_language(), "en")
+        self.assertEqual(window.submit.text(), "Send   ↗")
+        self.assertEqual(window.sidebar.search.text(), "abc")
+        self.assertEqual(window.prompt.toPlainText(), "  已接受 {0}\nunchanged ")
+        self.assertIs(window.drafts, draft_queue)
+        self.assertIs(window.agent, agent)
+        self.assertEqual(window.drafts.count(), 1)
+        for width in (850, 1190):
+            window.resize(width, 680)
+            self.check_controls(window, window.language_button)
+        window.lock(True)
+        self.assertFalse(window.language_button.isEnabled())
+        window.lock(False)
+        window.language_button.click()
+        self.assertEqual(window.submit.text(), "发送   ↗")
+        self.assertEqual(window.prompt.toPlainText(), "  已接受 {0}\nunchanged ")
+        self.assertEqual(window.drafts.count(), 1)
+        self.assertFalse(self.model.requests)

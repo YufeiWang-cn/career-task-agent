@@ -24,6 +24,77 @@ RUNNER = {
 
 
 class PackageTests(unittest.TestCase):
+    def test_jammy_controls_and_runner_packages_resolve_the_same_runtime(self) -> None:
+        for arch in build.ARCHES:
+            control = build.control("1.2.3", arch, 100, baseline="22.04")
+            self.assertIn("libc6 (>= 2.35)", control)
+            self.assertIn("职行助手", control)
+            native = build.runtime_packages("22.04")
+            self.assertIn("libc6", native)
+            for package in ("libssl3", "libglib2.0-0", "libgtk-3-0"):
+                self.assertIn(f"{package} | {package}t64", control)
+                self.assertIn(package, native)
+                self.assertNotIn(package + "t64", native)
+                self.assertIn(package + "t64", build.runtime_packages("24.04"))
+
+    def test_only_the_supplemental_arm_build_can_use_the_older_qt(self) -> None:
+        self.assertEqual(
+            build.package_filename("1.2.3", "arm64", "22.04"),
+            "CareerTask-1.2.3-linux-jammy-arm64.deb",
+        )
+        for arch in build.ARCHES:
+            for baseline, libc in build.BASELINES.items():
+                expected = "6.8.0.2" if (arch, baseline) == ("arm64", "22.04") else "6.10.3"
+                if expected == "6.10.3":
+                    self.assertEqual(
+                        build.package_filename("1.2.3", arch, baseline),
+                        f"CareerTask-1.2.3-linux-{arch}.deb",
+                    )
+                with (
+                    self.subTest(arch=arch, baseline=baseline),
+                    patch.object(sys, "platform", "linux"),
+                    patch.object(build.platform, "machine", return_value=build.ARCHES[arch][0]),
+                    patch.object(build.os, "geteuid", create=True, return_value=1000),
+                    patch.object(build.os, "confstr", create=True, return_value=f"glibc {libc}") as glibc,
+                    patch.object(build, "output", return_value=arch),
+                    patch.object(build.metadata, "version") as version,
+                ):
+                    version.side_effect = ["6.22.3", expected, expected]
+                    build.check_host(arch, baseline)
+                    version.side_effect = ["6.22.3", "6.8.0.2" if expected == "6.10.3" else "6.10.3"]
+                    with self.assertRaisesRegex(RuntimeError, "PySide6"):
+                        build.check_host(arch, baseline)
+                    glibc.return_value = "glibc 2.41"
+                    with self.assertRaisesRegex(RuntimeError, "glibc"):
+                        build.check_host(arch, baseline)
+
+    def test_supplemental_notices_use_actual_binding_and_qt_source_names(self) -> None:
+        path = build.HERE.parent / "notices.py"
+        spec = importlib.util.spec_from_file_location("packaging_notices", path)
+        assert spec and spec.loader
+        notices = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(notices)
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(sys, "platform", "linux"),
+            patch.object(build.platform, "machine", return_value="aarch64") as machine,
+            patch.object(build.metadata, "version", return_value="6.8.0.2"),
+        ):
+            stage = Path(temp)
+            (stage / "_internal").mkdir()
+            for name in ("Core", "Gui", "Widgets", "WaylandClient"):
+                (stage / f"_internal/libQt6{name}.so.6").touch()
+            text = notices._qt_notices(stage, True, jammy_arm64=True)
+            self.assertIn("PySide6-6.8.0.2-src/pyside-setup-everywhere-src-6.8.0.tar.xz", text)
+            self.assertIn("/6.8/6.8.0/submodules/qtwayland-everywhere-src-6.8.0.tar.xz", text)
+            with self.assertRaisesRegex(ValueError, "6.10.3"):
+                notices._qt_notices(stage, True)
+            machine.return_value = "x86_64"
+            with self.assertRaisesRegex(ValueError, "ARM64 Linux"):
+                notices._qt_notices(stage, True, jammy_arm64=True)
+        license_file = build.HERE / f"Qt-Third-Party-{notices.JAMMY_QT}.txt"
+        self.assertIn("qtbase-everywhere-src-6.8.0.tar.xz", license_file.read_text(encoding="utf-8"))
+
     def test_control_and_menu_match_the_payload(self) -> None:
         release = build.version()
         for arch in ("amd64", "arm64"):
@@ -38,6 +109,8 @@ class PackageTests(unittest.TestCase):
         self.assertIn(f"Exec=/{build.APP.as_posix()}/CareerTask", menu)
         self.assertIn(f"Icon={build.ICON.stem}", menu)
         self.assertIn("Terminal=false", menu)
+        self.assertIn("Name=CareerTask Agent", menu)
+        self.assertIn("Name[zh]=职行助手", menu)
         icon = ElementTree.parse(build.HERE / build.ICON.name)
         self.assertEqual(icon.getroot().tag, "{http://www.w3.org/2000/svg}svg")
 
@@ -66,6 +139,21 @@ class PackageTests(unittest.TestCase):
 
 
 class QtPluginTests(unittest.TestCase):
+    def test_only_the_webp6_decoder_is_incompatible_with_jammy(self) -> None:
+        hook = build.HERE / "hooks/hook-PySide6.QtGui.py"
+        webp = ("/qt/libqwebp.so", "PySide6/Qt/plugins/imageformats")
+        for soname in ("libwebp.so.6", "libwebp.so.7", "libwebp.so.60"):
+            qt = Mock()
+            qt.add_qt6_dependencies.return_value = ([], [webp], [])
+            report = f" 0x1 (NEEDED) Shared library: [{soname}]\n"
+            with (
+                self.subTest(soname=soname),
+                patch.dict(sys.modules, {"PyInstaller.utils.hooks.qt": qt}),
+                patch.object(build.subprocess, "check_output", return_value=report),
+            ):
+                collected = runpy.run_path(str(hook))
+                self.assertEqual(collected["binaries"], [] if soname == "libwebp.so.6" else [webp])
+
     def test_hook_skips_only_the_tiff_plugin_linked_to_the_older_abi(self) -> None:
         hook = build.HERE / "hooks/hook-PySide6.QtGui.py"
         target = "PySide6/Qt/plugins/imageformats"

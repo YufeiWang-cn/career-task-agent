@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .i18n import tr
 from .career.domain import PROFILE_ID_PATTERN
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +100,7 @@ def _read_log_level() -> str:
     """读取标准日志级别，并拒绝 logging 不识别的自定义值。"""
     value = os.getenv("AGENT_LOG_LEVEL", DEFAULT_LOG_LEVEL).strip().upper()
     if value not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
-        raise RuntimeError("AGENT_LOG_LEVEL 是无效的日志级别。")
+        raise RuntimeError(tr("AGENT_LOG_LEVEL 是无效的日志级别。"))
     return value
 
 
@@ -111,7 +112,7 @@ def _read_command_execution_mode() -> str:
     ).strip().lower()
     if value not in SUPPORTED_COMMAND_EXECUTION_MODES:
         choices = "、".join(sorted(SUPPORTED_COMMAND_EXECUTION_MODES))
-        raise RuntimeError(f"AGENT_COMMAND_EXECUTION_MODE 只能是：{choices}。")
+        raise RuntimeError(tr("AGENT_COMMAND_EXECUTION_MODE 只能是：{0}。", choices))
     return value
 
 
@@ -124,7 +125,7 @@ def _read_web_search_scope() -> str:
     if value not in SUPPORTED_WEB_SEARCH_SCOPES:
         choices = "、".join(sorted(SUPPORTED_WEB_SEARCH_SCOPES))
         raise RuntimeError(
-            f"AGENT_WEB_SEARCH_DEFAULT_SCOPE 只能是：{choices}。"
+            tr("AGENT_WEB_SEARCH_DEFAULT_SCOPE 只能是：{0}。", choices)
         )
     return value
 
@@ -137,7 +138,7 @@ def _read_web_page_extract_depth() -> str:
     ).strip().lower()
     if value not in SUPPORTED_WEB_PAGE_EXTRACT_DEPTHS:
         raise RuntimeError(
-            "AGENT_WEB_PAGE_EXTRACT_DEPTH 只能是 basic 或 advanced。"
+            tr("AGENT_WEB_PAGE_EXTRACT_DEPTH 只能是 basic 或 advanced。")
         )
     return value
 
@@ -153,15 +154,14 @@ def _read_web_search_domains(name: str) -> tuple[str, ...]:
         domain = raw_domain.strip().casefold().removeprefix("www.")
         if not WEB_SEARCH_DOMAIN_PATTERN.fullmatch(domain):
             raise RuntimeError(
-                f"{name} 包含无效域名：{raw_domain!r}；"
-                "只填写域名，不要包含协议、路径或通配符。"
+                tr("{0} 包含无效域名：{1!r}；只填写域名，不要包含协议、路径或通配符。", name, raw_domain)
             )
         if domain not in seen:
             values.append(domain)
             seen.add(domain)
     if len(values) > MAX_WEB_SEARCH_DOMAINS:
         raise RuntimeError(
-            f"{name} 最多配置 {MAX_WEB_SEARCH_DOMAINS} 个域名。"
+            tr("{0} 最多配置 {1} 个域名。", name, MAX_WEB_SEARCH_DOMAINS)
         )
     return tuple(values)
 
@@ -174,9 +174,9 @@ def _resolve_workspace_root() -> Path:
     try:
         resolved = workspace_root.resolve(strict=True)
     except OSError as error:
-        raise RuntimeError(f"AGENT_WORKSPACE 不可用：{workspace_root}") from error
+        raise RuntimeError(tr("AGENT_WORKSPACE 不可用：{0}", workspace_root)) from error
     if not resolved.is_dir():
-        raise RuntimeError(f"AGENT_WORKSPACE 不是文件夹：{resolved}")
+        raise RuntimeError(tr("AGENT_WORKSPACE 不是文件夹：{0}", resolved))
     return resolved
 
 
@@ -248,13 +248,13 @@ class Settings:
             ("DEEPSEEK_MAX_OUTPUT_TOKENS", self.max_output_tokens),
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                raise ValueError(f"{name} 必须是正整数。")
+                raise ValueError(tr("{0} 必须是正整数。", name))
         if self.tool_mode not in {"all", "search"}:
-            raise ValueError("AGENT_TOOL_MODE 只能是 all 或 search。")
+            raise ValueError(tr("AGENT_TOOL_MODE 只能是 all 或 search。"))
         if self.agent_mode not in {"general", "career"}:
-            raise ValueError("AGENT_MODE 只能是 general 或 career。")
+            raise ValueError(tr("AGENT_MODE 只能是 general 或 career。"))
         if not PROFILE_ID_PATTERN.fullmatch(self.career_profile_id):
-            raise ValueError("AGENT_CAREER_PROFILE_ID 只能包含 1 到 64 个英文字母、数字、下划线或短横线。")
+            raise ValueError(tr("AGENT_CAREER_PROFILE_ID 只能包含 1 到 64 个英文字母、数字、下划线或短横线。"))
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -264,148 +264,143 @@ class Settings:
         api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
         if not api_key or api_key.lower() in API_KEY_PLACEHOLDERS:
             raise RuntimeError(
-                "请复制 .env.example 为 .env，并将 DEEPSEEK_API_KEY 的占位值"
-                "替换为自己的真实 API Key。"
+                tr("请复制 .env.example 为 .env，并将 DEEPSEEK_API_KEY 的占位值替换为自己的真实 API Key。")
             )
 
         max_context_tokens = _read_int_env(
             "DEEPSEEK_MAX_CONTEXT_TOKENS",
             DEFAULT_MAX_CONTEXT_TOKENS,
             minimum=1,
-            error_message="DEEPSEEK_MAX_CONTEXT_TOKENS 必须是正整数。",
+            error_message=tr("DEEPSEEK_MAX_CONTEXT_TOKENS 必须是正整数。"),
         )
         request_timeout = _read_float_env(
             "DEEPSEEK_REQUEST_TIMEOUT",
             DEFAULT_REQUEST_TIMEOUT,
             minimum=0,
             allow_minimum=False,
-            error_message="DEEPSEEK_REQUEST_TIMEOUT 必须大于 0。",
+            error_message=tr("DEEPSEEK_REQUEST_TIMEOUT 必须大于 0。"),
         )
         max_retries = _read_int_env(
             "DEEPSEEK_MAX_RETRIES",
             DEFAULT_MAX_RETRIES,
             minimum=0,
-            error_message="DEEPSEEK_MAX_RETRIES 不能小于 0。",
+            error_message=tr("DEEPSEEK_MAX_RETRIES 不能小于 0。"),
         )
         retry_base_delay = _read_float_env(
             "DEEPSEEK_RETRY_BASE_DELAY",
             DEFAULT_RETRY_BASE_DELAY,
             minimum=0,
             allow_minimum=True,
-            error_message="DEEPSEEK_RETRY_BASE_DELAY 不能小于 0。",
+            error_message=tr("DEEPSEEK_RETRY_BASE_DELAY 不能小于 0。"),
         )
         max_file_size = _read_int_env(
             "AGENT_MAX_FILE_SIZE",
             DEFAULT_MAX_FILE_SIZE,
             minimum=1,
-            error_message="AGENT_MAX_FILE_SIZE 必须是正整数。",
+            error_message=tr("AGENT_MAX_FILE_SIZE 必须是正整数。"),
         )
         command_timeout = _read_float_env(
             "AGENT_COMMAND_TIMEOUT",
             DEFAULT_COMMAND_TIMEOUT,
             minimum=0,
             allow_minimum=False,
-            error_message="AGENT_COMMAND_TIMEOUT 必须大于 0。",
+            error_message=tr("AGENT_COMMAND_TIMEOUT 必须大于 0。"),
         )
         max_command_output = _read_int_env(
             "AGENT_MAX_COMMAND_OUTPUT",
             DEFAULT_MAX_COMMAND_OUTPUT,
             minimum=1,
-            error_message="AGENT_MAX_COMMAND_OUTPUT 必须是正整数。",
+            error_message=tr("AGENT_MAX_COMMAND_OUTPUT 必须是正整数。"),
         )
         max_agent_steps = _read_int_env(
             "AGENT_MAX_STEPS",
             DEFAULT_MAX_AGENT_STEPS,
             minimum=1,
-            error_message="AGENT_MAX_STEPS 必须是正整数。",
+            error_message=tr("AGENT_MAX_STEPS 必须是正整数。"),
         )
         max_finalization_steps = _read_int_env(
             "AGENT_MAX_FINALIZATION_STEPS",
             DEFAULT_MAX_FINALIZATION_STEPS,
             minimum=0,
-            error_message="AGENT_MAX_FINALIZATION_STEPS 不能小于 0。",
+            error_message=tr("AGENT_MAX_FINALIZATION_STEPS 不能小于 0。"),
         )
         command_container_image = os.getenv(
             "AGENT_COMMAND_CONTAINER_IMAGE",
             DEFAULT_COMMAND_CONTAINER_IMAGE,
         ).strip()
         if not command_container_image:
-            raise RuntimeError("AGENT_COMMAND_CONTAINER_IMAGE 不能为空。")
+            raise RuntimeError(tr("AGENT_COMMAND_CONTAINER_IMAGE 不能为空。"))
         tavily_api_key = os.getenv("TAVILY_API_KEY", "").strip() or None
         if (
             tavily_api_key is not None
             and tavily_api_key.lower() in TAVILY_API_KEY_PLACEHOLDERS
         ):
             raise RuntimeError(
-                "请将 TAVILY_API_KEY 的占位值替换为自己的真实 Tavily API Key，"
-                "或者删除该配置以禁用联网搜索。"
+                tr("请将 TAVILY_API_KEY 的占位值替换为自己的真实 Tavily API Key，或者删除该配置以禁用联网搜索。")
             )
         web_search_timeout = _read_float_env(
             "AGENT_WEB_SEARCH_TIMEOUT",
             DEFAULT_WEB_SEARCH_TIMEOUT,
             minimum=0,
             allow_minimum=False,
-            error_message="AGENT_WEB_SEARCH_TIMEOUT 必须大于 0。",
+            error_message=tr("AGENT_WEB_SEARCH_TIMEOUT 必须大于 0。"),
         )
         web_search_max_results = _read_int_env(
             "AGENT_WEB_SEARCH_MAX_RESULTS",
             DEFAULT_WEB_SEARCH_MAX_RESULTS,
             minimum=1,
-            error_message="AGENT_WEB_SEARCH_MAX_RESULTS 必须是正整数。",
+            error_message=tr("AGENT_WEB_SEARCH_MAX_RESULTS 必须是正整数。"),
         )
         if web_search_max_results > MAX_WEB_SEARCH_RESULTS:
             raise RuntimeError(
-                f"AGENT_WEB_SEARCH_MAX_RESULTS 不能大于 {MAX_WEB_SEARCH_RESULTS}。"
+                tr("AGENT_WEB_SEARCH_MAX_RESULTS 不能大于 {0}。", MAX_WEB_SEARCH_RESULTS)
             )
         web_search_min_score = _read_float_env(
             "AGENT_WEB_SEARCH_MIN_SCORE",
             DEFAULT_WEB_SEARCH_MIN_SCORE,
             minimum=0,
             allow_minimum=True,
-            error_message="AGENT_WEB_SEARCH_MIN_SCORE 必须是 0 到 1 之间的数字。",
+            error_message=tr("AGENT_WEB_SEARCH_MIN_SCORE 必须是 0 到 1 之间的数字。"),
         )
         if not math.isfinite(web_search_min_score) or web_search_min_score > 1:
             raise RuntimeError(
-                "AGENT_WEB_SEARCH_MIN_SCORE 必须是 0 到 1 之间的数字。"
+                tr("AGENT_WEB_SEARCH_MIN_SCORE 必须是 0 到 1 之间的数字。")
             )
         web_search_auto_calls_per_turn = _read_int_env(
             "AGENT_WEB_SEARCH_AUTO_CALLS_PER_TURN",
             DEFAULT_WEB_SEARCH_AUTO_CALLS_PER_TURN,
             minimum=0,
             error_message=(
-                "AGENT_WEB_SEARCH_AUTO_CALLS_PER_TURN 不能小于 0。"
+                tr("AGENT_WEB_SEARCH_AUTO_CALLS_PER_TURN 不能小于 0。")
             ),
         )
         if web_search_auto_calls_per_turn > MAX_WEB_SEARCH_AUTO_CALLS_PER_TURN:
             raise RuntimeError(
-                "AGENT_WEB_SEARCH_AUTO_CALLS_PER_TURN 不能大于 "
-                f"{MAX_WEB_SEARCH_AUTO_CALLS_PER_TURN}。"
+                tr("AGENT_WEB_SEARCH_AUTO_CALLS_PER_TURN 不能大于 {0}。", MAX_WEB_SEARCH_AUTO_CALLS_PER_TURN)
             )
         web_search_domestic_results = _read_int_env(
             "AGENT_WEB_SEARCH_DOMESTIC_RESULTS",
             DEFAULT_WEB_SEARCH_DOMESTIC_RESULTS,
             minimum=1,
             error_message=(
-                "AGENT_WEB_SEARCH_DOMESTIC_RESULTS 必须是正整数。"
+                tr("AGENT_WEB_SEARCH_DOMESTIC_RESULTS 必须是正整数。")
             ),
         )
         if web_search_domestic_results > MAX_WEB_SEARCH_RESULTS:
             raise RuntimeError(
-                "AGENT_WEB_SEARCH_DOMESTIC_RESULTS 不能大于 "
-                f"{MAX_WEB_SEARCH_RESULTS}。"
+                tr("AGENT_WEB_SEARCH_DOMESTIC_RESULTS 不能大于 {0}。", MAX_WEB_SEARCH_RESULTS)
             )
         web_search_international_results = _read_int_env(
             "AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS",
             DEFAULT_WEB_SEARCH_INTERNATIONAL_RESULTS,
             minimum=1,
             error_message=(
-                "AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS 必须是正整数。"
+                tr("AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS 必须是正整数。")
             ),
         )
         if web_search_international_results > MAX_WEB_SEARCH_RESULTS:
             raise RuntimeError(
-                "AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS 不能大于 "
-                f"{MAX_WEB_SEARCH_RESULTS}。"
+                tr("AGENT_WEB_SEARCH_INTERNATIONAL_RESULTS 不能大于 {0}。", MAX_WEB_SEARCH_RESULTS)
             )
         web_search_domestic_domains = _read_web_search_domains(
             "AGENT_WEB_SEARCH_DOMESTIC_DOMAINS"
@@ -423,59 +418,54 @@ class Settings:
         if conflicting_search_domains:
             conflicts = "、".join(sorted(conflicting_search_domains))
             raise RuntimeError(
-                "联网搜索域名不能同时出现在允许列表和排除列表："
-                f"{conflicts}。"
+                tr("联网搜索域名不能同时出现在允许列表和排除列表：{0}。", conflicts)
             )
         web_page_timeout = _read_float_env(
             "AGENT_WEB_PAGE_TIMEOUT",
             DEFAULT_WEB_PAGE_TIMEOUT,
             minimum=0,
             allow_minimum=False,
-            error_message="AGENT_WEB_PAGE_TIMEOUT 必须大于 0。",
+            error_message=tr("AGENT_WEB_PAGE_TIMEOUT 必须大于 0。"),
         )
         web_page_max_pages_per_call = _read_int_env(
             "AGENT_WEB_PAGE_MAX_PAGES_PER_CALL",
             DEFAULT_WEB_PAGE_MAX_PAGES_PER_CALL,
             minimum=1,
-            error_message="AGENT_WEB_PAGE_MAX_PAGES_PER_CALL 必须是正整数。",
+            error_message=tr("AGENT_WEB_PAGE_MAX_PAGES_PER_CALL 必须是正整数。"),
         )
         if web_page_max_pages_per_call > MAX_WEB_PAGE_PAGES_PER_CALL:
             raise RuntimeError(
-                "AGENT_WEB_PAGE_MAX_PAGES_PER_CALL 不能大于 "
-                f"{MAX_WEB_PAGE_PAGES_PER_CALL}。"
+                tr("AGENT_WEB_PAGE_MAX_PAGES_PER_CALL 不能大于 {0}。", MAX_WEB_PAGE_PAGES_PER_CALL)
             )
         web_page_auto_pages_per_turn = _read_int_env(
             "AGENT_WEB_PAGE_AUTO_PAGES_PER_TURN",
             DEFAULT_WEB_PAGE_AUTO_PAGES_PER_TURN,
             minimum=0,
-            error_message="AGENT_WEB_PAGE_AUTO_PAGES_PER_TURN 不能小于 0。",
+            error_message=tr("AGENT_WEB_PAGE_AUTO_PAGES_PER_TURN 不能小于 0。"),
         )
         if web_page_auto_pages_per_turn > MAX_WEB_PAGE_AUTO_PAGES_PER_TURN:
             raise RuntimeError(
-                "AGENT_WEB_PAGE_AUTO_PAGES_PER_TURN 不能大于 "
-                f"{MAX_WEB_PAGE_AUTO_PAGES_PER_TURN}。"
+                tr("AGENT_WEB_PAGE_AUTO_PAGES_PER_TURN 不能大于 {0}。", MAX_WEB_PAGE_AUTO_PAGES_PER_TURN)
             )
         web_page_chunks_per_source = _read_int_env(
             "AGENT_WEB_PAGE_CHUNKS_PER_SOURCE",
             DEFAULT_WEB_PAGE_CHUNKS_PER_SOURCE,
             minimum=1,
-            error_message="AGENT_WEB_PAGE_CHUNKS_PER_SOURCE 必须是正整数。",
+            error_message=tr("AGENT_WEB_PAGE_CHUNKS_PER_SOURCE 必须是正整数。"),
         )
         if web_page_chunks_per_source > MAX_WEB_PAGE_CHUNKS_PER_SOURCE:
             raise RuntimeError(
-                "AGENT_WEB_PAGE_CHUNKS_PER_SOURCE 不能大于 "
-                f"{MAX_WEB_PAGE_CHUNKS_PER_SOURCE}。"
+                tr("AGENT_WEB_PAGE_CHUNKS_PER_SOURCE 不能大于 {0}。", MAX_WEB_PAGE_CHUNKS_PER_SOURCE)
             )
         web_page_max_content_chars = _read_int_env(
             "AGENT_WEB_PAGE_MAX_CONTENT_CHARS",
             DEFAULT_WEB_PAGE_MAX_CONTENT_CHARS,
             minimum=1,
-            error_message="AGENT_WEB_PAGE_MAX_CONTENT_CHARS 必须是正整数。",
+            error_message=tr("AGENT_WEB_PAGE_MAX_CONTENT_CHARS 必须是正整数。"),
         )
         if web_page_max_content_chars > MAX_WEB_PAGE_CONTENT_CHARS:
             raise RuntimeError(
-                "AGENT_WEB_PAGE_MAX_CONTENT_CHARS 不能大于 "
-                f"{MAX_WEB_PAGE_CONTENT_CHARS}。"
+                tr("AGENT_WEB_PAGE_MAX_CONTENT_CHARS 不能大于 {0}。", MAX_WEB_PAGE_CONTENT_CHARS)
             )
 
         return cls(
@@ -491,11 +481,11 @@ class Settings:
             max_context_tokens=max_context_tokens,
             max_model_calls_per_turn=_read_int_env(
                 "AGENT_MAX_MODEL_CALLS_PER_TURN", 20, minimum=1,
-                error_message="AGENT_MAX_MODEL_CALLS_PER_TURN 必须为正整数。",
+                error_message=tr("AGENT_MAX_MODEL_CALLS_PER_TURN 必须为正整数。"),
             ),
             max_output_tokens=_read_int_env(
                 "DEEPSEEK_MAX_OUTPUT_TOKENS", 4096, minimum=1,
-                error_message="DEEPSEEK_MAX_OUTPUT_TOKENS 必须为正整数。",
+                error_message=tr("DEEPSEEK_MAX_OUTPUT_TOKENS 必须为正整数。"),
             ),
             request_timeout=request_timeout,
             max_retries=max_retries,

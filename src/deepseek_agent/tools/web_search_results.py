@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from urllib.parse import urlsplit
 
+from ..i18n import tr
 from .base import JsonObject, ToolExecutionError
 from .web_sources import (
     PublicWebUrlError,
@@ -85,7 +86,7 @@ def normalize_search_results(
     """校验单路候选，按提供方顺序保留合格来源并统计被过滤的原因。"""
     raw_results = response.get("results")
     if not isinstance(raw_results, list):
-        raise ToolExecutionError("Tavily 响应缺少有效的 results。")
+        raise ToolExecutionError(tr("Tavily 响应缺少有效的 results。"))
 
     results: list[JsonObject] = []
     seen_domains: set[str] = set()

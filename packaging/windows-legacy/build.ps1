@@ -50,7 +50,7 @@ $compile = @('/nologo', '/noconfig', '/target:winexe', '/optimize+', '/warnaserr
     '/langversion:5', '/codepage:65001', "/win32icon:$icon", "/resource:$icon,Icon.ico",
     "/resource:$app\Shell.xaml,Shell.xaml", "/win32manifest:$manifest")
 foreach ($ref in $refs) { $compile += "/reference:$fx\$ref" }
-foreach ($file in 'Program.cs', 'Service.cs', 'Workspace.cs', 'Checks.cs') {
+foreach ($file in 'Program.cs', 'Service.cs', 'Workspace.cs', 'UiText.cs', 'LanguagePreference.cs', 'Notice.cs', 'Checks.cs') {
     $compile += (Join-Path $app $file)
 }
 $compile += $info

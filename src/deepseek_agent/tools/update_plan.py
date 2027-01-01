@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 
+from ..i18n import tr
 from ..planning import (
     MAX_PLAN_STEPS,
     MIN_PLAN_STEPS,
@@ -95,7 +96,7 @@ class UpdatePlanTool(Tool):
     def execute(self, arguments: JsonObject) -> str:
         items = arguments.get("plan")
         if not isinstance(items, list):
-            raise ToolExecutionError("update_plan 需要数组参数 plan。")
+            raise ToolExecutionError(tr("update_plan 需要数组参数 plan。"))
         try:
             plan = TaskPlan.create(
                 items,
@@ -108,7 +109,7 @@ class UpdatePlanTool(Tool):
             )
             replace_current = arguments.get("replace", False)
             if not isinstance(replace_current, bool):
-                raise ValueError("replace 必须是布尔值。")
+                raise ValueError(tr("replace 必须是布尔值。"))
             committed = self._updater(plan, replace_current)
         except ValueError as error:
             raise ToolExecutionError(str(error)) from error

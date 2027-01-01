@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from ..i18n import tr
 from ..tools import ToolRegistry
 from .commands import (
     BuildResumeDraft,
@@ -70,7 +71,7 @@ def command_from_arguments(name: str, arguments: Json) -> CareerCommand:
         return ExportReview(arguments.get("review_id", ""), arguments.get("path", ""))
     elif name == "build_resume_draft":
         return BuildResumeDraft(arguments.get("fact_ids", []))
-    raise CareerDataError("action 无效。")
+    raise CareerDataError(tr("action 无效。"))
 
 
 def build_career_registry(service: "CareerService", existing: ToolRegistry) -> ToolRegistry:

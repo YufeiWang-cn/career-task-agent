@@ -7,6 +7,7 @@ from datetime import datetime
 from enum import Enum
 from time import monotonic
 
+from .i18n import tr
 from .models import ToolCallRequest
 from .timekeeping import now_china
 from .permissions import ToolConfirmer
@@ -186,7 +187,7 @@ class ToolExecutor:
                         effect=effect,
                         arguments=arguments,
                         status=ToolExecutionStatus.REJECTED,
-                        model_result="用户拒绝执行该工具。",
+                        model_result=tr("用户拒绝执行该工具。"),
                         started_at=started_at,
                         confirmation_requested=True,
                         confirmation_granted=False,
@@ -249,13 +250,13 @@ class ToolExecutor:
                 arguments=arguments,
                 status=(ToolExecutionStatus.RESULT_UNKNOWN
                         if side_effect_possible else ToolExecutionStatus.FAILED),
-                model_result=("工具执行被中断，结果未知，请检查实际状态。"
-                              if side_effect_possible else "工具执行已取消。"),
+                model_result=(tr("工具执行被中断，结果未知，请检查实际状态。")
+                              if side_effect_possible else tr("工具执行已取消。")),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
                 confirmation_granted=confirmation_granted,
                 execution_started=execution_started,
-                error_message="用户中断了工具调用。",
+                error_message=tr("用户中断了工具调用。"),
             )
             raise ToolExecutionInterrupted(record) from error
         except ToolExecutionError as error:
@@ -271,8 +272,8 @@ class ToolExecutor:
                 arguments=arguments,
                 status=status,
                 model_result=(
-                    f"工具执行结果未知，请先核对实际状态。{error}"
-                    if error.side_effect_possible else f"工具执行失败：{error}"
+                    tr("工具执行结果未知，请先核对实际状态。{0}", error)
+                    if error.side_effect_possible else tr("工具执行失败：{0}", error)
                 ),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
@@ -287,7 +288,7 @@ class ToolExecutor:
                 effect=effect,
                 arguments=arguments,
                 status=ToolExecutionStatus.FAILED,
-                model_result=f"工具执行失败：{error}",
+                model_result=tr("工具执行失败：{0}", error),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
                 confirmation_granted=confirmation_granted,
@@ -299,7 +300,7 @@ class ToolExecutor:
                 # 若先前已有工具生效，运行时需要用真实的审批信息闭合本批消息。
                 error.record = self._record(
                     request, tool=tool, effect=effect, arguments=arguments,
-                    status=ToolExecutionStatus.SKIPPED, model_result="执行条件已变化，本工具未执行。",
+                    status=ToolExecutionStatus.SKIPPED, model_result=tr("执行条件已变化，本工具未执行。"),
                     started_at=started_at, confirmation_requested=confirmation_requested,
                     confirmation_granted=confirmation_granted, execution_started=False,
                 )
@@ -307,7 +308,7 @@ class ToolExecutor:
             # 未预期异常在这里被折叠成结构化记录，完整堆栈只能进日志，
             # 否则线上排障只能看到一行错误文案。
             logger.exception(
-                "工具发生未预期错误 tool=%s call_id=%s",
+                tr("工具发生未预期错误 tool=%s call_id=%s"),
                 request.name,
                 request.id,
             )
@@ -325,8 +326,8 @@ class ToolExecutor:
                 arguments=arguments,
                 status=status,
                 model_result=(
-                    "工具发生未预期错误，结果未知，请先核对实际状态。"
-                    if side_effect_possible else f"工具发生未预期错误：{error}"
+                    tr("工具发生未预期错误，结果未知，请先核对实际状态。")
+                    if side_effect_possible else tr("工具发生未预期错误：{0}", error)
                 ),
                 started_at=started_at,
                 confirmation_requested=confirmation_requested,
@@ -359,7 +360,7 @@ class ToolExecutor:
     ) -> None:
         """在工具尚未启动时安全地响应调用方取消请求。"""
         if should_cancel is not None and should_cancel():
-            raise ToolExecutionError("工具执行已取消。")
+            raise ToolExecutionError(tr("工具执行已取消。"))
 
     def _record(
         self,

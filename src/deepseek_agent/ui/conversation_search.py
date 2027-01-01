@@ -3,6 +3,7 @@
 import tkinter as tk
 from typing import Callable
 
+from ..i18n import tr
 from .theme import EDITOR_BORDER, TEXT_PRIMARY, TEXT_SECONDARY
 
 
@@ -74,7 +75,7 @@ class ConversationSearchController:
         self.match_index = -1
         query = self.query.get().strip()
         if not query:
-            self.status.set("输入关键词")
+            self.status.set(tr("输入关键词"))
             return
 
         count = tk.IntVar(master=self._root)
@@ -95,7 +96,7 @@ class ConversationSearchController:
             position = finish
 
         if not self.matches:
-            self.status.set("无结果")
+            self.status.set(tr("无结果"))
             return
         self._focus_match(0)
 
@@ -133,7 +134,7 @@ class ConversationSearchController:
             borderwidth=0,
         )
         self.query = tk.StringVar()
-        self.status = tk.StringVar(value="输入关键词")
+        self.status = tk.StringVar(value=tr("输入关键词"))
         self.entry = tk.Entry(
             panel,
             textvariable=self.query,

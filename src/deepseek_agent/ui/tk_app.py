@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any
 
+from ..i18n import get_language, set_language, tr
 from ..agent import Agent
 from ..config import Settings
 from ..memory import SessionConflictError
@@ -25,6 +26,7 @@ from .confirmation import (
 )
 from .conversation_view import ConversationView
 from .formatting import _conversation_preview
+from .localized_labels import LocalizedLabels, notice_label
 from .sidebar import ProjectSessionSidebar
 from .theme import (
     ACCENT,
@@ -69,7 +71,7 @@ def _dequeue_ui_events(
 def _format_activity_status(phase: str, elapsed: float, characters: int) -> str:
     details = [phase, f"{max(0.0, elapsed):.1f}s"]
     if characters:
-        details.append(f"{characters} 字符")
+        details.append(tr("{characters} 字符", characters=characters))
     return "  ·  ".join(details)
 
 
@@ -83,6 +85,7 @@ class AgentApp:
         logger: logging.Logger | None = None,
     ) -> None:
         self._root = root
+        self._labels = LocalizedLabels(root)
         self._workspace_root = settings.workspace_root
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._closing = threading.Event()
@@ -130,16 +133,19 @@ class AgentApp:
             return
         details = "\n\n".join(issue.message for issue in issues[:5])
         if len(issues) > 5:
-            details += f"\n\n另外还有 {len(issues) - 5} 条结果未知记录。"
+            details += tr("\n\n另外还有 {count} 条结果未知记录。", count=len(issues) - 5)
         messagebox.showwarning(
-            "需要检查上次运行",
+            tr("需要检查上次运行"),
             details,
             parent=self._root,
         )
 
+    def _update_window_title(self) -> None:
+        mode = tr("求职") if getattr(self._agent, "career_enabled", False) else tr("通用")
+        self._root.title(tr("职行助手 · CareerTask Agent  |  {mode}模式", mode=mode))
+
     def _configure_window(self) -> None:
-        mode = "求职" if getattr(self._agent, "career_enabled", False) else "通用"
-        self._root.title(f"职行助手 · CareerTask Agent  |  {mode}模式")
+        self._update_window_title()
         self._root.geometry("1180x780")
         self._root.minsize(820, 600)
         self._root.configure(background=APP_BACKGROUND)
@@ -209,7 +215,7 @@ class AgentApp:
         ).grid(row=0, column=0, sticky="w", padx=(0, 10))
 
         identity = ttk.Frame(header, style="App.TFrame")
-        identity.grid(row=0, column=1, sticky="w")
+        identity.grid(row=0, column=1, sticky="ew")
         ttk.Label(
             identity,
             textvariable=self._session_title,
@@ -225,18 +231,28 @@ class AgentApp:
         info = ttk.Frame(header, style="App.TFrame")
         info.grid(row=0, column=2, sticky="e")
 
+        self._language_button = ttk.Button(
+            info,
+            text=self._language_target(),
+            command=self._switch_language,
+            style="Header.TButton",
+            width=8,
+        )
+        self._language_button.pack(side="left", padx=(0, 6))
+
         ttk.Button(
             info,
-            text="查找",
+            textvariable=self._labels.bind("查找"),
             command=self._open_search,
             style="Header.TButton",
+            width=5,
         ).pack(side="left", padx=(0, 9))
 
         model_picker = ttk.Frame(info, style="App.TFrame")
         model_picker.pack(side="left")
         ttk.Label(
             model_picker,
-            text="模型",
+            textvariable=self._labels.bind("模型"),
             style="Body.TLabel",
         ).pack(side="left", padx=(0, 5))
         self._model_selector_var = tk.StringVar(value=self._agent.model_name)
@@ -252,24 +268,67 @@ class AgentApp:
             "<<ComboboxSelected>>",
             self._change_model,
         )
+
+        def place_controls(event: tk.Event) -> None:
+            narrow = event.width < info.winfo_reqwidth() + 200
+            if narrow != (info.grid_info()["row"] == 1):
+                info.grid_configure(
+                    row=1 if narrow else 0,
+                    column=0 if narrow else 2,
+                    columnspan=3 if narrow else 1,
+                    pady=(5 if narrow else 0, 0),
+                )
+
+        header.bind("<Configure>", place_controls)
         if getattr(self._agent, "career_enabled", False):
             actions = ttk.Frame(header, style="App.TFrame")
-            actions.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+            actions.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
             buttons = [
-                ("导入简历", self._import_career_resume),
-                ("简历诊断", lambda: self._use_prompt_suggestion(
-                    "请诊断我的简历，优先指出三项问题。没有简历时，先帮我访谈和整理项目经历。")),
-                ("岗位分析", lambda: self._use_prompt_suggestion(
-                    "请对照我的简历与目标 Agent／后端岗位分析匹配依据和缺口。缺少 JD 时请先询问。")),
-                ("项目面试", lambda: self._use_prompt_suggestion(
-                    "请围绕我的项目与目标岗位进行模拟面试，一次问一个问题。")),
-                ("求职记忆", self._show_career_memory),
-                ("求职报告", self._show_career_reports),
+                (self._labels.bind("导入简历"), self._import_career_resume),
+                (self._labels.bind("简历诊断"), lambda: self._use_prompt_suggestion(
+                    tr("请诊断我的简历，优先指出三项问题。没有简历时，先帮我访谈和整理项目经历。"))),
+                (self._labels.bind("岗位分析"), lambda: self._use_prompt_suggestion(
+                    tr("请对照我的简历与目标 Agent／后端岗位分析匹配依据和缺口。缺少 JD 时请先询问。"))),
+                (self._labels.bind("项目面试"), lambda: self._use_prompt_suggestion(
+                    tr("请围绕我的项目与目标岗位进行模拟面试，一次问一个问题。"))),
+                (self._labels.bind("求职记忆"), self._show_career_memory),
+                (self._labels.bind("求职报告"), self._show_career_reports),
             ]
             for index, (label, callback) in enumerate(buttons):
-                ttk.Button(actions, text=label, command=callback,
-                           style="Header.TButton").grid(row=index // 4, column=index % 4,
-                                                        sticky="w", padx=(0, 6), pady=(0, 3))
+                ttk.Button(
+                    actions, textvariable=label, command=callback, style="Header.TButton",
+                ).grid(row=index // 3, column=index % 3, sticky="ew", padx=(0, 6), pady=(0, 3))
+
+    @staticmethod
+    def _language_target() -> str:
+        return "English" if get_language() == "zh" else "中文"
+
+    def _switch_language(self) -> None:
+        """只更新界面，在同一个输入框中保留草稿、光标、选择和撤销记录。"""
+        if self._is_busy() or self._close_pending or self._closed:
+            return
+        was_ready = self._status.get() == tr("就绪")
+        try:
+            set_language("en" if get_language() == "zh" else "zh")
+        except OSError as error:
+            messagebox.showerror(tr("语言设置保存失败"), str(error), parent=self._root)
+            return
+        self._language_button.configure(text=self._language_target())
+        self._labels.refresh()
+        self._layout_composer(self._composer.winfo_width())
+        self._update_window_title()
+        self._sidebar.refresh_language()
+        self._update_header()
+        turn = self._conversation.selected_turn_index
+        searching = self._conversation.search_open
+        at_bottom = self._conversation.is_at_bottom()
+        self._render_history()
+        if searching:
+            self._conversation.open_search()
+        elif turn is not None and not at_bottom:
+            self._schedule_turn_restore(turn)
+        if was_ready:
+            self._status.set(tr("就绪"))
 
     def _import_career_resume(self) -> None:
         if self._is_busy():
@@ -278,8 +337,8 @@ class AgentApp:
         if not relative:
             return
         self._use_prompt_suggestion(
-            f"请从我的工作区导入简历《{relative}》，保存来源，指出最值得修改的三项问题。")
-        self._status.set("已选择简历。核对消息后点击发送，即可开始诊断。")
+            tr("请从我的工作区导入简历《{relative}》，保存来源，指出最值得修改的三项问题。", relative=relative))
+        self._status.set(tr("已选择简历。核对消息后点击发送，即可开始诊断。"))
 
     def _show_career_reports(self) -> None:
         if self._is_busy():
@@ -329,15 +388,13 @@ class AgentApp:
         self._input.bind("<<Modified>>", self._resize_input)
         self._input.edit_modified(False)
 
-        self._status = tk.StringVar(value="就绪")
-        ttk.Label(
-            composer,
-            textvariable=self._status,
-            style="CardMuted.TLabel",
-        ).grid(row=1, column=0, sticky="w", pady=(10, 0))
+        self._status = tk.StringVar(value=tr("就绪"))
+        notice_label(composer, self._status, "CardMuted.TLabel").grid(
+            row=1, column=0, sticky="ew", pady=(10, 0),
+        )
         self._shortcut_hint = ttk.Label(
             composer,
-            text="Enter 发送  ·  Shift+Enter 换行  ·  Ctrl+F 查找",
+            textvariable=self._labels.bind("Enter 发送  ·  Shift+Enter 换行  ·  Ctrl+F 查找"),
             style="CardMuted.TLabel",
         )
         self._shortcut_hint.grid(
@@ -350,7 +407,7 @@ class AgentApp:
 
         self._stop_button = ttk.Button(
             composer,
-            text="停止生成",
+            textvariable=self._labels.bind("停止生成"),
             command=self._stop,
             state="disabled",
             style="Danger.TButton",
@@ -358,21 +415,24 @@ class AgentApp:
         self._stop_button.grid(row=1, column=2, sticky="e", pady=(8, 0))
         self._send_button = ttk.Button(
             composer,
-            text="发送",
+            textvariable=self._labels.bind("发送"),
             command=self._send,
             style="Accent.TButton",
         )
         self._send_button.grid(row=1, column=3, sticky="e", padx=(8, 0), pady=(8, 0))
         self._clear_button = ttk.Button(
             composer,
-            text="清空对话",
+            textvariable=self._labels.bind("清空对话"),
             command=self._clear_conversation,
             style="Secondary.TButton",
         )
         self._clear_button.grid(row=0, column=3, sticky="ne", padx=(10, 0))
 
     def _update_composer_layout(self, event: tk.Event) -> None:
-        if event.width < 720:
+        self._layout_composer(event.width)
+
+    def _layout_composer(self, width: int) -> None:
+        if width < max(720, self._shortcut_hint.winfo_reqwidth() + 440):
             self._shortcut_hint.grid_remove()
         elif not self._shortcut_hint.winfo_manager():
             self._shortcut_hint.grid()
@@ -475,9 +535,9 @@ class AgentApp:
             self._agent.select_model(selected_model)
         except Exception as error:
             self._model_selector_var.set(previous_model)
-            messagebox.showerror("切换失败", str(error), parent=self._root)
+            messagebox.showerror(tr("切换失败"), str(error), parent=self._root)
             return
-        self._status.set(f"已切换到 {selected_model}，将在下一轮对话中使用")
+        self._status.set(tr("已切换到 {selected_model}，将在下一轮对话中使用", selected_model=selected_model))
 
     def _send(self) -> None:
         if self._is_busy():
@@ -492,7 +552,7 @@ class AgentApp:
         self._input.delete("1.0", "end")
         self._active_prompt = prompt
         self._conversation.register_turn(prompt, select=True)
-        self._conversation.append_message("您", prompt, "user")
+        self._conversation.append_message(tr("您"), prompt, "user")
         self._conversation.begin_live_response()
         self._assistant_open = False
         self._cancel.clear()
@@ -509,7 +569,7 @@ class AgentApp:
     def _stop(self) -> None:
         if self._is_busy():
             self._cancel.set()
-            self._set_activity_phase("正在停止")
+            self._set_activity_phase(tr("正在停止"))
             self._stop_button.configure(state="disabled")
 
     def _drain_events(self) -> None:
@@ -577,7 +637,7 @@ class AgentApp:
             request.name,
             request.arguments,
         )
-        self._set_activity_phase(f"执行工具 {request.name}")
+        self._set_activity_phase(tr("执行工具 {name}", name=request.name))
 
     def _handle_tool_result_event(self, payload: Any) -> None:
         request, result, status_value = payload
@@ -588,16 +648,16 @@ class AgentApp:
             result,
             status=status_value,
         )
-        self._set_activity_phase("继续生成")
+        self._set_activity_phase(tr("继续生成"))
 
     def _handle_plan_updated_event(self, payload: Any) -> None:
         self._conversation.show_plan(payload)
 
     def _handle_confirmation_event(self, payload: Any) -> None:
-        self._set_activity_phase("等待确认")
+        self._set_activity_phase(tr("等待确认"))
         self._show_confirmation(payload)
         if self._is_busy():
-            self._set_activity_phase("继续生成")
+            self._set_activity_phase(tr("继续生成"))
 
     def _handle_done_event(self, _payload: Any) -> None:
         restore_turn = (
@@ -605,37 +665,37 @@ class AgentApp:
             if not self._conversation.is_at_bottom()
             else None
         )
-        self._commit_finished_turn("就绪")
+        self._commit_finished_turn(tr("就绪"))
         if restore_turn is not None:
             self._schedule_turn_restore(restore_turn)
 
     def _handle_budget_event(self, payload: Any) -> None:
-        self._commit_finished_turn("未完成")
+        self._commit_finished_turn(tr("未完成"))
         self._status.set(payload.final_text)
 
     def _handle_step_limit_event(self, payload: Any) -> None:
         outcome: TurnOutcome = payload
-        self._commit_finished_turn("未完成")
+        self._commit_finished_turn(tr("未完成"))
         self._status.set(
-            f"已达到执行步数上限，共执行 {outcome.steps_completed} 步。"
+            tr("已达到执行步数上限，共执行 {steps_completed} 步。", steps_completed=outcome.steps_completed)
         )
 
     def _handle_waiting_user_event(self, _payload: Any) -> None:
-        self._commit_finished_turn("等待输入")
-        self._status.set("执行计划已暂停，请根据 Agent 的问题继续回复。")
+        self._commit_finished_turn(tr("等待输入"))
+        self._status.set(tr("执行计划已暂停，请根据 Agent 的问题继续回复。"))
 
     def _handle_cancelled_event(self, payload: Any) -> None:
         _message, recovery = payload
-        self._finish_turn("已停止")
+        self._finish_turn(tr("已停止"))
         notice = self._reconcile_interrupted_turn(recovery)
-        self._status.set("已停止" + notice)
+        self._status.set(tr("已停止") + notice)
 
     def _handle_error_event(self, payload: Any) -> None:
         message, recovery = payload
-        self._finish_turn("调用失败")
+        self._finish_turn(tr("调用失败"))
         notice = self._reconcile_interrupted_turn(recovery)
         summary = _conversation_preview(str(message), limit=52)
-        self._status.set(f"调用失败：{summary}{notice}")
+        self._status.set(tr("调用失败：{summary}{notice}", summary=summary, notice=notice))
 
     def _commit_finished_turn(self, status: str) -> None:
         """完成已持久化轮次，并统一刷新历史、侧栏和标题。"""
@@ -659,7 +719,7 @@ class AgentApp:
         notice = recovery.notice
         if recovery.restore_prompt and prompt:
             self._restore_prompt_to_composer(prompt)
-            notice = "，问题已放回输入框"
+            notice = tr("，问题已放回输入框")
         self._sidebar.refresh(select_session_id=self._agent.session_id)
         self._update_header()
         self._active_prompt = None
@@ -698,7 +758,7 @@ class AgentApp:
     def _start_activity(self) -> None:
         self._turn_started_at = time.perf_counter()
         self._stream_character_count = 0
-        self._activity_phase = "正在生成"
+        self._activity_phase = tr("正在生成")
         self._refresh_activity_status()
 
     def _set_activity_phase(self, phase: str) -> None:
@@ -736,6 +796,7 @@ class AgentApp:
         interaction_locked = busy or self._close_pending
         normal_or_disabled = "disabled" if interaction_locked else "normal"
         self._send_button.configure(state=normal_or_disabled)
+        self._language_button.configure(state=normal_or_disabled)
         self._stop_button.configure(
             state="normal" if busy and not self._close_pending else "disabled"
         )
@@ -837,19 +898,19 @@ class AgentApp:
         if self._is_busy():
             return
         if not messagebox.askyesno(
-            "清空对话",
-            "确定清空当前会话的全部消息吗？\n会话本身和项目归属会保留。",
+            tr("清空对话"),
+            tr("确定清空当前会话的全部消息吗？\n会话本身和项目归属会保留。"),
             parent=self._root,
         ):
             return
         try:
             self._agent.clear_conversation()
         except Exception as error:
-            messagebox.showerror("清空失败", str(error), parent=self._root)
+            messagebox.showerror(tr("清空失败"), str(error), parent=self._root)
             return
         self._render_history()
         self._sidebar.refresh(select_session_id=self._agent.session_id)
-        self._status.set("当前对话已清空")
+        self._status.set(tr("当前对话已清空"))
 
     def _update_header(self) -> None:
         sessions = self._agent.list_sessions(include_messages=False)
@@ -865,7 +926,7 @@ class AgentApp:
                 for project in self._agent.list_projects()
                 if project.id == project_id
             ),
-            "未分类",
+            tr("未分类"),
         )
         self._session_title.set(title)
         self._session_project.set(project_name)
@@ -873,7 +934,7 @@ class AgentApp:
     def show_inspector(self) -> None:
         """只读取空闲时的工具定义和上轮记录。"""
         if self._is_busy() or self._close_pending:
-            self._status.set("请在任务结束后查看运行记录。")
+            self._status.set(tr("请在任务结束后查看运行记录。"))
             return
         from .developer_inspector import DeveloperInspector
 
@@ -887,8 +948,8 @@ class AgentApp:
         if self._close_pending or self._closed:
             return
         if self._is_busy() and not messagebox.askyesno(
-            "退出",
-            "Agent 正在生成回答，确定停止并退出吗？",
+            tr("退出"),
+            tr("Agent 正在生成回答，确定停止并退出吗？"),
             parent=self._root,
         ):
             return
@@ -897,8 +958,8 @@ class AgentApp:
         self._cancel.set()
         self._set_busy(self._is_busy())
         if self._is_busy():
-            self._set_activity_phase("正在安全退出")
-            self._status.set("正在停止当前任务并保存会话…")
+            self._set_activity_phase(tr("正在安全退出"))
+            self._status.set(tr("正在停止当前任务并保存会话…"))
             return
         self._finalize_close()
 
@@ -907,7 +968,7 @@ class AgentApp:
             self._agent.save_session()
         except SessionConflictError as error:
             if not messagebox.askyesno(
-                "会话已变化", f"{error}\n要另存本地副本并退出吗？",
+                tr("会话已变化"), tr("{error}\n要另存本地副本并退出吗？", error=error),
                 default=messagebox.NO, parent=self._root,
             ):
                 return False
@@ -924,16 +985,16 @@ class AgentApp:
                 self._close_pending = False
                 self._closing.clear()
                 self._set_busy(False)
-                self._status.set("已取消退出，本地修改尚未保存。")
+                self._status.set(tr("已取消退出，本地修改尚未保存。"))
                 return
         except Exception as error:
             self._close_pending = False
             self._closing.clear()
             self._set_busy(False)
-            self._status.set("退出失败：会话未能保存")
+            self._status.set(tr("退出失败：会话未能保存"))
             messagebox.showerror(
-                "退出失败",
-                f"会话保存失败，窗口将保持打开：\n{error}",
+                tr("退出失败"),
+                tr("会话保存失败，窗口将保持打开：\n{error}", error=error),
                 parent=self._root,
             )
             return

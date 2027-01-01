@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from ..i18n import get_language, tr
 from ..agent import Agent
 from ..memory import Session, SessionConflictError, SessionListChangedError, SessionWriteConflictError
 
@@ -21,8 +22,8 @@ def _confirm(parent: QWidget, title: str, message: str) -> bool:
     box.setWindowTitle(title)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(message)
-    remove = box.addButton("删除", QMessageBox.ButtonRole.DestructiveRole)
-    cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+    remove = box.addButton(tr("删除"), QMessageBox.ButtonRole.DestructiveRole)
+    cancel = box.addButton(tr("取消"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel)
     box.setEscapeButton(cancel)
     box.exec()
@@ -65,24 +66,24 @@ class Sidebar(QWidget):
         icon = QLabel()
         logo = QApplication.windowIcon()
         if logo.isNull():
-            icon.setText("职")
+            icon.setText(tr("职"))
             icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
             icon.setStyleSheet("background:#106757; color:white; border-radius:9px; font-weight:700;")
         else:
             icon.setPixmap(logo.pixmap(QSize(34, 34)))
         icon.setFixedSize(34, 34)
         brand.addWidget(icon)
-        title = QLabel("职行助手")
+        title = QLabel(tr("职行助手"))
         title.setStyleSheet("font-weight:700; font-size:19px;")
         brand.addWidget(title)
         brand.addStretch()
         layout.addLayout(brand)
-        self._new = QPushButton("＋   新建对话")
+        self._new = QPushButton(tr("＋   新建对话"))
         self._new.setProperty("primary", True)
         self._new.clicked.connect(self.new_session)
         layout.addWidget(self._new)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索项目或会话")
+        self.search.setPlaceholderText(tr("搜索项目或会话"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._render)
         layout.addWidget(self.search)
@@ -92,13 +93,13 @@ class Sidebar(QWidget):
         self._count.setStyleSheet("color:#647D76; font-size:12px; font-weight:600;")
         heading.addWidget(self._count)
         heading.addStretch()
-        self._add = QPushButton("＋ 新建项目")
+        self._add = QPushButton(tr("＋ 新建项目"))
         self._add.setProperty("minor", True)
         self._add.clicked.connect(self._create)
         heading.addWidget(self._add)
         layout.addLayout(heading)
         self.tree = QTreeWidget()
-        self.tree.setAccessibleName("项目与会话")
+        self.tree.setAccessibleName(tr("项目与会话"))
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(15)
         self.tree.setUniformRowHeights(True)
@@ -108,9 +109,9 @@ class Sidebar(QWidget):
         self.tree.itemClicked.connect(self._open)
         self.tree.itemActivated.connect(self._open)
         layout.addWidget(self.tree, 1)
-        footer = QHBoxLayout()
-        self._settings = QPushButton("模式与设置")
-        self._update = QPushButton("检查更新")
+        footer = QVBoxLayout() if get_language() == "en" else QHBoxLayout()
+        self._settings = QPushButton(tr("模式与设置"))
+        self._update = QPushButton(tr("检查更新"))
         self._settings.clicked.connect(self.settings_requested.emit)
         self._update.clicked.connect(self.update_requested.emit)
         for button in (self._settings, self._update):
@@ -144,7 +145,7 @@ class Sidebar(QWidget):
         with QSignalBlocker(self.tree):
             self.tree.clear()
             for project_id, sessions in self._groups.items():
-                name = self._projects[project_id] if project_id else "未分类"
+                name = self._projects[project_id] if project_id else tr("未分类")
                 matches = query in name.casefold()
                 rows = [s for s in sessions.values() if matches or query in s.title.casefold()]
                 if not rows and not matches:
@@ -166,19 +167,19 @@ class Sidebar(QWidget):
                 group.setExpanded(True)
             if self.tree.currentItem():
                 self.tree.scrollToItem(self.tree.currentItem())
-        self._count.setText(f"会话  ·  {count}" if count or not query else "没有匹配项")
+        self._count.setText(tr("会话  ·  {0}", count) if count or not query else tr("没有匹配项"))
 
     def _failure(self, error: Exception) -> None:
         box = QMessageBox(self)
-        box.setWindowTitle("会话未删除" if isinstance(error, SessionListChangedError) else "项目或会话操作失败")
+        box.setWindowTitle(tr("会话未删除") if isinstance(error, SessionListChangedError) else tr("项目或会话操作失败"))
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(str(error))
-        box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("关闭"), QMessageBox.ButtonRole.AcceptRole)
         box.exec()
 
     def _change(
         self, operation: Callable[[], object], *,
-        reset_filter: bool = False, conflict_title: str = "会话已变化",
+        reset_filter: bool = False, conflict_title: str | None = None,
         refresh_on_failure: bool = False,
     ) -> None:
         if not self.isEnabled():
@@ -193,7 +194,7 @@ class Sidebar(QWidget):
         except SessionConflictError as error:
             # 由主窗口提供重载或另存。恢复操作成功也不能继续原来的删除或切换。
             self._render()
-            self.session_conflict.emit(error, conflict_title)
+            self.session_conflict.emit(error, conflict_title or tr("会话已变化"))
             return
         except Exception as error:
             # 新建或整理会话失败前，当前对话可能已经保存成功。
@@ -201,7 +202,7 @@ class Sidebar(QWidget):
             if refresh_on_failure or isinstance(error, SessionWriteConflictError):
                 # 只更新列表，不切换会话或重置当前输入框。
                 if not self.refresh(show_error=False):
-                    error = RuntimeError(f"{error}\n列表未能刷新，请检查项目数据后再操作。")
+                    error = RuntimeError(tr("{0}\n列表未能刷新，请检查项目数据后再操作。", error))
             else:
                 self._render()
             self._failure(error)
@@ -213,7 +214,7 @@ class Sidebar(QWidget):
         self.changed.emit()
 
     def _create(self) -> None:
-        name, ok = QInputDialog.getText(self, "新建项目", "项目名称")
+        name, ok = QInputDialog.getText(self, tr("新建项目"), tr("项目名称"))
         if ok and name.strip():
             self._change(partial(self._agent.create_project, name.strip()), reset_filter=True)
 
@@ -234,17 +235,16 @@ class Sidebar(QWidget):
             self._change(partial(self._agent.load_session, session_id), reset_filter=reset_filter)
 
     def _rename(self, key: str, name: str, project: bool) -> None:
-        kind = "项目" if project else "会话"
-        value, ok = QInputDialog.getText(self, "重命名" + kind, kind + "名称", text=name)
+        kind = tr("项目") if project else tr("会话")
+        value, ok = QInputDialog.getText(self, tr("重命名") + kind, kind + tr("名称"), text=name)
         if ok and value.strip() and value.strip() != name:
             rename = self._agent.rename_project if project else self._agent.rename_session
-            self._change(partial(rename, key, value.strip()), conflict_title=f"{kind}未重命名")
+            self._change(partial(rename, key, value.strip()), conflict_title=tr("{0}未重命名", kind))
 
     def _delete_project(self, key: str) -> None:
         count = len(self._groups[key])
         if _confirm(
-            self, "删除项目", f"删除项目「{self._projects[key]}」？\n"
-            f"其中的 {count} 个会话会移到“未分类”，不会被删除。",
+            self, tr("删除项目"), tr("删除项目「{0}」？\n其中的 {1} 个会话会移到“未分类”，不会被删除。", self._projects[key], count),
         ):
             self._change(partial(self._agent.delete_project, key), refresh_on_failure=True)
 
@@ -271,43 +271,43 @@ class Sidebar(QWidget):
                 deleted = self._agent.delete_session(key, expected_session=selected)
             self.session_deleted.emit(deleted)
 
-        if not _confirm(self, "删除会话", f"永久删除会话「{name}」及其草稿？\n此操作无法撤销。"):
+        if not _confirm(self, tr("删除会话"), tr("永久删除会话「{0}」及其草稿？\n此操作无法撤销。", name)):
             return
         # 对话框的嵌套事件循环中可能已经切换会话。
         if self._agent.session_id == active_id:
-            self._change(delete, conflict_title="会话未删除")
+            self._change(delete, conflict_title=tr("会话未删除"))
 
     def _menu(self, item: QTreeWidgetItem | None) -> QMenu:
         menu = QMenu(self)
         parent = item.parent() if item else None
         group = parent or item
         project_id = group.data(0, _ID) if group else None
-        menu.addAction("新建对话", partial(self._new_in, project_id))
+        menu.addAction(tr("新建对话"), partial(self._new_in, project_id))
         if not parent or not item:
-            menu.addAction("新建项目", self._create)
+            menu.addAction(tr("新建项目"), self._create)
             if project_id is not None:
                 menu.addSeparator()
                 rename = partial(self._rename, project_id, self._projects[project_id], True)
-                menu.addAction("重命名项目", rename)
-                menu.addAction("删除项目", partial(self._delete_project, project_id))
+                menu.addAction(tr("重命名项目"), rename)
+                menu.addAction(tr("删除项目"), partial(self._delete_project, project_id))
             return menu
 
         # 捕获菜单打开时的标识，刷新或焦点变动不会改为操作另一条会话。
         key, name = item.data(0, _ID), item.text(0)
         menu.addSeparator()
-        menu.addAction("打开会话", partial(self.open_session, key))
-        menu.addAction("重命名会话", partial(self._rename, key, name, False))
-        move = menu.addMenu("移动到项目")
+        menu.addAction(tr("打开会话"), partial(self.open_session, key))
+        menu.addAction(tr("重命名会话"), partial(self._rename, key, name, False))
+        move = menu.addMenu(tr("移动到项目"))
         for target in self._groups:
-            label = self._projects[target] if target else "未分类"
+            label = self._projects[target] if target else tr("未分类")
             change = partial(self._agent.move_session, key, target)
-            callback = partial(self._change, change, conflict_title="会话未移动")
+            callback = partial(self._change, change, conflict_title=tr("会话未移动"))
             action = move.addAction(label.replace("&", "&&"), callback)
             action.setEnabled(target != project_id)
         menu.addSeparator()
         menu_target = self._groups[project_id][key], self._agent.session_id
         delete = partial(self._delete_session, key, name, project_id, menu_target=menu_target)
-        menu.addAction("删除会话", delete)
+        menu.addAction(tr("删除会话"), delete)
         return menu
 
     def _context(self, point: QPoint) -> None:

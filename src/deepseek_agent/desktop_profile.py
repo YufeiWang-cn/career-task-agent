@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .i18n import tr
 from .config import API_KEY_PLACEHOLDERS, DEFAULT_PROMPT_PATH, Settings
 from .desktop_secrets import protect_key, unprotect_key
 from .developer_config import DeveloperConfig
@@ -40,19 +41,19 @@ class DesktopProfile:
         if not self.key or self.key.lower() in API_KEY_PLACEHOLDERS or not self.key.isascii() or (
             not self.key.isprintable() or any(ch.isspace() for ch in self.key)
         ):
-            raise ProfileError("请填写有效的 DeepSeek API Key，不能包含空格或换行。")
+            raise ProfileError(tr("请填写有效的 DeepSeek API Key，不能包含空格或换行。"))
         if self.mode not in {"career", "general"}:
-            raise ProfileError("请选择求职或通用模式。")
+            raise ProfileError(tr("请选择求职或通用模式。"))
         if not self.workspace.is_absolute() or not self.workspace.is_dir():
-            raise ProfileError("工作区不可用，请选择一个已有的文件夹。")
+            raise ProfileError(tr("工作区不可用，请选择一个已有的文件夹。"))
         workspace = self.workspace.resolve(strict=True)
         private = directory.resolve()
         if private.is_relative_to(workspace) or workspace.is_relative_to(private):
-            raise ProfileError("工作区与个人档案目录不能互相包含，请选择单独的项目文件夹。")
+            raise ProfileError(tr("工作区与个人档案目录不能互相包含，请选择单独的项目文件夹。"))
         if getattr(sys, "frozen", False):
             program = Path(sys.executable).resolve().parent
             if program.is_relative_to(workspace) or workspace.is_relative_to(program):
-                raise ProfileError("工作区不能与程序安装目录重叠。")
+                raise ProfileError(tr("工作区不能与程序安装目录重叠。"))
         workspace_id = hashlib.sha256(os.fsencode(os.path.normcase(str(workspace)))).hexdigest()
         settings = Settings(
             api_key=self.key,
@@ -87,7 +88,7 @@ def read_profile(directory: Path, *, load_key: bool = True) -> DesktopProfile:
         if not isinstance(encoded, str):
             raise ValueError
     except (ValueError, KeyError, RecursionError):
-        raise ProfileError("设置文件损坏或版本不兼容。请先备份 settings.json，再移出该文件。") from None
+        raise ProfileError(tr("设置文件损坏或版本不兼容。请先备份 settings.json，再移出该文件。")) from None
     key = unprotect_key(encoded) if load_key and encoded and sys.platform == "win32" else ""
     return DesktopProfile(Path(workspace_path), mode, key, developer)
 

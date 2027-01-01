@@ -7,6 +7,7 @@ import tkinter as tk
 import tokenize
 from typing import Any, Callable
 
+from ..i18n import tr
 from .formatting import _format_editor_content, _split_emoji_spans
 from .theme import (
     EDITOR_BACKGROUND,
@@ -296,7 +297,7 @@ class EditorTabs(tk.Frame):
         if key in self._items:
             _old_title, editor, button = self._items[key]
             if not isinstance(editor, SyntaxText):
-                raise TypeError(f"标签 {key} 不是代码编辑器")
+                raise TypeError(tr("标签 {key} 不是代码编辑器", key=key))
         else:
             editor = SyntaxText(
                 self._editor_area,
@@ -371,10 +372,10 @@ class EditorTabs(tk.Frame):
 
     def current_editor(self) -> SyntaxText:
         if self._selected_key is None:
-            raise RuntimeError("编辑器还没有可用标签")
+            raise RuntimeError(tr("编辑器还没有可用标签"))
         editor = self._items[self._selected_key][1]
         if not isinstance(editor, SyntaxText):
-            raise RuntimeError("当前标签不是代码编辑器")
+            raise RuntimeError(tr("当前标签不是代码编辑器"))
         return editor
 
     def destroy(self) -> None:

@@ -5,6 +5,8 @@ from enum import Enum
 from typing import Any, Iterable
 from uuid import uuid4
 
+from .i18n import tr
+
 
 MIN_PLAN_STEPS = 2
 MAX_PLAN_STEPS = 7
@@ -90,18 +92,18 @@ class TaskPlan:
         raw_items = list(items)
         if not MIN_PLAN_STEPS <= len(raw_items) <= MAX_PLAN_STEPS:
             raise ValueError(
-                f"计划必须包含 {MIN_PLAN_STEPS} 到 {MAX_PLAN_STEPS} 个步骤。"
+                tr("计划必须包含 {0} 到 {1} 个步骤。", MIN_PLAN_STEPS, MAX_PLAN_STEPS)
             )
         if type(revision) is not int or revision < 1:
-            raise ValueError("计划版本号必须是正整数。")
+            raise ValueError(tr("计划版本号必须是正整数。"))
         try:
             normalized_kind = PlanKind(kind)
         except (TypeError, ValueError) as error:
-            raise ValueError(f"无效的计划用途：{kind}") from error
+            raise ValueError(tr("无效的计划用途：{0}", kind)) from error
         try:
             normalized_scope = PlanExecutionScope(scope)
         except (TypeError, ValueError) as error:
-            raise ValueError(f"无效的执行范围：{scope}") from error
+            raise ValueError(tr("无效的执行范围：{0}", scope)) from error
         normalized_id = _normalize_plan_id(plan_id)
 
         normalized_explanation = _normalize_explanation(explanation)
@@ -109,22 +111,22 @@ class TaskPlan:
         seen_steps: set[str] = set()
         for item in raw_items:
             if not isinstance(item, dict):
-                raise ValueError("每个计划步骤都必须是对象。")
+                raise ValueError(tr("每个计划步骤都必须是对象。"))
             text = item.get("step")
             status = item.get("status")
             if not isinstance(text, str) or not text.strip():
-                raise ValueError("计划步骤必须是非空字符串。")
+                raise ValueError(tr("计划步骤必须是非空字符串。"))
             normalized_text = " ".join(text.split())
             if len(normalized_text) > MAX_PLAN_STEP_LENGTH:
                 raise ValueError(
-                    f"单个计划步骤不能超过 {MAX_PLAN_STEP_LENGTH} 个字符。"
+                    tr("单个计划步骤不能超过 {0} 个字符。", MAX_PLAN_STEP_LENGTH)
                 )
             if normalized_text in seen_steps:
-                raise ValueError("计划中不能包含重复步骤。")
+                raise ValueError(tr("计划中不能包含重复步骤。"))
             try:
                 normalized_status = PlanStepStatus(status)
             except (TypeError, ValueError) as error:
-                raise ValueError(f"无效的计划步骤状态：{status}") from error
+                raise ValueError(tr("无效的计划步骤状态：{0}", status)) from error
             seen_steps.add(normalized_text)
             steps.append(PlanStep(normalized_text, normalized_status))
 
@@ -134,11 +136,11 @@ class TaskPlan:
         }
         active_count = sum(step.status in active_statuses for step in steps)
         if active_count > 1:
-            raise ValueError("同一时间最多只能有一个进行中或等待用户的步骤。")
+            raise ValueError(tr("同一时间最多只能有一个进行中或等待用户的步骤。"))
         if normalized_kind is PlanKind.PROPOSAL and any(
             step.status is not PlanStepStatus.PENDING for step in steps
         ):
-            raise ValueError("规划方案中的步骤必须全部为 pending。")
+            raise ValueError(tr("规划方案中的步骤必须全部为 pending。"))
         return cls(
             tuple(steps),
             normalized_kind,
@@ -152,10 +154,10 @@ class TaskPlan:
     def from_dict(cls, data: dict[str, Any]) -> "TaskPlan":
         """从会话 JSON 恢复计划，并拒绝损坏的数据。"""
         if not isinstance(data, dict):
-            raise ValueError("会话计划格式错误。")
+            raise ValueError(tr("会话计划格式错误。"))
         steps = data.get("steps")
         if not isinstance(steps, list):
-            raise ValueError("会话计划缺少步骤列表。")
+            raise ValueError(tr("会话计划缺少步骤列表。"))
         return cls.create(
             steps,
             kind=data.get("kind", PlanKind.EXECUTION.value),
@@ -179,15 +181,15 @@ class TaskPlan:
     def with_revision(self, revision: int) -> "TaskPlan":
         """返回内容不变但版本号已更新的新计划。"""
         if revision < 1:
-            raise ValueError("计划版本号必须是正整数。")
+            raise ValueError(tr("计划版本号必须是正整数。"))
         return replace(self, revision=revision)
 
     def with_identity(self, plan_id: str, revision: int) -> "TaskPlan":
         """返回使用指定稳定身份和版本号的新计划快照。"""
         if not isinstance(plan_id, str) or not plan_id.strip():
-            raise ValueError("计划标识必须是非空字符串。")
+            raise ValueError(tr("计划标识必须是非空字符串。"))
         if revision < 1:
-            raise ValueError("计划版本号必须是正整数。")
+            raise ValueError(tr("计划版本号必须是正整数。"))
         return replace(self, id=plan_id.strip(), revision=revision)
 
     @property
@@ -220,12 +222,12 @@ def validate_plan_transition(
     if previous is None:
         return
     if previous.kind is not current.kind:
-        raise ValueError("更新同一计划时不能改变计划用途。")
+        raise ValueError(tr("更新同一计划时不能改变计划用途。"))
 
     previous_shape = tuple(step.step for step in previous.steps)
     current_shape = tuple(step.step for step in current.steps)
     if previous_shape != current_shape and not current.explanation:
-        raise ValueError("调整已有计划的步骤时必须提供 explanation。")
+        raise ValueError(tr("调整已有计划的步骤时必须提供 explanation。"))
 
     previous_statuses = {step.step: step.status for step in previous.steps}
     for step in current.steps:
@@ -233,9 +235,9 @@ def validate_plan_transition(
         if old_status is None:
             continue
         if old_status.terminal and step.status is not old_status:
-            raise ValueError(f"已结束的步骤不能回退状态：{step.step}")
+            raise ValueError(tr("已结束的步骤不能回退状态：{0}", step.step))
         if old_status is PlanStepStatus.IN_PROGRESS and step.status is PlanStepStatus.PENDING:
-            raise ValueError(f"进行中的步骤不能退回待处理：{step.step}")
+            raise ValueError(tr("进行中的步骤不能退回待处理：{0}", step.step))
 
 
 def _normalize_explanation(explanation: str | None) -> str | None:
@@ -243,13 +245,13 @@ def _normalize_explanation(explanation: str | None) -> str | None:
     if explanation is None:
         return None
     if not isinstance(explanation, str):
-        raise ValueError("explanation 必须是字符串。")
+        raise ValueError(tr("explanation 必须是字符串。"))
     normalized = " ".join(explanation.split())
     if not normalized:
         return None
     if len(normalized) > MAX_PLAN_EXPLANATION_LENGTH:
         raise ValueError(
-            f"explanation 不能超过 {MAX_PLAN_EXPLANATION_LENGTH} 个字符。"
+            tr("explanation 不能超过 {0} 个字符。", MAX_PLAN_EXPLANATION_LENGTH)
         )
     return normalized
 
@@ -259,7 +261,7 @@ def _normalize_plan_id(plan_id: str | None) -> str:
     if plan_id is None:
         return uuid4().hex
     if not isinstance(plan_id, str) or not plan_id.strip():
-        raise ValueError("计划标识必须是非空字符串。")
+        raise ValueError(tr("计划标识必须是非空字符串。"))
     return plan_id.strip()
 
 

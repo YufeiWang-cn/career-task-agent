@@ -1,0 +1,93 @@
+name: 构建 Windows 桌面安装包
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: 选择原生处理器架构
+        type: choice
+        options: [all, x64, arm64]
+        default: all
+      save_packages:
+        description: 仅将 ARM64 安装包和 SHA-256 保存到 Actions 一天
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/master_wyf'
+    name: Windows · ${{ matrix.arch }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.architecture == 'arm64' && '["arm64"]' || inputs.architecture == 'x64' && '["x64"]' || '["x64","arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+      TARGET_ARCH: ${{ matrix.arch }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: 准备原生 Python 和 Qt
+        run: |
+          if ($env:RUNNER_ARCH -ne $env:TARGET_ARCH) { throw 'Unexpected runner architecture.' }
+          python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging
+      - name: 中英文离屏自检
+        run: python packaging/desktop.py --self-check
+      - name: 校验并准备 Inno Setup 6.7.4
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne
+              'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+              throw 'Unexpected Inno Setup installer.'
+          }
+          $inno = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          $argsList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /CURRENTUSER /DIR="' + $inno + '"'
+          $child = Start-Process -FilePath $setup -ArgumentList $argsList -WindowStyle Hidden -Wait -PassThru
+          if ($child.ExitCode -ne 0) { throw "Inno Setup returned $($child.ExitCode)." }
+      - name: 编译安装包并核对程序、Python 和 Qt 架构
+        run: |
+          $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+          $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
+          .\packaging\windows\build.ps1 -Python $python -ISCC $iscc -Architecture $env:TARGET_ARCH
+      - name: 验证中英文安装、旧版升级、离屏启动、卸载与用户数据保留
+        run: |
+          $previous = Join-Path $env:RUNNER_TEMP 'CareerTask-Setup-0.2.2.exe'
+          Invoke-WebRequest 'https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.2.2/CareerTask-Setup-0.2.2.exe' -OutFile $previous
+          $packages = @(Get-ChildItem -LiteralPath dist -Filter 'CareerTask-Setup-*.exe' -File)
+          if ($packages.Count -ne 1) { throw 'Expected one Windows installer.' }
+          .\packaging\windows\test-install.ps1 -Installer $packages[0].FullName -Previous $previous
+      - name: 编译兼容版并验证已发布 v0.3.0 的覆盖安装、英文新装、离屏启动和卸载
+        if: matrix.arch == 'x64'
+        run: |
+          $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
+          .\packaging\windows-legacy\build.ps1 -CheckPlatforms -ISCC $iscc
+          $previous = Join-Path $env:RUNNER_TEMP 'CareerTask-Legacy-Setup-0.3.0.exe'
+          Invoke-WebRequest 'https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.3.0/CareerTask-Legacy-Setup-0.3.0.exe' -OutFile $previous
+          $setups = @(Get-ChildItem -Path 'build\windows-legacy-*\CareerTask-Legacy-Setup-*.exe' -File)
+          if ($setups.Count -ne 1) { throw 'Expected one Legacy installer.' }
+          .\packaging\windows\test-install.ps1 -Legacy -Installer $setups[0].FullName -Previous $previous
+      - uses: actions/upload-artifact@v7
+        if: inputs.save_packages && matrix.arch == 'arm64'
+        with:
+          name: CareerTask-windows-arm64
+          path: |
+            dist/CareerTask-Setup-*-arm64.exe
+            dist/CareerTask-Setup-*-arm64.exe.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

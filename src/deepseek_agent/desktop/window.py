@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import get_language, set_language, tr, variants
 from ..memory import SessionConflictError, SessionStoreError
 from ..presentation.chat_runner import AgentChatRunner
 from ..presentation.recovery import TurnRecovery
@@ -67,14 +68,44 @@ class WorkspaceWindow(QMainWindow):
         self.pending_end: tuple[
             str, TurnOutcome | tuple[str | SessionConflictError, TurnRecovery]
         ] | None = None
-        self.mode = "求职" if agent.career_enabled else "通用"
         self.drafts = DraftQueue()
         self._opening_draft = False
         self._submitted = ""
         self.current_id = agent.session_id
-        self.setWindowTitle(f"职行助手    /    {self.mode}工作台")
         area = self.screen().availableGeometry()
         self.resize(min(1190, area.width() - 24), min(790, area.height() - 48))
+        self._build_view()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.drain)
+        self.shortcuts = []
+        for key, action in (
+            ("Ctrl+N", self.new_session),
+            ("Ctrl+F", self.find_text),
+            ("Ctrl+Shift+F", self.filter),
+            (
+                "Ctrl+Down",
+                lambda: self.log.verticalScrollBar().setValue(
+                    self.log.verticalScrollBar().maximum()
+                ),
+            ),
+            ("F3", self.find_next),
+            ("Shift+F3", partial(self.find_next, True)),
+            ("Alt+Up", lambda: self.log.go_turn(-1)),
+            ("Alt+Down", lambda: self.log.go_turn(1)),
+            ("Esc", self.escape),
+            ("Ctrl+L", lambda: self.prompt.setFocus()),
+            ("Ctrl+,", self.configure),
+            ("F11", self.fullscreen),
+        ):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(action)
+            self.shortcuts.append(shortcut)
+
+    def _build_view(self) -> None:
+        agent, version = self.agent, self.version
+        area = self.screen().availableGeometry()
+        self.mode = tr("求职") if agent.career_enabled else tr("通用")
+        self.setWindowTitle(tr("职行助手    /    {0}工作台", self.mode))
         self.split = QSplitter()
         self.setCentralWidget(self.split)
         self.sidebar = Sidebar(self, agent)
@@ -103,37 +134,37 @@ class WorkspaceWindow(QMainWindow):
         layout.addWidget(self.stack, 1)
         self.footer(layout)
         self.log.notice.connect(self._show_notice)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.drain)
-        self.shortcuts = []
-        for key, action in (
-            ("Ctrl+N", self.new_session),
-            ("Ctrl+F", self.find_text),
-            ("Ctrl+Shift+F", self.filter),
-            (
-                "Ctrl+Down",
-                lambda: self.log.verticalScrollBar().setValue(
-                    self.log.verticalScrollBar().maximum()
-                ),
-            ),
-            ("F3", self.find_next),
-            ("Shift+F3", partial(self.find_next, True)),
-            ("Alt+Up", lambda: self.log.go_turn(-1)),
-            ("Alt+Down", lambda: self.log.go_turn(1)),
-            ("Esc", self.escape),
-            ("Ctrl+L", self.prompt.setFocus),
-            ("Ctrl+,", self.configure),
-            ("F11", self.fullscreen),
-        ):
-            shortcut = QShortcut(QKeySequence(key), self)
-            shortcut.activated.connect(action)
-            self.shortcuts.append(shortcut)
         self.reload()
         self.prompt.setFocus()
 
+    def switch_language(self) -> None:
+        if self.worker or self.exiting or self.pending_end is not None:
+            return
+        try:
+            set_language("zh" if get_language() == "en" else "en", self.directory)
+        except OSError:
+            self.status.setText(tr("无法保存语言设置，请检查个人目录的写入权限。"))
+            return
+        prompt = self.prompt.toPlainText()
+        cursor = self.prompt.textCursor()
+        sizes, hidden = self.split.sizes(), self.sidebar.isHidden()
+        query = self.sidebar.search.text()
+        old = self.takeCentralWidget()
+        self._build_view()
+        self.sidebar.setVisible(not hidden)
+        self.sidebar.search.setText(query)
+        if not hidden:
+            self.split.setSizes(sizes)
+        self.prompt.setPlainText(prompt)
+        restored = self.prompt.textCursor()
+        restored.setPosition(cursor.anchor())
+        restored.setPosition(cursor.position(), QTextCursor.MoveMode.KeepAnchor)
+        self.prompt.setTextCursor(restored)
+        old.deleteLater()
+
     def header(self, layout: QVBoxLayout) -> None:
         top = QHBoxLayout()
-        top.addWidget(button("侧栏", lambda: self.sidebar.setVisible(not self.sidebar.isVisible())))
+        top.addWidget(button(tr("侧栏"), lambda: self.sidebar.setVisible(not self.sidebar.isVisible())))
         top.addWidget(label(self.mode, "mode"))
         self.title = SessionTitle()
         top.addWidget(self.title, 1)
@@ -142,33 +173,33 @@ class WorkspaceWindow(QMainWindow):
         self.model.setCurrentText(self.agent.model_name)
         self.model.textActivated.connect(self.change_model)
         top.addWidget(self.model)
-        top.addWidget(button("查找", self.find_text))
-        self.open_settings = button("模式与设置", self.configure)
+        top.addWidget(button(tr("查找"), self.find_text))
+        self.open_settings = button(tr("模式与设置"), self.configure)
         top.addWidget(self.open_settings)
         layout.addLayout(top)
         tools = QHBoxLayout()
         buttons = []
         if self.agent.career_enabled:
             buttons = [
-                button("导入简历", self.resume, "secondary"),
-                button("简历诊断", lambda: self.fill("请结合我的简历，给出有依据的修改建议。")),
-                button("岗位分析", lambda: self.fill("请询问我的目标岗位，再分析匹配依据与差距。")),
-                button("项目面试", lambda: self.fill("请模拟一次项目面试，每次问一个问题。")),
-                button("求职记忆", self.memory),
-                button("求职报告", self.reports),
+                button(tr("导入简历"), self.resume, "secondary"),
+                button(tr("简历诊断"), lambda: self.fill(tr("请结合我的简历，给出有依据的修改建议。"))),
+                button(tr("岗位分析"), lambda: self.fill(tr("请询问我的目标岗位，再分析匹配依据与差距。"))),
+                button(tr("项目面试"), lambda: self.fill(tr("请模拟一次项目面试，每次问一个问题。"))),
+                button(tr("求职记忆"), self.memory),
+                button(tr("求职报告"), self.reports),
             ]
         if self.profile.developer.enabled:
-            buttons.append(button("运行检查", self.inspect, "secondary"))
+            buttons.append(button(tr("运行检查"), self.inspect, "secondary"))
         self.quick = QuickActions(buttons)
         tools.addWidget(self.quick, 1)
-        self.plan = button("执行计划", self.show_plan)
+        self.plan = button(tr("执行计划"), self.show_plan)
         tools.addWidget(self.plan)
-        self.earlier = button("更早消息", self.load_earlier)
+        self.earlier = button(tr("更早消息"), self.load_earlier)
         tools.addWidget(self.earlier)
         layout.addLayout(tools)
         self.search = QLineEdit()
         self.search.setPlaceholderText(
-            "查找已载入的消息    Enter 下一处    Shift+F3 上一处    Esc 退出"
+            tr("查找已载入的消息    Enter 下一处    Shift+F3 上一处    Esc 退出")
         )
         self.search.returnPressed.connect(self.find_next)
         layout.addWidget(self.search)
@@ -183,23 +214,23 @@ class WorkspaceWindow(QMainWindow):
         inner.setContentsMargins(14, 8, 14, 11)
         self.prompt = Composer()
         self.prompt.setPlaceholderText(
-            "写下你的问题，或粘贴简历和岗位描述…"
+            tr("写下你的问题，或粘贴简历和岗位描述…")
             if self.agent.career_enabled
-            else "描述要解决的问题，也可以粘贴代码…"
+            else tr("描述要解决的问题，也可以粘贴代码…")
         )
         self.prompt.submitted.connect(self.send)
         inner.addWidget(self.prompt)
         row = QHBoxLayout()
-        self.status = label(self.ready_hint)
+        self.status = label(tr(self.ready_hint))
         self.status.setMinimumWidth(40)
         self.status.setWordWrap(True)
         row.addWidget(self.status, 1)
         self.other_drafts = button("", self.open_next_draft, "secondary")
-        self.other_drafts.setToolTip("保留当前输入，按暂存顺序切换到其他草稿，包括中断的问题")
+        self.other_drafts.setToolTip(tr("保留当前输入，按暂存顺序切换到其他草稿，包括中断的问题"))
         row.addWidget(self.other_drafts)
-        self.clear = button("清空对话", self.clear_chat)
+        self.clear = button(tr("清空对话"), self.clear_chat)
         row.addWidget(self.clear)
-        self.submit = button("发送   ↗", self.send, "primary")
+        self.submit = button(tr("发送   ↗"), self.send, "primary")
         self.submit.setMinimumWidth(98)
         row.addWidget(self.submit)
         inner.addLayout(row)
@@ -209,8 +240,12 @@ class WorkspaceWindow(QMainWindow):
         path.setToolTip(str(self.profile.workspace))
         path.setMinimumWidth(30)
         info.addWidget(path, 1)
-        info.addWidget(label("对话和相关材料会发送给 DeepSeek，调用可能产生费用。"))
-        more = button("关于", lambda: about(self, self.version, self.directory))
+        notice = label(tr("对话和相关材料会发送给 DeepSeek，调用可能产生费用。"))
+        notice.setWordWrap(True)
+        info.addWidget(notice, 3)
+        self.language_button = button(tr("English / 中文"), self.switch_language, "secondary")
+        info.addWidget(self.language_button)
+        more = button(tr("关于"), lambda: about(self, self.version, self.directory))
         info.addWidget(more)
         layout.addLayout(info)
 
@@ -231,13 +266,13 @@ class WorkspaceWindow(QMainWindow):
 
     def _refresh_draft_button(self) -> None:
         count = self.drafts.count()
-        self.other_drafts.setText(f"其他草稿 · {count}")
+        self.other_drafts.setText(tr("其他草稿 · {0}", count))
         self.other_drafts.setVisible(count > 0)
 
     def reload(self, *, reset: bool = True) -> None:
         if self.current_id != self.agent.session_id:
             self._exchange_draft(self.agent.session_id, oldest=self._opening_draft)
-            self.status.setText(self.ready_hint)
+            self.status.setText(tr(self.ready_hint))
         self._refresh_draft_button()
         self.refresh_save_notice()
         self.log.show_history(self.agent, reset=reset)
@@ -250,7 +285,10 @@ class WorkspaceWindow(QMainWindow):
     def refresh_save_notice(self) -> None:
         if self.worker or self.current_id != self.agent.session_id:
             return
-        self.title.set_title(self.agent.session_title)
+        title = self.agent.session_title
+        if title in variants("新会话") and not self.agent.history_page(1)[1]:
+            title = tr("新会话")
+        self.title.set_title(title)
         self.save_notice.set_pending(self.agent.has_unsaved_changes)
 
     def _retry_save(self) -> None:
@@ -268,9 +306,9 @@ class WorkspaceWindow(QMainWindow):
             return
         # 只更新保存状态、标题和侧栏，保留阅读位置、选区和输入中的草稿。
         self.refresh_save_notice()
-        message = "会话已保存。" if saved else "当前会话没有待保存的修改。"
+        message = tr("会话已保存。") if saved else tr("当前会话没有待保存的修改。")
         if not self.sidebar.refresh(show_error=False):
-            message += "会话列表暂时无法刷新。"
+            message += tr("会话列表暂时无法刷新。")
         self.status.setText(message)
 
     def new_session(self) -> None:
@@ -283,28 +321,28 @@ class WorkspaceWindow(QMainWindow):
         if (
             QMessageBox.question(
                 self,
-                "清空对话",
-                "清空当前对话和计划？求职档案仍将保留。",
+                tr("清空对话"),
+                tr("清空当前对话和计划？求职档案仍将保留。"),
                 defaultButton=QMessageBox.StandardButton.No,
             )
             == QMessageBox.StandardButton.Yes
         ):
             try:
                 self.agent.clear_conversation()
-                self.status.setText(self.ready_hint)
+                self.status.setText(tr(self.ready_hint))
                 self.sidebar.refresh()
                 self.reload()
             except SessionConflictError as error:
                 self._resolve_conflict(error)
             except (OSError, RuntimeError, ValueError):
-                self.status.setText("清空失败，请检查会话存储目录。")
+                self.status.setText(tr("清空失败，请检查会话存储目录。"))
 
     def change_model(self, name: str) -> None:
         try:
             self.agent.select_model(name)
         except (ValueError, RuntimeError):
             self.model.setCurrentText(self.agent.model_name)
-            self.status.setText("暂时无法切换模型。")
+            self.status.setText(tr("暂时无法切换模型。"))
 
     def load_earlier(self) -> None:
         self.log.show_history(self.agent, earlier=True)
@@ -328,21 +366,21 @@ class WorkspaceWindow(QMainWindow):
                 self._opening_draft = False
         if self.current_id == target:
             self.prompt.setFocus()
-            self.status.setText("已切换到草稿，可继续编辑。")
+            self.status.setText(tr("已切换到草稿，可继续编辑。"))
         else:
             self.drafts.defer(target)
-            self.status.setText("未能打开会话，草稿已保留。")
+            self.status.setText(tr("未能打开会话，草稿已保留。"))
 
     def _draft_count(self) -> int:
         return int(bool(self.prompt.toPlainText().strip())) + self.drafts.count()
 
     def configure(self) -> None:
         if self.worker:
-            self._show_progress("请先完成当前任务。")
+            self._show_progress(tr("请先完成当前任务。"))
             return
         drafts = self._draft_count()
         if drafts:
-            self.status.setText(f"请先发送或清空 {drafts} 份草稿。")
+            self.status.setText(tr("请先发送或清空 {0} 份草稿。", drafts))
             return
         self.edit(self)
 
@@ -351,23 +389,23 @@ class WorkspaceWindow(QMainWindow):
         self.plan.setVisible(bool(plan))
         if plan:
             done = sum(step.status.value == "completed" for step in plan.steps)
-            self.plan.setText(f"计划 {done}/{len(plan.steps)}")
+            self.plan.setText(tr("计划 {0}/{1}", done, len(plan.steps)))
 
     def show_plan(self) -> None:
         assert self.current_plan is not None
         states = dict(
-            completed="完成",
-            pending="待处理",
-            in_progress="进行中",
-            waiting_user="待确认",
-            failed="失败",
-            skipped="跳过",
+            completed=tr("完成"),
+            pending=tr("待处理"),
+            in_progress=tr("进行中"),
+            waiting_user=tr("待确认"),
+            failed=tr("失败"),
+            skipped=tr("跳过"),
         )
         content = "\n\n".join(
             f"{i}. {states.get(s.status.value, s.status.value)}　{s.step}"
             for i, s in enumerate(self.current_plan.steps, 1)
         )
-        dialog = DetailDialog(self, "当前计划", content)
+        dialog = DetailDialog(self, tr("当前计划"), content)
         dialog.exec()
         dialog.deleteLater()
 
@@ -389,7 +427,7 @@ class WorkspaceWindow(QMainWindow):
             )
             self.log.setTextCursor(cursor)
             if not self.log.find(text, flags):
-                self._show_notice("已载入的消息中没有找到匹配内容。")
+                self._show_notice(tr("已载入的消息中没有找到匹配内容。"))
 
     def filter(self) -> None:
         self.sidebar.show()
@@ -423,8 +461,8 @@ class WorkspaceWindow(QMainWindow):
 
         path = choose_resume(self, self.profile.workspace)
         if path:
-            self.fill(f"请从我的工作区导入简历《{path}》，保存来源，指出最值得修改的三项问题。")
-            self.status.setText("请核对消息，点击发送后开始诊断。")
+            self.fill(tr("请从我的工作区导入简历《{0}》，保存来源，指出最值得修改的三项问题。", path))
+            self.status.setText(tr("请核对消息，点击发送后开始诊断。"))
 
     def memory(self) -> None:
         from .career import CareerMemoryDialog
@@ -453,6 +491,7 @@ class WorkspaceWindow(QMainWindow):
     def lock(self, busy: bool) -> None:
         for widget in (
             self.quick,
+            self.language_button,
             self.save_notice.retry,
             self.sidebar,
             self.open_settings,
@@ -462,7 +501,7 @@ class WorkspaceWindow(QMainWindow):
             self.clear,
         ):
             widget.setEnabled(not busy)
-        self.submit.setText("停止" if busy else "发送   ↗")
+        self.submit.setText(tr("停止") if busy else tr("发送   ↗"))
         self.submit.setEnabled(True)
 
     def send(self) -> None:
@@ -478,7 +517,7 @@ class WorkspaceWindow(QMainWindow):
         self.prompt.clear()
         self.stack.setCurrentWidget(self.log)
         self.log.append_live(text, start_turn=True)
-        self.status.setText("正在思考…")
+        self.status.setText(tr("正在思考…"))
         self.bridge.cancel.clear()
         self.lock(True)
         runner = AgentChatRunner(
@@ -493,7 +532,7 @@ class WorkspaceWindow(QMainWindow):
             self.lock(False)
             self.reload(reset=False)
             self.fill(original)
-            self.status.setText("任务未启动，原问题已放回输入框。")
+            self.status.setText(tr("任务未启动，原问题已放回输入框。"))
             return
         self.timer.start(24)
 
@@ -511,32 +550,32 @@ class WorkspaceWindow(QMainWindow):
             self.fill(original)
         elif current != original:
             self.drafts.store(self.current_id, original)
-            return "，原问题在“其他草稿”中。"
-        return "，原问题已保留在输入框。"
+            return tr("，原问题在“其他草稿”中。")
+        return tr("，原问题已保留在输入框。")
 
     def resolve_settings_conflict(self, error: SessionConflictError) -> None:
         """切换设置前保存受阻，留在原工作区处理当前会话。"""
-        self.status.setText("设置未更改，仍在原工作区。")
+        self.status.setText(tr("设置未更改，仍在原工作区。"))
         self._resolve_conflict(
-            error, "设置未更改",
-            hint="当前模式和工作区已保留。核对会话后，如需切换，请重新打开“模式与设置”。",
+            error, tr("设置未更改"),
+            hint=tr("当前模式和工作区已保留。核对会话后，如需切换，请重新打开“模式与设置”。"),
         )
 
     def _resolve_conflict(
-        self, error: SessionConflictError, title: str = "会话已变化", *, hint: str = "",
+        self, error: SessionConflictError, title: str | None = None, *, hint: str = "",
     ) -> None:
         """只在用户选择后重载或另存，不重复原来的操作。"""
         self.refresh_save_notice()
         source_id = self.current_id
         dialog = QMessageBox(self)
-        dialog.setWindowTitle(title)
+        dialog.setWindowTitle(title or tr("会话已变化"))
         dialog.setText(str(error))
         if hint:
             dialog.setInformativeText(hint)
         action = dialog.addButton(
-            "另存本地副本" if error.pending else "重新载入", QMessageBox.ButtonRole.AcceptRole
+            tr("另存本地副本") if error.pending else tr("重新载入"), QMessageBox.ButtonRole.AcceptRole
         )
-        back = dialog.addButton("返回工作台", QMessageBox.ButtonRole.RejectRole)
+        back = dialog.addButton(tr("返回工作台"), QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(back)
         dialog.setEscapeButton(back)
         dialog.exec()
@@ -550,12 +589,12 @@ class WorkspaceWindow(QMainWindow):
             if error.pending:
                 # 保留当前输入框中的草稿，原会话的其他草稿仍随原会话。
                 self.current_id = self.agent.save_session_copy().id
-                notice = "已另存本地副本，请核对会话和已执行的操作。"
+                notice = tr("已另存本地副本，请核对会话和已执行的操作。")
             else:
                 self.agent.load_session(self.current_id)
-                notice = "已重新载入，请核对后再操作。"
+                notice = tr("已重新载入，请核对后再操作。")
         except (OSError, SessionStoreError):
-            self.status.setText("操作未完成，已保留当前内容，请检查会话文件。")
+            self.status.setText(tr("操作未完成，已保留当前内容，请检查会话文件。"))
             return
         self.reload()
         self.sidebar.refresh()
@@ -572,12 +611,12 @@ class WorkspaceWindow(QMainWindow):
 
     def _show_notice(self, text: str) -> None:
         """等待停止时仍可查找、复制，操作反馈与停止提示同时可见。"""
-        self.status.setText(f"{self.stopping_hint}　{text}" if self._stopping else text)
+        self.status.setText(f"{tr(self.stopping_hint)}　{text}" if self._stopping else text)
 
     def stop(self) -> None:
         self.bridge.cancel.set()
         self.submit.setEnabled(False)
-        self.status.setText(self.stopping_hint)
+        self.status.setText(tr(self.stopping_hint))
 
     def approve(self, pending: Pending) -> None:
         try:
@@ -607,10 +646,10 @@ class WorkspaceWindow(QMainWindow):
                 self.update_plan(value)
             elif kind == "tool_call":
                 # 日志记录请求，当前进度由状态栏显示。排队的请求可能已结束或被拒绝。
-                self.log.append_live(f"\n工具请求　{value.name}\n")
-                self._show_progress(f"正在调用 {value.name}")
+                self.log.append_live(tr("\n工具请求　{0}\n", value.name))
+                self._show_progress(tr("正在调用 {0}", value.name))
             elif kind == "tool_result":
-                self._show_progress("工具已返回，正在整理…")
+                self._show_progress(tr("工具已返回，正在整理…"))
             elif kind == "approval":
                 self.approve(value)
             else:
@@ -627,7 +666,7 @@ class WorkspaceWindow(QMainWindow):
             if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
                 self.exiting = False
                 self.prompt.setReadOnly(False)
-                state_text = "本轮未完成" if value[0].during_turn else "问题未发送"
+                state_text = tr("本轮未完成") if value[0].during_turn else tr("问题未发送")
                 self.status.setText(state_text + self._restore_interrupted(original, value[1]))
                 self.reload(reset=False)
                 self.sidebar.refresh()
@@ -639,17 +678,17 @@ class WorkspaceWindow(QMainWindow):
             self.reload(reset=False)
             self.sidebar.refresh()
             state = {
-                "error": "本轮未完成",
-                "cancelled": "已停止",
-                "budget_exhausted": "已达调用上限",
-                "step_limit_reached": "已达步数上限",
-                "waiting_user": "等待你的回复",
+                "error": tr("本轮未完成"),
+                "cancelled": tr("已停止"),
+                "budget_exhausted": tr("已达调用上限"),
+                "step_limit_reached": tr("已达步数上限"),
+                "waiting_user": tr("等待你的回复"),
             }
-            self.status.setText(state.get(kind, "已完成") + note)
+            self.status.setText(state.get(kind, tr("已完成")) + note)
             if kind == "error":
                 assert isinstance(value, tuple)
                 message = QMessageBox(self)
-                message.setWindowTitle("本轮未完成")
+                message.setWindowTitle(tr("本轮未完成"))
                 message.setTextFormat(Qt.TextFormat.PlainText)
                 message.setText(str(value[0]))
                 self.show_dialog(message)
@@ -689,7 +728,7 @@ class WorkspaceWindow(QMainWindow):
         except Exception:
             self.exiting = False
             self.prompt.setReadOnly(False)
-            QMessageBox.warning(self, "暂时无法退出", "当前会话无法保存，请检查数据目录。")
+            QMessageBox.warning(self, tr("暂时无法退出"), tr("当前会话无法保存，请检查数据目录。"))
             event.ignore()
         else:
             event.accept()

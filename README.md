@@ -3,6 +3,7 @@
 <p align="center">
   <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0</strong></a>　·　
   <a href="docs/desktop-packages.md">各系统安装指南</a>　·　
+  <a href="docs/desktop-en.md">English guide</a>　·　
   <a href="docs/career.md">求职指南</a>　·　
   <a href="docs/workbench.md">通用工作台</a>　·　
   <a href="docs/developers.md">开发者模式</a>
@@ -15,6 +16,14 @@
 | [![职行助手桌面求职窗口](docs/images/desktop-career.png)](docs/career.md) | [![职行助手桌面通用窗口](docs/images/desktop-general.png)](docs/developers.md) |
 | 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。使用源码的 CLI、Web 或经典窗口时，还可配置联网检索和 Docker 命令隔离。 |
 | **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。” | **试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。” |
+
+## 双语桌面预览 · Desktop preview
+
+当前源码提供 Qt、经典 Tk 和 Win7 实验性兼容版的中英文切换，新增 Windows ARM64 和 Linux ARM64 旧系统构建。下方 v0.3.0 是此前发布的六个安装包，未包含本轮改进。
+
+CareerTask helps you review a résumé against verified facts or plan and inspect work in a local project. The new bilingual desktop builds are previews. The public v0.3.0 downloads below predate these changes.
+
+[中文使用说明](docs/desktop-zh.md) · [English guide](docs/desktop-en.md) · [macOS / Linux 构建与验证](docs/desktop-platforms.md)
 
 ## 快速启动
 

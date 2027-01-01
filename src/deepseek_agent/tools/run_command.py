@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import BinaryIO, cast
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import (
     JsonObject,
@@ -68,9 +69,9 @@ class RunCommandTool(Tool):
         command_executor: CommandExecutor | None = None,
     ) -> None:
         if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds 必须大于 0")
+            raise ValueError(tr("timeout_seconds 必须大于 0"))
         if max_output_bytes <= 0:
-            raise ValueError("max_output_bytes 必须大于 0")
+            raise ValueError(tr("max_output_bytes 必须大于 0"))
         self._guard = guard
         self.timeout_seconds: float = timeout_seconds
         self._max_output_bytes = max_output_bytes
@@ -130,7 +131,7 @@ class RunCommandTool(Tool):
                 )
             except (OSError, ValueError) as error:
                 self._command_executor.cleanup(prepared)
-                raise ToolExecutionError(f"无法启动命令：{error}") from error
+                raise ToolExecutionError(tr("无法启动命令：{0}", error)) from error
 
             try:
                 local_deadline = started_at + self.timeout_seconds
@@ -140,7 +141,7 @@ class RunCommandTool(Tool):
                         # 写入类命令被中断时，系统无法断定它是否已经生效。
                         # 上层必须按照 RESULT_UNKNOWN 状态和副作用保留规则处理。
                         raise ToolExecutionError(
-                            "命令执行已取消。",
+                            tr("命令执行已取消。"),
                             side_effect_possible=(
                                 policy.effect is not ToolEffect.READ_ONLY
                             ),
@@ -148,7 +149,7 @@ class RunCommandTool(Tool):
                     if context.timed_out or time.monotonic() >= local_deadline:
                         self._terminate_process(process)
                         raise ToolExecutionError(
-                            f"命令执行超过 {self.timeout_seconds:g} 秒，已终止。",
+                            tr("命令执行超过 {0:g} 秒，已终止。", self.timeout_seconds),
                             side_effect_possible=(
                                 policy.effect is not ToolEffect.READ_ONLY
                             ),
@@ -187,7 +188,7 @@ class RunCommandTool(Tool):
     def _resolve_cwd(self, arguments: JsonObject) -> Path:
         cwd = arguments.get("cwd", ".")
         if not isinstance(cwd, str):
-            raise ToolExecutionError("cwd 必须是相对于工作目录的字符串。")
+            raise ToolExecutionError(tr("cwd 必须是相对于工作目录的字符串。"))
         try:
             return self._guard.resolve_directory(cwd)
         except WorkspaceAccessError as error:
@@ -201,7 +202,7 @@ class RunCommandTool(Tool):
                     self._guard.is_accessible(script_path) and script_path.is_file()
                 )
                 if not script_is_valid:
-                    raise ToolExecutionError("Python 脚本不存在或不在工作区内。")
+                    raise ToolExecutionError(tr("Python 脚本不存在或不在工作区内。"))
             return
         # Git 会从 cwd 开始向父目录寻找 .git。
         # 即使 cwd 位于工作区内，最终找到的仓库根目录仍可能位于工作区外。
@@ -220,17 +221,17 @@ class RunCommandTool(Tool):
                 env=self._safe_environment(),
             )
         except (OSError, subprocess.SubprocessError) as error:
-            raise ToolExecutionError(f"无法确认 Git 工作区：{error}") from error
+            raise ToolExecutionError(tr("无法确认 Git 工作区：{0}", error)) from error
         if completed.returncode != 0:
-            raise ToolExecutionError("执行目录不在工作区内的 Git 仓库中。")
+            raise ToolExecutionError(tr("执行目录不在工作区内的 Git 仓库中。"))
         try:
             repository_root = Path(
                 completed.stdout.decode("utf-8", errors="replace").strip()
             ).resolve(strict=True)
         except OSError as error:
-            raise ToolExecutionError("无法解析 Git 仓库根目录。") from error
+            raise ToolExecutionError(tr("无法解析 Git 仓库根目录。")) from error
         if not self._guard.is_accessible(repository_root):
-            raise ToolExecutionError("Git 仓库根目录位于工作区之外，禁止执行。")
+            raise ToolExecutionError(tr("Git 仓库根目录位于工作区之外，禁止执行。"))
 
     def _read_output(self, stream: BinaryIO) -> tuple[str, bool]:
         stream.seek(0, os.SEEK_END)
@@ -247,7 +248,7 @@ class RunCommandTool(Tool):
         stream.seek(max(0, size - tail_budget))
         tail = stream.read().decode("utf-8", errors="replace")
         omitted = size - head_budget - tail_budget
-        marker = f"\n...[输出超限，已省略中间 {omitted} 字节]...\n"
+        marker = tr("\n...[输出超限，已省略中间 {0} 字节]...\n", omitted)
         return head + marker + tail, True
 
     @staticmethod

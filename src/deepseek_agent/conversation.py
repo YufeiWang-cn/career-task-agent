@@ -4,6 +4,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from .i18n import tr
+
 
 # 消息字段除了字符串，还可能包含 ``tool_calls`` 列表，因此使用统一的类型别名。
 Message = dict[str, Any]
@@ -38,7 +40,7 @@ class Conversation:
         来源（如列表缓存对象）必须保持默认的 ``copy=True``。
         """
         if not messages or messages[0].get("role") != "system":
-            raise ValueError("会话记录缺少 system 消息")
+            raise ValueError(tr("会话记录缺少 system 消息"))
         self.messages = deepcopy(messages) if copy else list(messages)
         # 恢复旧会话时仍使用当前系统提示词，避免永久沿用过期版本。
         self.messages[0] = {"role": "system", "content": self.system_prompt}
@@ -96,6 +98,6 @@ class Conversation:
         size = len(self.messages) - 1
         end = size if before is None else before
         if type(limit) is not int or limit < 1 or type(end) is not int or not 0 <= end <= size:
-            raise ValueError("历史分页参数无效。")
+            raise ValueError(tr("历史分页参数无效。"))
         start = max(0, end - limit)
         return start, self.messages[start + 1:end + 1]

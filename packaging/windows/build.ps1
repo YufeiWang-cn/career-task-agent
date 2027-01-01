@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Python,
-    [Parameter(Mandatory = $true)][string]$ISCC
+    [Parameter(Mandatory = $true)][string]$ISCC,
+    [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
+    [string]$OutputDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -29,16 +31,39 @@ $project = [regex]::Match($toml, '(?ms)^\[project\]\s*\r?\n(.*?)(?=^\[|\z)').Gro
 $version = [regex]::Match($project, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$').Groups[1].Value
 if (-not $version) { throw 'Expected a stable X.Y.Z version in pyproject.toml.' }
 
-& $Python -I -c "import PyInstaller, sysconfig; assert PyInstaller.__version__.split('.')[0] == '6' and sysconfig.get_platform() == 'win-amd64'"
-if ($LASTEXITCODE -ne 0) { throw 'Use an x64 Windows Python environment with PyInstaller 6.' }
+$Architecture = $Architecture.ToLowerInvariant()
+$arm = $Architecture -eq 'arm64'
+$platform = if ($arm) { 'win-arm64' } else { 'win-amd64' }
+& $Python -I -c "import PyInstaller, sysconfig; assert PyInstaller.__version__.split('.')[0] == '6' and sysconfig.get_platform() == '$platform'"
+if ($LASTEXITCODE -ne 0) { throw "Use a native $platform Python environment with PyInstaller 6." }
+
+# On Windows 11 ARM a complete x64 build can run under emulation. Check the actual PE headers too.
+function Assert-DesktopArchitecture([string]$Path) {
+    $expected = if ($arm) { 0xAA64 } else { 0x8664 }
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Missing MZ header in $Path." }
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $expected) {
+            throw "Expected a native $Architecture binary in $Path."
+        }
+    } finally { $reader.Dispose() }
+}
+
+$destination = if ($OutputDirectory) {
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+} else {
+    Join-Path $root 'dist'
+}
 
 # Never reuse a previous onedir tree or package the repository root.
 $buildRoot = [IO.Directory]::CreateDirectory((Join-Path $root 'build')).FullName
 $stageName = 'windows-' + [guid]::NewGuid().ToString('N')
 $stage = (New-Item -ItemType Directory -Path (Join-Path $buildRoot $stageName)).FullName
 $bundle = Join-Path $stage 'dist\CareerTask'
-$installerName = "CareerTask-Setup-$version.exe"
-$destination = Join-Path $root 'dist'
+$suffix = if ($arm) { '-arm64' } else { '' }
+$installerName = "CareerTask-Setup-$version$suffix.exe"
 Push-Location -LiteralPath $stage
 try {
     Copy-Item -LiteralPath $icon -Destination (Join-Path $stage 'icon.ico')
@@ -75,6 +100,12 @@ try {
             throw "Incomplete PyInstaller output: $item"
         }
     }
+    Assert-DesktopArchitecture (Join-Path $bundle 'CareerTask.exe')
+    Assert-DesktopArchitecture (Join-Path $bundle '_internal\PySide6\Qt6Core.dll')
+    $runtime = @(Get-ChildItem -LiteralPath (Join-Path $bundle '_internal') -File |
+        Where-Object { $_.Name -match '^python3[0-9]+\.dll$' })
+    if ($runtime.Count -ne 1) { throw 'Expected one native Python runtime.' }
+    Assert-DesktopArchitecture $runtime[0].FullName
     $versionFile = Join-Path $bundle '_internal\deepseek_agent\desktop-version.txt'
     if ((Get-Content -LiteralPath $versionFile -Raw -Encoding ASCII).Trim() -ne $version) {
         throw 'Bundled desktop version differs from the installer.'
@@ -91,11 +122,13 @@ try {
         -ArgumentList '--self-check' -WindowStyle Hidden -PassThru -Wait
     if ($probe.ExitCode -ne 0) { throw 'Offline desktop self-check failed.' }
 
-    & $ISCC "/DProductVersion=$version" "/DBundleDir=$bundle" "/O$stage" $scriptFile
+    & $ISCC "/DProductVersion=$version" "/DTargetArch=$Architecture" "/DBundleDir=$bundle" "/O$stage" $scriptFile
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
     [IO.Directory]::CreateDirectory($destination) | Out-Null
     $output = Join-Path $destination $installerName
     Copy-Item -LiteralPath (Join-Path $stage $installerName) -Destination $output -Force
+    $digest = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$output.sha256", "$digest  $installerName" + [Environment]::NewLine, [Text.Encoding]::ASCII)
     Write-Output $output
 }
 finally {

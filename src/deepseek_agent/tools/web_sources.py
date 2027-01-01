@@ -8,6 +8,8 @@ import re
 from collections.abc import Sequence
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
+from ..i18n import tr
+
 
 MAX_PUBLIC_URL_LENGTH = 2_048
 BLOCKED_HOST_SUFFIXES = (
@@ -41,18 +43,18 @@ MAX_CONFIGURED_DOMAINS = 50
 def validate_configured_domains(domains: Sequence[str], name: str) -> tuple[str, ...]:
     """校验并规范化一组配置域名：拒绝 URL、路径、通配符和重复项。"""
     if isinstance(domains, (str, bytes)):
-        raise ValueError(f"{name} 必须是域名序列，不能是字符串。")
+        raise ValueError(tr("{0} 必须是域名序列，不能是字符串。", name))
     if len(domains) > MAX_CONFIGURED_DOMAINS:
-        raise ValueError(f"{name} 最多配置 {MAX_CONFIGURED_DOMAINS} 个域名。")
+        raise ValueError(tr("{0} 最多配置 {1} 个域名。", name, MAX_CONFIGURED_DOMAINS))
     normalized: list[str] = []
     seen: set[str] = set()
     for domain in domains:
         if not isinstance(domain, str):
-            raise ValueError(f"{name} 中只能包含字符串域名。")
+            raise ValueError(tr("{0} 中只能包含字符串域名。", name))
         value = domain.strip().casefold().removeprefix("www.")
         if not HOST_PATTERN.fullmatch(value):
             raise ValueError(
-                f"{name} 包含无效域名：{domain!r}；请勿填写协议、路径或通配符。"
+                tr("{0} 包含无效域名：{1!r}；请勿填写协议、路径或通配符。", name, domain)
             )
         if value not in seen:
             normalized.append(value)

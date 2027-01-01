@@ -2,6 +2,7 @@
 
 import json
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, Tool, ToolEffect, ToolExecutionError
 
@@ -42,20 +43,20 @@ class ReplaceTextTool(Tool):
         new_text = arguments.get("new_text")
 
         if not isinstance(user_path, str):
-            raise ToolExecutionError("replace_text 的 path 必须是字符串。")
+            raise ToolExecutionError(tr("replace_text 的 path 必须是字符串。"))
         if not isinstance(old_text, str) or not old_text:
-            raise ToolExecutionError("replace_text 的 old_text 必须是非空字符串。")
+            raise ToolExecutionError(tr("replace_text 的 old_text 必须是非空字符串。"))
         if not isinstance(new_text, str):
-            raise ToolExecutionError("replace_text 的 new_text 必须是字符串。")
+            raise ToolExecutionError(tr("replace_text 的 new_text 必须是字符串。"))
 
         try:
             path, content = self._guard.read_text(user_path)
             match_count = content.count(old_text)
             if match_count == 0:
-                raise ToolExecutionError("未找到要替换的 old_text，文件没有修改。")
+                raise ToolExecutionError(tr("未找到要替换的 old_text，文件没有修改。"))
             if match_count > 1:
                 raise ToolExecutionError(
-                    f"old_text 在文件中出现 {match_count} 次；请提供更完整的上下文，使其只匹配一次。"
+                    tr("old_text 在文件中出现 {0} 次；请提供更完整的上下文，使其只匹配一次。", match_count)
                 )
 
             updated_content = content.replace(old_text, new_text, 1)

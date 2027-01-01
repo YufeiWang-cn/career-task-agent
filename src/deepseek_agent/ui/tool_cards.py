@@ -3,6 +3,7 @@
 import json
 import tkinter as tk
 
+from ..i18n import prefixes, tr, variants
 from ..tool_execution import ToolExecutionStatus
 from .editor import EditorTabs, SyntaxText
 from .formatting import _content_language_hint
@@ -53,7 +54,7 @@ class _FullscreenViewer:
         ).pack(side="left", pady=16)
         tk.Button(
             toolbar,
-            text="关闭  Esc",
+            text=tr("关闭  Esc"),
             command=self._close,
             background="#EEF2F6",
             activebackground="#DDE3EB",
@@ -66,7 +67,7 @@ class _FullscreenViewer:
         ).pack(side="right", padx=(5, 12), pady=8)
         self._fullscreen_button = tk.Button(
             toolbar,
-            text="退出全屏  F11",
+            text=tr("退出全屏  F11"),
             command=self._toggle_fullscreen,
             background="#EEF2F6",
             activebackground="#DDE3EB",
@@ -113,7 +114,7 @@ class _FullscreenViewer:
         ).pack(side="left", padx=12, pady=4)
         tk.Label(
             status_bar,
-            text="滚轮浏览  ·  F11 切换全屏  ·  Esc 退出",
+            text=tr("滚轮浏览  ·  F11 切换全屏  ·  Esc 退出"),
             background="#FFFFFF",
             foreground=EDITOR_MUTED,
             font=("Microsoft YaHei UI", 9),
@@ -163,15 +164,19 @@ class _FullscreenViewer:
     def _update_status(self, editor: SyntaxText) -> None:
         line_count = editor.content.count("\n") + 1
         self._status.set(
-            f"{editor.language.upper()}   {line_count} 行   "
-            f"{len(editor.content)} 字符"
+            tr(
+                "{language}   {line_count} 行   {characters} 字符",
+                language=editor.language.upper(),
+                line_count=line_count,
+                characters=len(editor.content),
+            )
         )
 
     def _toggle_fullscreen(self, _event: tk.Event | None = None) -> str:
         self._fullscreen = not self._fullscreen
         self._window.attributes("-fullscreen", self._fullscreen)
         self._fullscreen_button.configure(
-            text="退出全屏  F11" if self._fullscreen else "进入全屏  F11"
+            text=tr("退出全屏  F11") if self._fullscreen else tr("进入全屏  F11")
         )
         if not self._fullscreen:
             try:
@@ -199,23 +204,23 @@ class FullscreenToolViewer(_FullscreenViewer):
         result: str | None,
         result_language: str,
     ) -> None:
-        super().__init__(parent, name, "工具调用详情", "复制全部")
-        self._tabs.add_or_update("arguments", "参数", arguments, "json")
+        super().__init__(parent, name, tr("工具调用详情"), tr("复制全部"))
+        self._tabs.add_or_update("arguments", tr("参数"), arguments, "json")
         if result is not None:
             self.set_result(result, result_language)
 
     def set_result(self, result: str, language: str) -> None:
         if self._window.winfo_exists():
-            self._tabs.add_or_update("result", "结果", result, language, select=True)
+            self._tabs.add_or_update("result", tr("结果"), result, language, select=True)
 
 
 class FullscreenCodeViewer(_FullscreenViewer):
     """高亮显示回复中的代码，复制时保留原始格式和末尾换行。"""
 
     def __init__(self, parent: tk.Misc, content: str, language: str) -> None:
-        super().__init__(parent, language.upper(), "代码查看", "复制原始代码")
+        super().__init__(parent, language.upper(), tr("代码查看"), tr("复制原始代码"))
         self._source = content
-        self._tabs.add_or_update("code", "代码", content, language)
+        self._tabs.add_or_update("code", tr("代码"), content, language)
 
     def _copy_content(self) -> str:
         return self._source
@@ -267,7 +272,7 @@ class ToolCallCard:
         )
         self._status = tk.Label(
             header,
-            text="运行中",
+            text=tr("运行中"),
             background="#FFF7ED",
             foreground="#B45309",
             font=("Microsoft YaHei UI", 9, "bold"),
@@ -277,7 +282,7 @@ class ToolCallCard:
         self._status.pack(side="right", padx=(7, 5), pady=8)
         tk.Button(
             header,
-            text="全屏查看",
+            text=tr("全屏查看"),
             command=self._open_fullscreen,
             background="#E9EEF5",
             activebackground="#E2E8F0",
@@ -333,14 +338,14 @@ class ToolCallCard:
         self._tabs.pack(fill="both", expand=True)
         self._argument_editor = self._tabs.add_or_update(
             "arguments",
-            "参数",
+            tr("参数"),
             self._arguments,
             "json",
         )
         if self._result is not None:
             self._result_editor = self._tabs.add_or_update(
                 "result",
-                "结果",
+                tr("结果"),
                 self._result,
                 self._result_language,
                 select=self._expanded,
@@ -353,17 +358,27 @@ class ToolCallCard:
         """仅在经典界面重绘缺少结构化状态的历史时识别运行时固定文案。"""
         if result.startswith((
             "工具执行结果未知，", "工具执行被中断，结果未知", "工具发生未预期错误，结果未知",
+            *prefixes("工具执行结果未知，请先核对实际状态。{0}"),
+            *variants("工具执行被中断，结果未知，请检查实际状态。"),
+            *variants("工具发生未预期错误，结果未知，请先核对实际状态。"),
         )):
             return ToolExecutionStatus.RESULT_UNKNOWN
-        if result == "用户拒绝执行该工具。":
+        if result in variants("用户拒绝执行该工具。"):
             return ToolExecutionStatus.REJECTED
         if result in {
-            "用户停止了本轮任务，本工具未执行。",
-            "本轮因调用失败而中断，本工具未执行。",
-            "计划已到达暂停边界，本工具未执行。",
-        } or result.startswith("本次重复请求已跳过，未执行。"):
+            *variants("用户停止了本轮任务，本工具未执行。"),
+            *variants("本轮因调用失败而中断，本工具未执行。"),
+            *variants("计划已到达暂停边界，本工具未执行。"),
+            *variants("会话已变化或无法读取，本工具未执行。"),
+            *variants("执行条件已变化，本工具未执行。"),
+        } or result.startswith(variants("本次重复请求已跳过，未执行。")):
             return ToolExecutionStatus.SKIPPED
-        if result.startswith(("工具执行失败", "工具发生", "用户拒绝", "工具执行已取消")):
+        if result.startswith((
+            "工具执行失败", "工具发生", "用户拒绝", "工具执行已取消",
+            *prefixes("工具执行失败：{0}"),
+            *prefixes("工具发生未预期错误：{0}"),
+            *variants("工具执行已取消。"),
+        )):
             return ToolExecutionStatus.FAILED
         return ToolExecutionStatus.SUCCEEDED
 
@@ -372,16 +387,16 @@ class ToolCallCard:
         if status is None:
             status = self._restored_status(result).value
         if status == ToolExecutionStatus.FAILED.value:
-            label, color, background = "失败", DANGER, "#FEF2F2"
+            label, color, background = tr("失败"), DANGER, "#FEF2F2"
         elif status == ToolExecutionStatus.RESULT_UNKNOWN.value:
-            label, color, background = "待核对", "#B45309", "#FFF7ED"
+            label, color, background = tr("待核对"), "#B45309", "#FFF7ED"
         elif status in {ToolExecutionStatus.REJECTED.value, ToolExecutionStatus.SKIPPED.value}:
-            label = "已拒绝" if status == ToolExecutionStatus.REJECTED.value else "已跳过"
+            label = tr("已拒绝") if status == ToolExecutionStatus.REJECTED.value else tr("已跳过")
             color, background = TEXT_SECONDARY, "#F1F5F9"
         elif self._is_partial_search_result(result):
-            label, color, background = "部分完成", "#B45309", "#FFF7ED"
+            label, color, background = tr("部分完成"), "#B45309", "#FFF7ED"
         else:
-            label, color, background = "已完成", ASSISTANT_COLOR, "#ECFDF5"
+            label, color, background = tr("已完成"), ASSISTANT_COLOR, "#ECFDF5"
         self._status.configure(text=label, foreground=color, background=background)
         self._summary.configure(text=self._make_result_summary(self._name, result))
         if self._viewer is not None:
@@ -391,7 +406,7 @@ class ToolCallCard:
             return
         self._result_editor = self._tabs.add_or_update(
             "result",
-            "结果",
+            tr("结果"),
             result,
             self._result_language,
             select=self._expanded,
@@ -472,38 +487,38 @@ class ToolCallCard:
     def _make_summary(value: str) -> str:
         compact = " ".join(value.split())
         if not compact:
-            return "暂无详细内容"
+            return tr("暂无详细内容")
         return compact if len(compact) <= 100 else compact[:100] + "…"
 
     @staticmethod
     def _make_display_name(name: str, arguments: str) -> str:
         career_names = {
-            "import_career_document": "导入简历／岗位",
-            "career_memory": "求职记忆",
-            "career_review": "简历修改与审阅",
-            "export_career_review": "导出修改报告",
-            "build_resume_draft": "整理简历初稿",
+            "import_career_document": tr("导入简历／岗位"),
+            "career_memory": tr("求职记忆"),
+            "career_review": tr("简历修改与审阅"),
+            "export_career_review": tr("导出修改报告"),
+            "build_resume_draft": tr("整理简历初稿"),
         }
         if name in career_names:
             return career_names[name]
         if name == "read_web_page":
-            return "读取网页正文"
+            return tr("读取网页正文")
         if name != "web_search":
             return name
         try:
             payload = json.loads(arguments)
         except json.JSONDecodeError:
-            return "联网搜索"
+            return tr("联网搜索")
         if not isinstance(payload, dict):
-            return "联网搜索"
+            return tr("联网搜索")
         labels = {
-            "balanced": "联网搜索 · 国内 + 国际",
-            "domestic": "联网搜索 · 国内",
-            "international": "联网搜索 · 国际",
-            "unrestricted": "联网搜索 · 不限来源",
+            "balanced": tr("联网搜索 · 国内 + 国际"),
+            "domestic": tr("联网搜索 · 国内"),
+            "international": tr("联网搜索 · 国际"),
+            "unrestricted": tr("联网搜索 · 不限来源"),
         }
         scope = payload.get("scope")
-        return labels.get(scope, "联网搜索") if isinstance(scope, str) else "联网搜索"
+        return labels.get(scope, tr("联网搜索")) if isinstance(scope, str) else tr("联网搜索")
 
     @classmethod
     def _make_argument_summary(cls, name: str, arguments: str) -> str:
@@ -517,7 +532,7 @@ class ToolCallCard:
                 urls = payload.get("urls")
                 if isinstance(question, str) and isinstance(urls, list):
                     return cls._make_summary(
-                        f"核对：{question} · {len(urls)} 个来源"
+                        tr("核对：{question} · {count} 个来源", question=question, count=len(urls))
                     )
             return cls._make_summary(arguments)
         if name != "web_search":
@@ -531,7 +546,11 @@ class ToolCallCard:
         query = payload.get("query")
         international_query = payload.get("international_query")
         if isinstance(query, str) and isinstance(international_query, str):
-            return cls._make_summary(f"国内：{query}  ·  国际：{international_query}")
+            return cls._make_summary(tr(
+                "国内：{query}  ·  国际：{international_query}",
+                query=query,
+                international_query=international_query,
+            ))
         if isinstance(query, str):
             return cls._make_summary(query)
         return cls._make_summary(arguments)
@@ -552,8 +571,13 @@ class ToolCallCard:
                     and isinstance(requested_count, int)
                     and not isinstance(requested_count, bool)
                 ):
-                    suffix = " · 部分失败" if payload.get("partial_failure") else ""
-                    return f"已读取 {page_count}/{requested_count} 个来源{suffix}"
+                    suffix = tr(" · 部分失败") if payload.get("partial_failure") else ""
+                    return tr(
+                        "已读取 {page_count}/{requested_count} 个来源{suffix}",
+                        page_count=page_count,
+                        requested_count=requested_count,
+                        suffix=suffix,
+                    )
             return cls._make_summary(result)
         if name != "web_search":
             return cls._make_summary(result)
@@ -578,19 +602,24 @@ class ToolCallCard:
                     if isinstance(international, dict)
                     else 0
                 )
-                suffix = " · 一路搜索失败" if payload.get("partial_failure") else ""
+                suffix = tr(" · 一路搜索失败") if payload.get("partial_failure") else ""
                 filtered = payload.get("quality_filtered_count")
                 if isinstance(filtered, int) and not isinstance(filtered, bool) and filtered:
-                    suffix += f" · 过滤 {filtered} 条候选"
+                    suffix += tr(" · 过滤 {filtered} 条候选", filtered=filtered)
                 return (
-                    f"国内 {domestic_count} 条 · 国际 {international_count} 条{suffix}"
+                    tr(
+                        "国内 {domestic_count} 条 · 国际 {international_count} 条{suffix}",
+                        domestic_count=domestic_count,
+                        international_count=international_count,
+                        suffix=suffix,
+                    )
                 )
         count = payload.get("result_count")
         if isinstance(count, int) and not isinstance(count, bool):
-            summary = f"找到 {count} 条来源"
+            summary = tr("找到 {count} 条来源", count=count)
             filtered = payload.get("quality_filtered_count")
             if isinstance(filtered, int) and not isinstance(filtered, bool) and filtered:
-                summary += f" · 过滤 {filtered} 条候选"
+                summary += tr(" · 过滤 {filtered} 条候选", filtered=filtered)
             return summary
         return cls._make_summary(result)
 

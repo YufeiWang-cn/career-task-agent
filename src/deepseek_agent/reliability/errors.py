@@ -1,5 +1,7 @@
 """将不同的 SDK 异常统一归类为稳定的模型错误类型。"""
 
+from ..i18n import tr
+
 
 class RetryableModelError(RuntimeError):
     """表示适配器或测试主动声明的临时模型错误。"""
@@ -51,31 +53,31 @@ class ModelCallError(RuntimeError):
 def classify_model_error(error: Exception) -> tuple[str, bool, str]:
     """返回错误类别、是否可重试和适合展示给用户的消息。"""
     if isinstance(error, RetryableModelError):
-        return "temporary", True, "模型服务暂时不可用"
+        return "temporary", True, tr("模型服务暂时不可用")
     from openai import (
         APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError,
         BadRequestError, InternalServerError, RateLimitError,
     )
 
     if isinstance(error, APITimeoutError):
-        return "timeout", True, "模型请求超时"
+        return "timeout", True, tr("模型请求超时")
     if isinstance(error, RateLimitError):
-        return "rate_limit", True, "模型请求受到限流"
+        return "rate_limit", True, tr("模型请求受到限流")
     if isinstance(error, APIConnectionError):
-        return "connection", True, "无法连接模型服务"
+        return "connection", True, tr("无法连接模型服务")
     if isinstance(error, InternalServerError):
-        return "server", True, "模型服务器发生临时错误"
+        return "server", True, tr("模型服务器发生临时错误")
     if isinstance(error, AuthenticationError):
-        return "authentication", False, "模型认证失败，请检查 API Key"
+        return "authentication", False, tr("模型认证失败，请检查 API Key")
     if isinstance(error, BadRequestError):
-        return "bad_request", False, "模型请求参数错误"
+        return "bad_request", False, tr("模型请求参数错误")
     if isinstance(error, APIStatusError):
         status_code = error.status_code
         retryable = status_code >= 500
         message = (
-            "模型服务器发生临时错误"
+            tr("模型服务器发生临时错误")
             if retryable
-            else f"模型请求失败，HTTP 状态码 {status_code}"
+            else tr("模型请求失败，HTTP 状态码 {0}", status_code)
         )
         return f"http_{status_code}", retryable, message
-    return type(error).__name__, False, "模型调用发生未预期错误"
+    return type(error).__name__, False, tr("模型调用发生未预期错误")

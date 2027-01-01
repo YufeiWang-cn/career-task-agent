@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from threading import Lock
 
+from ..i18n import tr
 from .errors import ModelCallError
 
 
@@ -11,10 +12,9 @@ class ModelBudgetExceeded(ModelCallError):
         self.scope = scope
         self.limit = limit
         self.used = used
-        label = "本轮" if scope == "turn" else "整批"
+        label = tr("本轮") if scope == "turn" else tr("整批")
         super().__init__(
-            f"{label}模型调用额度已耗尽（{used}/{limit}），任务未完成；"
-            "已完成的工具操作会保留，未再发起模型请求。",
+            tr("{0}模型调用额度已耗尽（{1}/{2}），任务未完成；已完成的工具操作会保留，未再发起模型请求。", label, used, limit),
             category="budget_exhausted",
             retryable=False,
             partial=False,
@@ -26,9 +26,9 @@ class ModelBudget:
 
     def __init__(self, limit: int, *, scope: str = "batch") -> None:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-            raise ValueError("模型调用额度必须为正整数。")
+            raise ValueError(tr("模型调用额度必须为正整数。"))
         if scope not in {"turn", "batch"}:
-            raise ValueError("额度范围必须为 turn 或 batch。")
+            raise ValueError(tr("额度范围必须为 turn 或 batch。"))
         self._limit = limit
         self._scope = scope
         self._used = 0

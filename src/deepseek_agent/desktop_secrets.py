@@ -5,6 +5,8 @@ import ctypes
 import sys
 from ctypes import wintypes
 
+from .i18n import tr
+
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
 _LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x0800
 
@@ -28,9 +30,9 @@ class _PromptStruct(ctypes.Structure):
 
 def _dpapi(value: str, *, decrypt: bool) -> str:
     if sys.platform != "win32":
-        raise SecretError("桌面密钥保护仅支持 Windows。")
+        raise SecretError(tr("桌面密钥保护仅支持 Windows。"))
     if not isinstance(value, str) or not value.strip():
-        raise SecretError("密钥或加密数据不能为空。")
+        raise SecretError(tr("密钥或加密数据不能为空。"))
 
     try:
         crypt = ctypes.WinDLL("crypt32.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
@@ -93,9 +95,9 @@ def _dpapi(value: str, *, decrypt: bool) -> str:
                         raise OSError
     except Exception:
         message = (
-            "无法解密密钥，请使用原 Windows 用户或重新输入密钥。"
+            tr("无法解密密钥，请使用原 Windows 用户或重新输入密钥。")
             if decrypt
-            else "无法保护密钥，未保存明文。"
+            else tr("无法保护密钥，未保存明文。")
         )
         raise SecretError(message) from None
 

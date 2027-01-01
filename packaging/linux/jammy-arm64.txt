@@ -1,0 +1,4 @@
+# Last PySide6 series with manylinux_2_31_aarch64 binaries. For the supplemental
+# Ubuntu 22.04 / Debian 12 build only. Other targets use the desktop project extra.
+PySide6-Essentials==6.8.0.2 --hash=sha256:cf490145d18812a6cff48b0b0afb0bfaf7066744bfbd09eb071c3323f1d6d00d
+shiboken6==6.8.0.2 --hash=sha256:1aaa8b7f9138818322ef029b2c487d1c6e00dc3f53084e62e1d11bdea47e47c2

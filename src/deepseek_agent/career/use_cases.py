@@ -4,6 +4,7 @@ import hashlib
 import re
 from uuid import uuid4
 
+from ..i18n import tr
 from ..timekeeping import now_china
 from .domain import (
     CATEGORIES,
@@ -32,7 +33,7 @@ class CareerUseCases:
 
     def import_document(self, kind: str, title: str, content: str) -> Json:
         if not isinstance(kind, str) or kind not in {"resume", "job"}:
-            raise CareerDataError("只能导入 resume、job；初稿必须通过 build_resume_draft 生成。")
+            raise CareerDataError(tr("只能导入 resume、job；初稿必须通过 build_resume_draft 生成。"))
         title = text(title, "title", 200)
         content = text(content, "content", 50_000)
         with self.repository.transaction() as db:
@@ -50,7 +51,7 @@ class CareerUseCases:
         ):
             return dict(existing)
         if db.count("documents") >= 100:
-            raise CareerDataError("已保存 100 份文档，请使用新的求职档案。")
+            raise CareerDataError(tr("已保存 100 份文档，请使用新的求职档案。"))
         document = dict(
             id=uuid4().hex,
             kind=kind,
@@ -84,7 +85,7 @@ class CareerUseCases:
     def _read_document(cls, db: CareerTransaction, document_id: str) -> Json:
         row = db.document(document_id)
         if row is None:
-            raise CareerDataError("来源文档不存在于当前求职档案。")
+            raise CareerDataError(tr("来源文档不存在于当前求职档案。"))
         return cls._annotate_evidence(row, cls._current_revisions(db, row["fact_revisions"]))
 
     def document(self, document_id: str) -> Json:
@@ -99,21 +100,21 @@ class CareerUseCases:
             or len(fact_ids) > 100
             or not all(isinstance(fact_id, str) for fact_id in fact_ids)
         ):
-            raise CareerDataError("请选择 1 到 100 条确认事实生成初稿。")
+            raise CareerDataError(tr("请选择 1 到 100 条确认事实生成初稿。"))
         facts = []
         with self.repository.transaction() as db:
             for fact_id in dict.fromkeys(fact_ids):
                 row = db.fact(fact_id)
                 if row is None or row["category"] == "feedback":
                     raise CareerDataError(
-                        "初稿只能使用当前档案中的教育、项目、技能和求职偏好事实。"
+                        tr("初稿只能使用当前档案中的教育、项目、技能和求职偏好事实。")
                     )
                 facts.append(dict(row))
             content = text(render_resume_draft(facts), "content", 50_000)
             return self._insert_document(
                 db,
                 "resume_draft",
-                "确认事实整理初稿",
+                tr("确认事实整理初稿"),
                 content,
                 {fact["id"]: fact["revision"] for fact in facts},
             )
@@ -132,7 +133,7 @@ class CareerUseCases:
         statement = text(statement, "statement", 800)
         source_quote = text(source_quote, "source_quote", 2000)
         if not isinstance(category, str) or category not in CATEGORIES:
-            raise CareerDataError("事实分类无效。")
+            raise CareerDataError(tr("事实分类无效。"))
         if source_id == "current_user":
             source_kind, source = "current_user", current_user
         else:
@@ -154,7 +155,7 @@ class CareerUseCases:
             ):
                 return dict(previous)
             if previous is None and db.count("facts") >= 200:
-                raise CareerDataError("确认事实已达 200 条，请先整理或删除不再需要的事实。")
+                raise CareerDataError(tr("确认事实已达 200 条，请先整理或删除不再需要的事实。"))
             fact = dict(
                 id=previous["id"] if previous else uuid4().hex,
                 fact_key=key,
@@ -171,7 +172,7 @@ class CareerUseCases:
     def forget_fact(self, fact_id: str) -> None:
         with self.repository.transaction() as db:
             if not db.forget_fact(fact_id):
-                raise CareerDataError("事实不存在于当前档案。")
+                raise CareerDataError(tr("事实不存在于当前档案。"))
 
     def snapshot(
         self,
@@ -221,32 +222,32 @@ class CareerUseCases:
     ) -> Json:
         title = text(title, "title", 200)
         if not isinstance(changes, list) or len(changes) > 30:
-            raise CareerDataError("changes 必须是最多 30 条的列表。")
+            raise CareerDataError(tr("changes 必须是最多 30 条的列表。"))
         # 兼容旧调用的内容存档，但绝不把自由正文升级为已追踪依赖。
         legacy = findings is None
         if legacy:
             markdown = text(markdown, "markdown", 30_000)
             if general_advice is not None:
-                raise CareerDataError("结构化报告必须显式提供 findings。")
+                raise CareerDataError(tr("结构化报告必须显式提供 findings。"))
             body: list[Json] = []
             advice: list[str] = []
         else:
             if markdown != "":
                 raise CareerDataError(
-                    "结构化报告不接受自由 markdown，请使用 findings 和 general_advice。"
+                    tr("结构化报告不接受自由 markdown，请使用 findings 和 general_advice。")
                 )
             body = normalize_findings(findings)
             advice = normalize_advice(general_advice if general_advice is not None else [])
             if not body and not advice and not changes:
-                raise CareerDataError("报告至少需要一条正文判断、一般建议或修改。")
+                raise CareerDataError(tr("报告至少需要一条正文判断、一般建议或修改。"))
         normalized: list[Json] = []
         with self.repository.transaction() as db:
             resume = self._read_document(db, resume_id)
             if resume["kind"] not in {"resume", "resume_draft"}:
-                raise CareerDataError("resume_id 必须指向简历。")
-            require_current_evidence(resume, "来源简历初稿")
+                raise CareerDataError(tr("resume_id 必须指向简历。"))
+            require_current_evidence(resume, tr("来源简历初稿"))
             if job_id and self._read_document(db, job_id)["kind"] != "job":
-                raise CareerDataError("job_id 必须指向岗位描述。")
+                raise CareerDataError(tr("job_id 必须指向岗位描述。"))
             revisions = dict(resume["fact_revisions"])
             for change in changes:
                 normalized.append(normalize_change(change, resume["content"]))
@@ -254,10 +255,10 @@ class CareerUseCases:
                 for fact_id in item["evidence_fact_ids"]:
                     fact = db.fact(fact_id)
                     if fact is None:
-                        raise CareerDataError("报告引用了不存在或已删除的事实。")
+                        raise CareerDataError(tr("报告引用了不存在或已删除的事实。"))
                     revisions[fact_id] = fact["revision"]
             if db.count("reviews") >= 100:
-                raise CareerDataError("修改报告已达 100 份，请使用新的求职档案。")
+                raise CareerDataError(tr("修改报告已达 100 份，请使用新的求职档案。"))
             review: Json = dict(
                 id=uuid4().hex,
                 resume_id=resume_id,
@@ -283,16 +284,16 @@ class CareerUseCases:
     def _read_review(cls, db: CareerTransaction, review_id: str) -> Json:
         review = db.review(review_id)
         if review is None:
-            raise CareerDataError("报告不存在于当前求职档案。")
+            raise CareerDataError(tr("报告不存在于当前求职档案。"))
         return cls._annotate_evidence(review, cls._current_revisions(db, review["fact_revisions"]))
 
     def decide_review(self, review_id: str, decision: str) -> Json:
         if not isinstance(decision, str) or decision not in {"accepted", "rejected"}:
-            raise CareerDataError("decision 只能是 accepted 或 rejected。")
+            raise CareerDataError(tr("decision 只能是 accepted 或 rejected。"))
         with self.repository.transaction() as db:
             review = self._read_review(db, review_id)
             if decision == "accepted":
-                require_current_evidence(review, "报告")
+                require_current_evidence(review, tr("报告"))
             db.set_review_status(review_id, decision)
             review["status"] = decision
             return review
@@ -300,7 +301,7 @@ class CareerUseCases:
     @classmethod
     def _render_snapshot(cls, db: CareerTransaction, review_id: str) -> tuple[Json, str]:
         review = cls._read_review(db, review_id)
-        require_current_evidence(review, "报告")
+        require_current_evidence(review, tr("报告"))
         evidence = []
         for fact_id in review["fact_revisions"]:
             fact = db.fact(fact_id)
@@ -320,7 +321,7 @@ class CareerUseCases:
             if previous is None:
                 return None
             if previous["review_id"] != review_id:
-                raise CareerDataError("目标路径已有另一份报告的导出记录，请选择新文件名。")
+                raise CareerDataError(tr("目标路径已有另一份报告的导出记录，请选择新文件名。"))
             data = content.encode("utf-8")
             if (
                 previous["content_sha256"] != hashlib.sha256(data).hexdigest()
@@ -329,7 +330,7 @@ class CareerUseCases:
                 or previous["fact_revisions"] != review["fact_revisions"]
             ):
                 raise CareerDataError(
-                    "报告内容、审阅状态或事实版本已变化，请确认后导出到新文件名。"
+                    tr("报告内容、审阅状态或事实版本已变化，请确认后导出到新文件名。")
                 )
             return previous
 
@@ -340,7 +341,7 @@ class CareerUseCases:
             data = content.encode("utf-8")
             if target.max_bytes is not None and len(data) > target.max_bytes:
                 raise CareerDataError(
-                    f"报告共 {len(data)} 字节，超过大小限制 {target.max_bytes} 字节，未导出。"
+                    tr("报告共 {0} 字节，超过大小限制 {1} 字节，未导出。", len(data), target.max_bytes)
                 )
             record = dict(
                 id=uuid4().hex,
@@ -363,7 +364,7 @@ class CareerUseCases:
         with self.repository.transaction() as db:
             record = db.export_record(export_id)
             if record is None:
-                raise CareerDataError("导出记录不存在于当前求职档案。")
+                raise CareerDataError(tr("导出记录不存在于当前求职档案。"))
             return record
 
     def list_exports(self, review_id: str | None = None) -> list[Json]:
@@ -374,9 +375,9 @@ class CareerUseCases:
 
     def finish_export(self, export_id: str, result: str, error_type: str | None = None) -> None:
         if result not in {"succeeded", "unconfirmed"}:
-            raise CareerDataError("导出结果状态无效。")
+            raise CareerDataError(tr("导出结果状态无效。"))
         with self.repository.transaction() as db:
             record = db.export_record(export_id)
             if record is None or record["result"] != "pending":
-                raise CareerDataError("导出记录不存在或已经结束，不能改写历史结果。")
+                raise CareerDataError(tr("导出记录不存在或已经结束，不能改写历史结果。"))
             db.finish_export(export_id, result, now_china().isoformat(), error_type)

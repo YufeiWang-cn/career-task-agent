@@ -7,6 +7,7 @@ from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import QApplication, QTextBrowser, QWidget
 
+from ..i18n import tr
 from ..presentation.markdown import normalize_web_url, parse_inline, parse_markdown
 from .viewer import DetailDialog
 
@@ -73,10 +74,9 @@ class Transcript(QTextBrowser):
         self.details.append((title, content, language))
         if preview_json:
             self._json_details.add(index)
-        label = "复制原文" if preview_json else "复制"
+        label = tr("复制原文") if preview_json else tr("复制")
         return (
-            f'<a href="view:{index}">全屏查看</a>&nbsp;&nbsp;·&nbsp;&nbsp;'
-            f'<a href="copy:{index}">{label}</a>'
+            tr("<a href=\"view:{0}\">全屏查看</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href=\"copy:{1}\">{2}</a>", index, index, label)
         )
 
     def activate(self, url: QUrl) -> None:
@@ -88,7 +88,7 @@ class Transcript(QTextBrowser):
             title, value, language = self.details[index]
             if url.scheme() == "copy":
                 QApplication.clipboard().setText(value)
-                self.notice.emit("已复制到剪贴板")
+                self.notice.emit(tr("已复制到剪贴板"))
                 return
             position = self.verticalScrollBar().value()
             dialog = DetailDialog(
@@ -180,12 +180,11 @@ class Transcript(QTextBrowser):
             if role == "user":
                 calls.clear()
                 self.turns.append(cursor.position())
-                cursor.insertHtml('<p style="color:#106757"><b>你</b></p>'
-                                  '<p>' + escape(text).replace("\n", "<br>") + '</p>')
+                cursor.insertHtml(tr("<p style=\"color:#106757\"><b>你</b></p><p>") + escape(text).replace("\n", "<br>") + '</p>')
             elif role == "assistant":
                 if text:
-                    links = self._action_links("助手回复", text, "markdown")
-                    cursor.insertHtml(f"<p><b>职行助手</b>　　 {links}</p>" + self.markdown(text))
+                    links = self._action_links(tr("助手回复"), text, "markdown")
+                    cursor.insertHtml(tr("<p><b>职行助手</b>　　 {0}</p>", links) + self.markdown(text))
                 for call in message.get("tool_calls") or ():
                     function = call.get("function", {})
                     calls[call.get("id")] = function.get("arguments", "")
@@ -193,21 +192,21 @@ class Transcript(QTextBrowser):
                     continue
             elif role == "tool":
                 args = calls.pop(message.get("tool_call_id"), "")
-                name = str(message.get("name") or "工具")
+                name = str(message.get("name") or tr("工具"))
                 badge = ""
                 if style := _TOOL_STATES.get(statuses.get(self.start + i, "")):
                     state, color, background = style
                     badge = (
                         f' <span style="background-color:{background};color:{color};'
-                        f'font-weight:600">{state}</span>'
+                        f'font-weight:600">{tr(state)}</span>'
                     )
-                links = self._action_links(f"{name} · 结果", text, preview_json=True)
+                links = self._action_links(tr("{0} · 结果", name), text, preview_json=True)
                 if args:
-                    links += " &nbsp;&nbsp; | &nbsp;&nbsp; 参数 " + self._action_links(
-                        f"{name} · 参数", args, "json", preview_json=True
+                    links += tr(" &nbsp;&nbsp; | &nbsp;&nbsp; 参数 ") + self._action_links(
+                        tr("{0} · 参数", name), args, "json", preview_json=True
                     )
                 cursor.insertHtml(
-                    f"<p><b>工具　{escape(name)}</b>{badge}<br>结果 {links}</p>"
+                    tr("<p><b>工具　{0}</b>{1}<br>结果 {2}</p>", escape(name), badge, links)
                 )
             cursor.insertBlock()
         cursor.endEditBlock()
@@ -224,10 +223,9 @@ class Transcript(QTextBrowser):
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if start_turn:
-            cursor.insertHtml('<p style="color:#106757"><b>你</b></p>'
-                              '<p>' + escape(value).replace("\n", "<br>") + '</p>')
+            cursor.insertHtml(tr("<p style=\"color:#106757\"><b>你</b></p><p>") + escape(value).replace("\n", "<br>") + '</p>')
             cursor.insertBlock()
-            cursor.insertHtml("<p><b>职行助手</b></p>")
+            cursor.insertHtml(tr("<p><b>职行助手</b></p>"))
             cursor.insertBlock()
             self.streaming = True
         else:

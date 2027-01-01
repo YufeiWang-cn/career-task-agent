@@ -5,6 +5,7 @@ from difflib import SequenceMatcher, unified_diff
 from pathlib import Path
 from typing import Any
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, ToolExecutionError
 
@@ -39,14 +40,14 @@ class PatchPreparer:
         unexpected_arguments = set(arguments) - {"changes"}
         if unexpected_arguments:
             names = "、".join(sorted(unexpected_arguments))
-            raise ToolExecutionError(f"apply_patch 包含不支持的参数：{names}。")
+            raise ToolExecutionError(tr("apply_patch 包含不支持的参数：{0}。", names))
 
         changes = arguments.get("changes")
         if not isinstance(changes, list) or not changes:
-            raise ToolExecutionError("apply_patch 的 changes 必须是非空数组。")
+            raise ToolExecutionError(tr("apply_patch 的 changes 必须是非空数组。"))
         if len(changes) > MAX_PATCH_FILES:
             raise ToolExecutionError(
-                f"apply_patch 每次最多修改 {MAX_PATCH_FILES} 个文件。"
+                tr("apply_patch 每次最多修改 {0} 个文件。", MAX_PATCH_FILES)
             )
 
         prepared: list[PreparedFilePatch] = []
@@ -54,13 +55,12 @@ class PatchPreparer:
         for index, change in enumerate(changes, start=1):
             if not isinstance(change, dict):
                 raise ToolExecutionError(
-                    f"apply_patch 的第 {index} 个 change 必须是对象。"
+                    tr("apply_patch 的第 {0} 个 change 必须是对象。", index)
                 )
             prepared_change = self._prepare_change(change, index)
             if prepared_change.path in seen_paths:
                 raise ToolExecutionError(
-                    "同一个文件不能在一次补丁中重复出现："
-                    f"{prepared_change.relative_path}。"
+                    tr("同一个文件不能在一次补丁中重复出现：{0}。", prepared_change.relative_path)
                 )
             seen_paths.add(prepared_change.path)
             prepared.append(prepared_change)
@@ -76,18 +76,18 @@ class PatchPreparer:
         if unexpected_fields:
             names = "、".join(sorted(unexpected_fields))
             raise ToolExecutionError(
-                f"第 {index} 个 change 包含不支持的字段：{names}。"
+                tr("第 {0} 个 change 包含不支持的字段：{1}。", index, names)
             )
 
         operation = change.get("operation")
         user_path = change.get("path")
         if operation not in {"update", "create"}:
             raise ToolExecutionError(
-                f"第 {index} 个 change 的 operation 必须是 update 或 create。"
+                tr("第 {0} 个 change 的 operation 必须是 update 或 create。", index)
             )
         if not isinstance(user_path, str):
             raise ToolExecutionError(
-                f"第 {index} 个 change 的 path 必须是字符串。"
+                tr("第 {0} 个 change 的 path 必须是字符串。", index)
             )
         if operation == "update":
             return self._prepare_update(change, index, user_path)
@@ -101,16 +101,16 @@ class PatchPreparer:
     ) -> PreparedFilePatch:
         if "content" in change:
             raise ToolExecutionError(
-                f"第 {index} 个 update change 不能包含 content。"
+                tr("第 {0} 个 update change 不能包含 content。", index)
             )
         edits = change.get("edits")
         if not isinstance(edits, list) or not edits:
             raise ToolExecutionError(
-                f"第 {index} 个 update change 的 edits 必须是非空数组。"
+                tr("第 {0} 个 update change 的 edits 必须是非空数组。", index)
             )
         if len(edits) > MAX_EDITS_PER_FILE:
             raise ToolExecutionError(
-                f"每个文件最多包含 {MAX_EDITS_PER_FILE} 个修改区块。"
+                tr("每个文件最多包含 {0} 个修改区块。", MAX_EDITS_PER_FILE)
             )
 
         try:
@@ -135,7 +135,7 @@ class PatchPreparer:
         except WorkspaceAccessError as error:
             raise ToolExecutionError(str(error)) from error
         if created or prepared_path != path:
-            raise ToolExecutionError(f"更新目标在验证期间发生变化：{user_path}。")
+            raise ToolExecutionError(tr("更新目标在验证期间发生变化：{0}。", user_path))
         return self._build_patch(
             path,
             "update",
@@ -154,34 +154,31 @@ class PatchPreparer:
     ) -> str:
         if not isinstance(edit, dict):
             raise ToolExecutionError(
-                f"第 {change_index} 个 change 的第 {edit_index} 个 edit 必须是对象。"
+                tr("第 {0} 个 change 的第 {1} 个 edit 必须是对象。", change_index, edit_index)
             )
         unexpected_fields = set(edit) - {"old_text", "new_text"}
         if unexpected_fields:
             names = "、".join(sorted(unexpected_fields))
             raise ToolExecutionError(
-                f"第 {change_index} 个 change 的第 {edit_index} 个 edit "
-                f"包含不支持的字段：{names}。"
+                tr("第 {0} 个 change 的第 {1} 个 edit 包含不支持的字段：{2}。", change_index, edit_index, names)
             )
         old_text = edit.get("old_text")
         new_text = edit.get("new_text")
         if not isinstance(old_text, str) or not old_text:
-            raise ToolExecutionError("每个 old_text 都必须是非空字符串。")
+            raise ToolExecutionError(tr("每个 old_text 都必须是非空字符串。"))
         if not isinstance(new_text, str):
-            raise ToolExecutionError("每个 new_text 都必须是字符串。")
+            raise ToolExecutionError(tr("每个 new_text 都必须是字符串。"))
         if old_text == new_text:
-            raise ToolExecutionError("old_text 和 new_text 不能完全相同。")
+            raise ToolExecutionError(tr("old_text 和 new_text 不能完全相同。"))
 
         match_count = content.count(old_text)
         if match_count == 0:
             raise ToolExecutionError(
-                f"第 {change_index} 个 change 的第 {edit_index} 个 old_text "
-                "未找到，所有文件均未修改。"
+                tr("第 {0} 个 change 的第 {1} 个 old_text 未找到，所有文件均未修改。", change_index, edit_index)
             )
         if match_count > 1:
             raise ToolExecutionError(
-                f"第 {change_index} 个 change 的第 {edit_index} 个 old_text "
-                f"出现 {match_count} 次，请提供更完整的上下文。"
+                tr("第 {0} 个 change 的第 {1} 个 old_text 出现 {2} 次，请提供更完整的上下文。", change_index, edit_index, match_count)
             )
         return content.replace(old_text, new_text, 1)
 
@@ -193,12 +190,12 @@ class PatchPreparer:
     ) -> PreparedFilePatch:
         if "edits" in change:
             raise ToolExecutionError(
-                f"第 {index} 个 create change 不能包含 edits。"
+                tr("第 {0} 个 create change 不能包含 edits。", index)
             )
         content = change.get("content")
         if not isinstance(content, str):
             raise ToolExecutionError(
-                f"第 {index} 个 create change 的 content 必须是字符串。"
+                tr("第 {0} 个 create change 的 content 必须是字符串。", index)
             )
         try:
             path, created, _encoded = self._guard.prepare_text_write(
@@ -208,7 +205,7 @@ class PatchPreparer:
         except WorkspaceAccessError as error:
             raise ToolExecutionError(str(error)) from error
         if not created:
-            raise ToolExecutionError(f"create 目标已经存在：{user_path}。")
+            raise ToolExecutionError(tr("create 目标已经存在：{0}。", user_path))
         return self._build_patch(
             path,
             "create",
@@ -309,24 +306,24 @@ class PatchTransaction:
             rollback_errors = self._rollback(committed)
             if rollback_errors:
                 raise ToolExecutionError(
-                    "补丁写入失败，且部分文件无法回滚；请立即检查工作区状态。",
+                    tr("补丁写入失败，且部分文件无法回滚；请立即检查工作区状态。"),
                     side_effect_possible=True,
                 ) from error
             raise ToolExecutionError(
-                f"补丁写入失败，已回滚所有已写入文件：{error}"
+                tr("补丁写入失败，已回滚所有已写入文件：{0}", error)
             ) from error
 
     def _ensure_source_is_current(self, change: PreparedFilePatch) -> None:
         if change.original_content is None:
             if change.path.exists():
                 raise WorkspaceAccessError(
-                    f"创建目标在验证后已经出现：{change.relative_path}"
+                    tr("创建目标在验证后已经出现：{0}", change.relative_path)
                 )
             return
         _path, current_content = self._guard.read_text(change.relative_path)
         if current_content != change.original_content:
             raise WorkspaceAccessError(
-                f"文件在验证后发生变化：{change.relative_path}"
+                tr("文件在验证后发生变化：{0}", change.relative_path)
             )
 
     def _rollback(self, changes: list[PreparedFilePatch]) -> list[str]:
@@ -341,7 +338,7 @@ class PatchTransaction:
                 _path, current_content = self._guard.read_text(change.relative_path)
                 if current_content != change.updated_content:
                     errors.append(
-                        f"{change.relative_path}: 文件在回滚前被外部修改，已保留当前内容"
+                        tr("{0}: 文件在回滚前被外部修改，已保留当前内容", change.relative_path)
                     )
                     continue
                 self._guard.write_text(

@@ -3,6 +3,7 @@
 import tkinter as tk
 from typing import Callable
 
+from ..i18n import tr
 from .formatting import (
     _conversation_preview,
     _split_emoji_spans,
@@ -328,7 +329,11 @@ class ConversationRail:
         question = self._questions[turn_number - 1]
         answer = self._answers[turn_number - 1]
         self._preview_title.configure(
-            text=f"第 {turn_number} / {len(self._questions)} 轮"
+            text=tr(
+                "第 {turn_number} / {count} 轮",
+                turn_number=turn_number,
+                count=len(self._questions),
+            )
         )
         self._preview_question.configure(
             text=_conversation_preview(question, limit=68)
@@ -336,7 +341,7 @@ class ConversationRail:
         self._preview_answer.configure(
             text=_conversation_preview(answer, limit=130)
             if answer.strip()
-            else "尚未生成回答"
+            else tr("尚未生成回答")
         )
         self._preview.update_idletasks()
         preview_height = self._preview.winfo_reqheight()

@@ -34,27 +34,29 @@ jobs:
           import json, os
           platforms = {
               "macos": [
-                  ("macos-15", "arm64", "arm64", "dmg"),
-                  ("macos-15-intel", "x86_64", "x64", "dmg"),
+                  ("macos-26", "arm64", "arm64", "dmg", ""),
+                  ("macos-15-intel", "x86_64", "x64", "dmg", ""),
               ],
               "linux": [
-                  ("ubuntu-24.04", "amd64", "x64", "deb"),
-                  ("ubuntu-24.04-arm", "arm64", "arm64", "deb"),
+                  ("ubuntu-22.04", "amd64", "x64", "deb", "22.04"),
+                  ("ubuntu-24.04-arm", "arm64", "arm64", "deb", "24.04"),
+                  ("ubuntu-22.04-arm", "arm64", "arm64", "deb", "22.04"),
               ],
           }
           target = os.environ["PLATFORM"] or "all"
           selected = platforms if target == "all" else [target]
           jobs = [
-              dict(platform=name, runner=runner, arch=arch, python_arch=python_arch, ext=ext)
-              for name in selected for runner, arch, python_arch, ext in platforms[name]
+              dict(platform=name, runner=runner, arch=arch, python_arch=python_arch, ext=ext,
+                   baseline=baseline, variant="jammy-arm64" if (arch, baseline) == ("arm64", "22.04") else arch)
+              for name in selected for runner, arch, python_arch, ext, baseline in platforms[name]
           ]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print("targets=" + json.dumps(jobs), file=output)
 
   package:
     needs: plan
-    name: ${{ matrix.platform }} · ${{ matrix.arch }}
-    timeout-minutes: 30
+    name: ${{ matrix.platform }} · ${{ matrix.variant }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -75,12 +77,18 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          packages=$(python -I packaging/linux/build.py --apt-packages)
+          packages=$(python -I packaging/linux/build.py --apt-packages --baseline ${{ matrix.baseline }})
           read -ra deps <<< "$packages"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "${deps[@]}"
       - name: 安装构建依赖
+        if: matrix.variant != 'jammy-arm64'
         run: python -m pip install '.[desktop]' 'pyinstaller==6.22.3' packaging pillow
+      - name: 安装 Ubuntu 22.04 ARM64 兼容依赖
+        if: matrix.variant == 'jammy-arm64'
+        run: |
+          python -m pip install . 'pyinstaller==6.22.3' packaging pillow
+          python -m pip install --only-binary=:all: --require-hashes -r packaging/linux/jammy-arm64.txt
       - name: 自检源码入口
         run: python packaging/desktop.py --self-check
       - name: 检查 Linux 包结构与卸载保护
@@ -88,20 +96,30 @@ jobs:
         run: python -I packaging/linux/test_build.py
       - name: 制作并挂载检查 macOS 磁盘映像
         if: runner.os == 'macOS'
-        run: python -I packaging/macos/build.py --arch ${{ matrix.arch }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          python -I packaging/macos/test_build.py
+          python -I packaging/macos/build.py --arch ${{ matrix.arch }}
       - name: 制作 Linux 安装包并检查安装与卸载
         if: runner.os == 'Linux'
-        run: python -I packaging/linux/build.py --arch ${{ matrix.arch }} --test-install
+        run: python -I packaging/linux/build.py --arch ${{ matrix.arch }} --baseline ${{ matrix.baseline }} --test-install
       - name: 核对安装包与摘要文件
         working-directory: dist
-        run: shasum -a 256 -c CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}.sha256
+        run: shasum -a 256 -c CareerTask-*-${{ matrix.platform }}-${{ matrix.variant }}.${{ matrix.ext }}.sha256
+      - name: 在 Ubuntu 和 Debian 容器核验升级、卸载与用户数据保留
+        if: runner.os == 'Linux'
+        env:
+          ARCH: ${{ matrix.arch }}
+          VARIANT: ${{ matrix.variant }}
+        run: bash packaging/linux/check-distributions.sh
       - uses: actions/upload-artifact@v7
         if: inputs.save_packages
         with:
-          name: CareerTask-${{ matrix.platform }}-${{ matrix.arch }}
+          name: CareerTask-${{ matrix.platform }}-${{ matrix.variant }}
           path: |
-            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
-            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}.sha256
+            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.variant }}.${{ matrix.ext }}
+            dist/CareerTask-*-${{ matrix.platform }}-${{ matrix.variant }}.${{ matrix.ext }}.sha256
           retention-days: 1
           if-no-files-found: error
           compression-level: 0

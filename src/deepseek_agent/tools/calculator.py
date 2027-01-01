@@ -5,6 +5,7 @@ import math
 import operator
 from collections.abc import Callable
 
+from ..i18n import tr
 from .base import JsonObject, Tool, ToolExecutionError
 
 
@@ -50,21 +51,21 @@ class CalculatorTool(Tool):
     def execute(self, arguments: JsonObject) -> str:
         expression = arguments.get("expression")
         if not isinstance(expression, str) or not expression.strip():
-            raise ToolExecutionError("calculator 需要非空字符串参数 expression。")
+            raise ToolExecutionError(tr("calculator 需要非空字符串参数 expression。"))
 
         expression = expression.strip()
         if len(expression) > MAX_EXPRESSION_LENGTH:
-            raise ToolExecutionError("数学表达式过长。")
+            raise ToolExecutionError(tr("数学表达式过长。"))
 
         try:
             tree = ast.parse(expression, mode="eval")
             result = self._evaluate(tree.body)
         except SyntaxError as error:
-            raise ToolExecutionError("数学表达式语法错误。") from error
+            raise ToolExecutionError(tr("数学表达式语法错误。")) from error
         except ZeroDivisionError as error:
-            raise ToolExecutionError("不能除以零。") from error
+            raise ToolExecutionError(tr("不能除以零。")) from error
         except (OverflowError, ValueError) as error:
-            raise ToolExecutionError(f"计算失败：{error}") from error
+            raise ToolExecutionError(tr("计算失败：{0}", error)) from error
 
         self._validate_result(result)
         return str(result)
@@ -73,19 +74,19 @@ class CalculatorTool(Tool):
         if isinstance(node, ast.Constant):
             value = node.value
             if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ToolExecutionError("表达式只能包含数字。")
+                raise ToolExecutionError(tr("表达式只能包含数字。"))
             self._validate_result(value)
             return value
 
         if isinstance(node, ast.BinOp):
             binary_operation = BINARY_OPERATORS.get(type(node.op))
             if binary_operation is None:
-                raise ToolExecutionError("表达式包含不支持的运算符。")
+                raise ToolExecutionError(tr("表达式包含不支持的运算符。"))
 
             left = self._evaluate(node.left)
             right = self._evaluate(node.right)
             if isinstance(node.op, ast.Pow) and abs(right) > MAX_EXPONENT:
-                raise ToolExecutionError("乘方指数过大。")
+                raise ToolExecutionError(tr("乘方指数过大。"))
 
             result = binary_operation(left, right)
             self._validate_result(result)
@@ -94,16 +95,16 @@ class CalculatorTool(Tool):
         if isinstance(node, ast.UnaryOp):
             unary_operation = UNARY_OPERATORS.get(type(node.op))
             if unary_operation is None:
-                raise ToolExecutionError("表达式包含不支持的一元运算符。")
+                raise ToolExecutionError(tr("表达式包含不支持的一元运算符。"))
             result = unary_operation(self._evaluate(node.operand))
             self._validate_result(result)
             return result
 
-        raise ToolExecutionError("表达式包含不安全或不支持的语法。")
+        raise ToolExecutionError(tr("表达式包含不安全或不支持的语法。"))
 
     @staticmethod
     def _validate_result(value: Number) -> None:
         if isinstance(value, float) and not math.isfinite(value):
-            raise ToolExecutionError("计算结果不是有限数值。")
+            raise ToolExecutionError(tr("计算结果不是有限数值。"))
         if abs(value) > MAX_ABS_RESULT:
-            raise ToolExecutionError("计算结果过大。")
+            raise ToolExecutionError(tr("计算结果过大。"))

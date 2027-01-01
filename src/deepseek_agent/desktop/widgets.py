@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from ..i18n import get_language, tr
+
 
 def label(text: str, name: str = "muted") -> QLabel:
     widget = QLabel()
@@ -36,22 +38,22 @@ class SaveNotice(QFrame):
         self.setObjectName("saveNotice")
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 6, 8, 6)
-        self.message = label(self.pending_text, "saveMessage")
+        self.message = label(tr(self.pending_text), "saveMessage")
         self.message.setWordWrap(True)
         row.addWidget(self.message, 1)
-        self.retry = button("重试保存", retry)
-        self.retry.setToolTip("仅保存当前对话和计划，不会重发问题或再次执行工具")
+        self.retry = button(tr("重试保存"), retry)
+        self.retry.setToolTip(tr("仅保存当前对话和计划，不会重发问题或再次执行工具"))
         self.retry.setAccessibleDescription(self.retry.toolTip())
         row.addWidget(self.retry)
         self.hide()
 
     def set_pending(self, pending: bool) -> None:
         if not pending:
-            self.message.setText(self.pending_text)
+            self.message.setText(tr(self.pending_text))
         self.setVisible(pending)
 
     def show_failure(self) -> None:
-        self.message.setText("保存失败，请检查磁盘空间和写入权限后重试。")
+        self.message.setText(tr("保存失败，请检查磁盘空间和写入权限后重试。"))
 
 
 class SessionTitle(QLabel):
@@ -88,20 +90,20 @@ class ExitDialog(QMessageBox):
 
     def __init__(self, parent: QWidget, drafts: int, running: bool) -> None:
         super().__init__(parent)
-        self.setWindowTitle("退出职行助手")
+        self.setWindowTitle(tr("退出职行助手"))
         self.setIcon(QMessageBox.Icon.Warning)
         self.setTextFormat(Qt.TextFormat.PlainText)
         if drafts:
-            message = f"还有 {drafts} 份未发送的草稿，退出后无法恢复。"
+            message = tr("还有 {0} 份未发送的草稿，退出后无法恢复。", drafts)
             if running:
-                message += "\n当前任务也会停止。"
-            action = "丢弃草稿并退出"
+                message += tr("\n当前任务也会停止。")
+            action = tr("丢弃草稿并退出")
         else:
-            message = "当前任务仍在运行，退出将停止任务。"
-            action = "停止并退出"
+            message = tr("当前任务仍在运行，退出将停止任务。")
+            action = tr("停止并退出")
         self.setText(message)
         self.exit_button = self.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
-        back = self.addButton("返回工作台", QMessageBox.ButtonRole.RejectRole)
+        back = self.addButton(tr("返回工作台"), QMessageBox.ButtonRole.RejectRole)
         self.setDefaultButton(back)
         self.setEscapeButton(back)
 
@@ -143,17 +145,17 @@ class Welcome(QFrame):
         layout.setContentsMargins(32, 18, 32, 18)
         layout.addStretch(2)
         layout.addWidget(
-            label("CAREER    /    求职工作台" if career else "TASK    /    通用工作台", "eyebrow")
+            label(tr("CAREER    /    求职工作台") if career else tr("TASK    /    通用工作台"), "eyebrow")
         )
         layout.addSpacing(10)
-        hero = label("今天，想为哪份工作做准备？" if career else "今天，想完成什么任务？", "hero")
+        hero = label(tr("今天，想为哪份工作做准备？") if career else tr("今天，想完成什么任务？"), "hero")
         self.hero = hero
         hero.setWordWrap(True)
         layout.addWidget(hero)
         sub = label(
-            "从一份简历或一段经历开始。你可以随时查看建议的依据。"
+            tr("从一份简历或一段经历开始。你可以随时查看建议的依据。")
             if career
-            else "告诉我目标，或从下面选个起点。修改文件前会请你确认。"
+            else tr("告诉我目标，或从下面选个起点。修改文件前会请你确认。")
         )
         sub.setWordWrap(True)
         layout.addWidget(sub)
@@ -162,20 +164,20 @@ class Welcome(QFrame):
         grid.setSpacing(12)
         items: list[tuple[str, str | None]] = (
             [
-                ("导入简历", None),
-                ("从零整理经历", "我还没有简历。请从一段经历开始，每次问我一个具体的问题。"),
+                (tr("导入简历"), None),
+                (tr("从零整理经历"), tr("我还没有简历。请从一段经历开始，每次问我一个具体的问题。")),
                 (
-                    "分析目标岗位",
-                    "请对照我的经历分析目标岗位，先询问岗位描述，再列出有依据的匹配点和缺口。",
+                    tr("分析目标岗位"),
+                    tr("请对照我的经历分析目标岗位，先询问岗位描述，再列出有依据的匹配点和缺口。"),
                 ),
-                ("模拟项目面试", "请围绕我的项目进行模拟面试，每次问一个问题，根据我的回答追问。"),
+                (tr("模拟项目面试"), tr("请围绕我的项目进行模拟面试，每次问一个问题，根据我的回答追问。")),
             ]
             if career
             else [
-                ("了解工作区", "请只读查看工作区，概括目录结构和重要文件。"),
-                ("制定执行计划", "请帮我把以下目标拆成可检查的步骤，先等我确认计划。"),
-                ("审阅代码", "请只读检查当前项目，优先指出影响用户的缺陷，给出文件位置和理由。"),
-                ("整理文档", "请阅读当前文档，提出整理建议，等我确认后再修改文件。"),
+                (tr("了解工作区"), tr("请只读查看工作区，概括目录结构和重要文件。")),
+                (tr("制定执行计划"), tr("请帮我把以下目标拆成可检查的步骤，先等我确认计划。")),
+                (tr("审阅代码"), tr("请只读检查当前项目，优先指出影响用户的缺陷，给出文件位置和理由。")),
+                (tr("整理文档"), tr("请阅读当前文档，提出整理建议，等我确认后再修改文件。")),
             ]
         )
         for i, (title, prompt) in enumerate(items):
@@ -188,7 +190,8 @@ class Welcome(QFrame):
                     fill(text)
 
                 action = fill_prompt
-            card = button(f"0{i + 1}      {title}    ↗", action, "secondary" if not i else None)
+            caption = title if get_language() == "en" else f"0{i + 1}      {title}    ↗"
+            card = button(caption, action, "secondary" if not i else None)
             card.setObjectName("example")
             grid.addWidget(card, i // 2, i % 2)
         layout.addLayout(grid)

@@ -4,15 +4,17 @@ from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QAction, QResizeEvent
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
 
+from ..i18n import tr
+
 
 class QuickActions(QWidget):
     def __init__(self, buttons: list[QPushButton]) -> None:
         super().__init__()
         self.buttons = buttons
         self._shown = len(buttons)
-        self.more = QPushButton("更多")
+        self.more = QPushButton(tr("更多"))
         self.more.setObjectName("moreActions")
-        self.more.setAccessibleName("更多快捷操作")
+        self.more.setAccessibleName(tr("更多快捷操作"))
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu = QMenu(self.more)
         self.more.setMenu(self.menu)

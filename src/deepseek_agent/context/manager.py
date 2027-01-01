@@ -3,6 +3,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
+from ..i18n import tr
 from ..conversation import Message
 from .estimator import estimate_messages_tokens
 
@@ -26,7 +27,7 @@ class ContextManager:
 
     def __init__(self, max_tokens: int) -> None:
         if max_tokens <= 0:
-            raise ValueError("max_tokens 必须大于 0")
+            raise ValueError(tr("max_tokens 必须大于 0"))
         self._max_tokens = max_tokens
 
     @property

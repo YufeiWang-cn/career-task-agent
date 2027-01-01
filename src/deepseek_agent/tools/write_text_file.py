@@ -2,6 +2,7 @@
 
 import json
 
+from ..i18n import tr
 from ..workspace import WorkspaceAccessError, WorkspaceGuard
 from .base import JsonObject, Tool, ToolEffect, ToolExecutionError
 
@@ -37,9 +38,9 @@ class WriteTextFileTool(Tool):
         user_path = arguments.get("path")
         content = arguments.get("content")
         if not isinstance(user_path, str):
-            raise ToolExecutionError("write_text_file 的 path 必须是字符串。")
+            raise ToolExecutionError(tr("write_text_file 的 path 必须是字符串。"))
         if not isinstance(content, str):
-            raise ToolExecutionError("write_text_file 的 content 必须是字符串。")
+            raise ToolExecutionError(tr("write_text_file 的 content 必须是字符串。"))
         try:
             path, created, written_bytes = self._guard.write_text(
                 user_path,

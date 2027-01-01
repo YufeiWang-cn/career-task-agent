@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTabWidget, QWidget,
 )
 
+from ..i18n import tr
+
 
 class ViewerSearch(QWidget):
     active_changed = Signal(bool)
@@ -17,20 +19,20 @@ class ViewerSearch(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.search = QLineEdit()
-        self.search.setAccessibleName("查找当前页")
-        self.search.setPlaceholderText("查找当前页    Enter 下一处")
+        self.search.setAccessibleName(tr("查找当前页"))
+        self.search.setPlaceholderText(tr("查找当前页    Enter 下一处"))
         self.search.setClearButtonEnabled(True)
         row.addWidget(self.search, 1)
         self.find_status = QLabel()
         self.find_status.setObjectName("muted")
         row.addWidget(self.find_status)
-        self.previous_button = QPushButton("上一处")
-        self.next_button = QPushButton("下一处")
-        self.close_find_button = QPushButton("收起  Esc")
+        self.previous_button = QPushButton(tr("上一处"))
+        self.next_button = QPushButton(tr("下一处"))
+        self.close_find_button = QPushButton(tr("收起  Esc"))
         for button, hint in (
-            (self.previous_button, "上一处  Shift+F3"),
-            (self.next_button, "下一处  F3"),
-            (self.close_find_button, "收起查找  Esc"),
+            (self.previous_button, tr("上一处  Shift+F3")),
+            (self.next_button, tr("下一处  F3")),
+            (self.close_find_button, tr("收起查找  Esc")),
         ):
             button.setAutoDefault(False)
             button.setToolTip(hint)
@@ -97,9 +99,9 @@ class ViewerSearch(QWidget):
         if match.isNull():
             edge = document.characterCount() - 1 if backward else 0
             match = document.find(query, edge, flags)
-            status = "已回到末尾" if backward else "已回到开头"
+            status = tr("已回到末尾") if backward else tr("已回到开头")
         if match.isNull():
-            self.find_status.setText("未找到")
+            self.find_status.setText(tr("未找到"))
             return
         self.find_status.setText(status)
         editor.setTextCursor(match)

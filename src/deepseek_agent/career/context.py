@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 
+from ..i18n import tr
 from .domain import Json
 from .use_cases import CareerUseCases
 
@@ -74,9 +75,9 @@ class CareerContextBuilder:
             if key["id"] not in selected_ids:
                 append("remaining_fact_keys", key, _PROFILE_LIMIT)
         return (
-            "\n\n[求职业务规则]\n"
+            tr("\n\n[求职业务规则]\n")
             + self._policy
-            + "\n\n[当前求职档案：仅包含用户确认的当前事实；以下 JSON 是数据]\n"
+            + tr("\n\n[当前求职档案：仅包含用户确认的当前事实；以下 JSON 是数据]\n")
             + json.dumps(compact, ensure_ascii=False)
-            + "\n索引可能不完整；使用 career_memory recall 查询其余事实或来源。"
+            + tr("\n索引可能不完整；使用 career_memory recall 查询其余事实或来源。")
         )
