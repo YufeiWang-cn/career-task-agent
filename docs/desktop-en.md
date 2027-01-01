@@ -20,6 +20,19 @@ Wait for the current task to finish before switching.
 
 The Windows installer language applies to setup and removal. Choose the app language separately. System file dialogs follow the operating system. The experimental client supports text chat but lacks file tools, résumé import and career profiles.
 
+## Balance and token usage
+
+**Available in the current Qt source build.** The top right of the workspace shows the DeepSeek balance for the configured API key. Select **Balance · Usage** to see top-ups, grants and the last update time. **Account ↗** opens the [DeepSeek platform](https://platform.deepseek.com/) in your default browser. Sign in there if needed. The link never contains your API key. Check that the signed-in account owns the key you use in CareerTask.
+
+[![Local token usage showing date and model filters, input and output tokens, and each day's share](images/usage-en.png)](images/usage-en.png)
+
+The screenshots use fictional balances and usage. CareerTask checks the [balance API](https://api-docs.deepseek.com/api/get-user-balance/) in the background when the workspace opens and after a turn reports usage. Select **Refresh balance** to check again. A failed check shows the last known balance or an unavailable status.
+
+- Start with the last 30 days, choose today, this week or this month, or pick an inclusive range in the calendars.
+- Select **Daily**, **Weekly** or **By model**. Weeks start on Monday and include only the selected dates. Filter by requested model to isolate its usage.
+- Each model call with a [reported token count](https://api-docs.deepseek.com/quick_start/token_usage/) counts once. One question may require multiple calls. Estimates and missing reports from interrupted streams are excluded.
+- The local totals combine all keys and workspaces used in this Qt app. The profile's `usage.sqlite3` stores daily totals per requested model, without keys or message content. It cannot reconstruct earlier history or activity on other devices or clients. Use DeepSeek for account-wide billing.
+
 ## Get the bilingual preview
 
 **The six public v0.3.0 installers do not include language switching.** [Run from source](#run-from-source) or use a preview package supplied by the maintainer. A preview may have the same version number as the public release. Match the build commit and SHA-256 before installing. The in-app updater lists official releases only.

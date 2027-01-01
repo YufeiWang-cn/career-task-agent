@@ -38,6 +38,14 @@ def _check_stream_cancelled(should_cancel: Callable[[], bool] | None) -> None:
         raise ModelCancelledError(tr("接收模型响应时收到停止请求。"))
 
 
+def _valid_usage(usage: UsageUpdate) -> bool:
+    counts = usage.input_tokens, usage.output_tokens, usage.total_tokens
+    return (
+        all(type(count) is int and count >= 0 for count in counts)
+        and usage.total_tokens == usage.input_tokens + usage.output_tokens
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
     """定义最大重试次数和指数退避的基础等待时间。"""
@@ -80,6 +88,7 @@ class RetryingChatModel:
         *,
         max_calls_per_turn: int = 20,
         budget: ModelBudget | None = None,
+        on_usage: Callable[[str, UsageUpdate], None] | None = None,
     ) -> None:
         self._model = model
         self._policy = policy
@@ -92,6 +101,7 @@ class RetryingChatModel:
         self._clock = clock
         self._max_calls_per_turn = max_calls_per_turn
         self._budget = budget
+        self._on_usage = on_usage
         self.begin_turn()
 
     def begin_turn(self) -> None:
@@ -160,6 +170,7 @@ class RetryingChatModel:
                 self._metrics.budget_rejections += 1
                 self._metrics.record_failure(self._clock() - started_at)
                 raise
+            attempt_model = self.model_name
             self._metrics.record_attempt()
             if attempt_index > 0:
                 # 等待期间取消或其他调用用完共享额度时，不计作实际重试。
@@ -172,7 +183,9 @@ class RetryingChatModel:
             try:
                 for event in self._model.stream(messages, tools):
                     if isinstance(event, UsageUpdate):
-                        exact_usage = event
+                        # 供应商可重复上报累计量，保留这次尝试的最后一份有效数据。
+                        if _valid_usage(event):
+                            exact_usage = event
                     else:
                         estimated_output_parts.append(self._event_token_text(event))
                         _check_stream_cancelled(should_cancel)
@@ -196,7 +209,7 @@ class RetryingChatModel:
                     self._logger.error(
                         "model_request_failed model=%s category=%s "
                         "partial=true attempts=%d duration=%.3f",
-                        self.model_name,
+                        attempt_model,
                         category,
                         attempt_index + 1,
                         duration,
@@ -224,7 +237,7 @@ class RetryingChatModel:
                     self._logger.warning(
                         "model_request_retry model=%s category=%s "
                         "retry=%d delay=%.3f phase=scheduled",
-                        self.model_name,
+                        attempt_model,
                         category,
                         retry_number,
                         delay,
@@ -237,7 +250,7 @@ class RetryingChatModel:
                 self._logger.error(
                     "model_request_failed model=%s category=%s "
                     "partial=false attempts=%d duration=%.3f",
-                    self.model_name,
+                    attempt_model,
                     category,
                     attempt_index + 1,
                     duration,
@@ -253,9 +266,7 @@ class RetryingChatModel:
             finally:
                 # 包括失败/重试/流被关闭的尝试；无 usage 的失败不能伪装成零用量。
                 if exact_usage is not None:
-                    self._metrics.record_token_usage(
-                        exact_usage.input_tokens, exact_usage.output_tokens, exact=True,
-                    )
+                    self._record_exact_usage(attempt_model, exact_usage)
                 else:
                     self._metrics.record_token_usage(
                         estimated_input_tokens,
@@ -268,11 +279,20 @@ class RetryingChatModel:
             self._metrics.record_success(duration)
             self._logger.info(
                 "model_request_succeeded model=%s attempts=%d duration=%.3f",
-                self.model_name,
+                attempt_model,
                 attempt_index + 1,
                 duration,
             )
             return
+
+    def _record_exact_usage(self, model: str, usage: UsageUpdate) -> None:
+        self._metrics.record_token_usage(usage.input_tokens, usage.output_tokens, exact=True)
+        if self._on_usage is not None:
+            try:
+                self._on_usage(model, usage)
+            except Exception:
+                # 写入失败不能触发模型重试，也不能把本机路径等异常细节写入日志。
+                self._logger.warning("model_usage_callback_failed")
 
     def _wait_before_retry(
         self,

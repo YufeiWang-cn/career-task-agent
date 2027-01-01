@@ -2,9 +2,53 @@
 
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QAction, QResizeEvent
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
+from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QWidget
 
 from ..i18n import tr
+
+
+class WorkspaceActions(QWidget):
+    """窄窗口给账户入口单独一行，保留快捷操作、计划和翻页的可用宽度。"""
+
+    def __init__(
+        self, quick: "QuickActions", plan: QPushButton, earlier: QPushButton,
+        usage: QPushButton, account: QPushButton,
+    ) -> None:
+        super().__init__()
+        self.quick = quick
+        self.extra = (plan, earlier)
+        self.tools = QHBoxLayout()
+        self.tools.addWidget(quick, 1)
+        self.tools.addWidget(plan)
+        self.tools.addWidget(earlier)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.addLayout(self.tools)
+        self.links = QHBoxLayout()
+        self.links.addWidget(usage)
+        self.links.addWidget(account)
+        self.row.addLayout(self.links)
+        self.row.setAlignment(self.links, Qt.AlignmentFlag.AlignRight)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def event(self, event: QEvent) -> bool:
+        result = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._fit()
+        return result
+
+    def _fit(self) -> None:
+        space = self.width() - self.links.sizeHint().width() - self.row.spacing()
+        required = self.quick.preferred_width() + sum(
+            button.sizeHint().width() + self.tools.spacing()
+            for button in self.extra if not button.isHidden()
+        )
+        direction = QBoxLayout.Direction
+        self.row.setDirection(direction.TopToBottom if space < required else direction.LeftToRight)
 
 
 class QuickActions(QWidget):
@@ -32,6 +76,11 @@ class QuickActions(QWidget):
         self.row.addWidget(self.more)
         self.row.addStretch()
 
+    def preferred_width(self) -> int:
+        return sum(item.sizeHint().width() for item in self.buttons) + (
+            self.row.spacing() * max(len(self.buttons) - 1, 0)
+        )
+
     def minimumSizeHint(self) -> QSize:
         hint = super().minimumSizeHint()
         hint.setWidth(self.more.sizeHint().width() if self.buttons else 0)
@@ -52,7 +101,7 @@ class QuickActions(QWidget):
         gap = self.row.spacing()
         widths = [item.sizeHint().width() for item in self.buttons]
         count = len(widths)
-        if sum(widths) + gap * (count - 1) > self.width():
+        if self.preferred_width() > self.width():
             space = self.width() - self.more.sizeHint().width()
             count = 0
             for width in widths:

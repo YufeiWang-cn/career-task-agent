@@ -1,6 +1,7 @@
 """兼容既有 Agent API；具体依赖装配和通用运行时分别维护。"""
 
 import logging
+from collections.abc import Callable
 from typing import cast
 
 from .i18n import tr
@@ -12,7 +13,7 @@ from .config import PROJECT_ROOT, Settings
 from .context import ContextManager
 from .journal import RunJournal
 from .memory import JsonProjectStore, JsonSessionStore
-from .models import ChatModel
+from .models import ChatModel, UsageUpdate
 from .observability import RuntimeMetrics
 from .permissions import ToolConfirmer
 from .reliability import ModelBudget, RetryPolicy
@@ -40,6 +41,7 @@ class Agent(AgentRuntime):
         logger: logging.Logger | None = None,
         run_journal: RunJournal | None = None,
         model_budget: ModelBudget | None = None,
+        on_usage: Callable[[str, UsageUpdate], None] | None = None,
     ) -> None:
         super().__init__(
             assemble_runtime(
@@ -57,6 +59,7 @@ class Agent(AgentRuntime):
                 logger=logger,
                 run_journal=run_journal,
                 model_budget=model_budget,
+                on_usage=on_usage,
             )
         )
 

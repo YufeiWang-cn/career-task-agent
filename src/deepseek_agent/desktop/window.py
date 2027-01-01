@@ -29,8 +29,9 @@ from ..i18n import get_language, set_language, tr, variants
 from ..memory import SessionConflictError, SessionStoreError
 from ..presentation.chat_runner import AgentChatRunner
 from ..presentation.recovery import TurnRecovery
+from .account import BalanceMonitor, DesktopUsage, UsageButton, open_account
 from .drafts import DraftQueue
-from .quick_actions import QuickActions
+from .quick_actions import QuickActions, WorkspaceActions
 from .sidebar import Sidebar
 from .transcript import Transcript
 from .updates import about, check_updates
@@ -58,11 +59,15 @@ class WorkspaceWindow(QMainWindow):
         directory: Path,
         version: str,
         edit: Callable[[WorkspaceWindow], None],
+        *,
+        usage: DesktopUsage | None = None,
     ) -> None:
         super().__init__()
         self.agent, self.bridge = agent, bridge
         self.profile, self.directory = profile, directory
         self.version, self.edit = version, edit
+        self.usage = usage or DesktopUsage(directory)
+        self.balance = BalanceMonitor(self, profile.key)
         self.worker: threading.Thread | None = None
         self.exiting = False
         self.pending_end: tuple[
@@ -177,7 +182,6 @@ class WorkspaceWindow(QMainWindow):
         self.open_settings = button(tr("模式与设置"), self.configure)
         top.addWidget(self.open_settings)
         layout.addLayout(top)
-        tools = QHBoxLayout()
         buttons = []
         if self.agent.career_enabled:
             buttons = [
@@ -191,12 +195,15 @@ class WorkspaceWindow(QMainWindow):
         if self.profile.developer.enabled:
             buttons.append(button(tr("运行检查"), self.inspect, "secondary"))
         self.quick = QuickActions(buttons)
-        tools.addWidget(self.quick, 1)
         self.plan = button(tr("执行计划"), self.show_plan)
-        tools.addWidget(self.plan)
         self.earlier = button(tr("更早消息"), self.load_earlier)
-        tools.addWidget(self.earlier)
-        layout.addLayout(tools)
+        self.usage_button = UsageButton(self.balance)
+        self.usage_button.clicked.connect(self.show_usage)
+        self.account_button = button(tr("账户 ↗"), lambda: open_account(self))
+        self.account_button.setToolTip(tr("在默认浏览器打开 DeepSeek 开放平台"))
+        layout.addWidget(WorkspaceActions(
+            self.quick, self.plan, self.earlier, self.usage_button, self.account_button,
+        ))
         self.search = QLineEdit()
         self.search.setPlaceholderText(
             tr("查找已载入的消息    Enter 下一处    Shift+F3 上一处    Esc 退出")
@@ -482,6 +489,11 @@ class WorkspaceWindow(QMainWindow):
 
         self.show_dialog(InspectorDialog(self, self.agent))
 
+    def show_usage(self) -> None:
+        from .usage import UsageDialog
+
+        self.show_dialog(UsageDialog(self, self.balance, self.usage))
+
     @staticmethod
     def show_dialog(dialog: QDialog) -> None:
         try:
@@ -492,6 +504,7 @@ class WorkspaceWindow(QMainWindow):
     def lock(self, busy: bool) -> None:
         for widget in (
             self.quick,
+            self.usage_button,
             self.language_button,
             self.save_notice.retry,
             self.sidebar,
@@ -663,6 +676,8 @@ class WorkspaceWindow(QMainWindow):
             self.pending_end = self.worker = None
             self.timer.stop()
             self.lock(False)
+            if not self.exiting:
+                self.balance.after_turn(self.usage)
             original, self._submitted = self._submitted, ""
             if kind == "error" and isinstance(value, tuple) and isinstance(value[0], SessionConflictError):
                 self.exiting = False

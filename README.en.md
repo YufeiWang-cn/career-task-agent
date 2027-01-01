@@ -10,6 +10,8 @@
 
 > The six [public v0.3.0 installers](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0) have a Chinese interface only. To use English, run the current source or use a bilingual preview supplied by the maintainer. Preview builds can carry the same version number. Check the build commit and SHA-256.
 
+**Balance and usage** · The Qt source build shows your DeepSeek balance in the workspace. Open [Usage](docs/desktop-en.md#balance-and-token-usage) for local token counts by day, week, date range or model. **Account ↗** opens the official platform. The screenshots use demo figures.
+
 ## Career
 
 Start with a résumé or a single project. Import a PDF, DOCX, Markdown or text file, compare it with a job description, and practice answering questions about your role.

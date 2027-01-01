@@ -41,14 +41,16 @@ def build_window(
     profile: DesktopProfile, directory: Path, edit: Callable[["WorkspaceWindow"], None],
 ) -> "WorkspaceWindow":
     from ..agent import Agent
+    from .account import DesktopUsage
     from .bridge import ApprovalBridge
     from .window import WorkspaceWindow
 
     settings = profile.settings(directory)
     bridge = ApprovalBridge()
     logger = build_file_logger(directory / "logs" / "agent.log", settings.log_level)
-    agent = Agent(settings, confirmer=bridge, logger=logger)
-    return WorkspaceWindow(agent, bridge, profile, directory, app_version(), edit)
+    usage = DesktopUsage(directory)
+    agent = Agent(settings, confirmer=bridge, logger=logger, on_usage=usage.record)
+    return WorkspaceWindow(agent, bridge, profile, directory, app_version(), edit, usage=usage)
 
 
 def self_check() -> None:
@@ -58,6 +60,7 @@ def self_check() -> None:
     from .career import CareerMemoryDialog, CareerReportDialog
     from .inspection import InspectorDialog
     from .sdk_check import check_chat
+    from .usage import UsageDialog
     from .viewer import DetailDialog
 
     if QApplication.platformName() != "offscreen" or not callable(PdfReader):
@@ -82,6 +85,7 @@ def self_check() -> None:
                 raise RuntimeError(tr("配置读取失败"))
             main = build_window(profile, directory, lambda _: None)
             dialogs = [SettingsDialog(main, profile, app_version(), lambda: None),
+                       UsageDialog(main, main.balance, main.usage),
                        DetailDialog(main, tr("离线"), "1 + 1", language="python")]
             if mode == "career":
                 application = main.agent.career_application
@@ -126,6 +130,7 @@ class Application:
         if old is not None:
             window.restoreGeometry(old.saveGeometry())
         window.show()
+        window.balance.refresh()
         if old is not None:
             old.hide()
             old.deleteLater()

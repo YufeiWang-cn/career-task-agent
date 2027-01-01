@@ -13,7 +13,7 @@ from .context import ContextManager
 from .conversation import Conversation
 from .journal import RunJournal
 from .memory import JsonProjectStore, JsonSessionStore, SessionCoordinator
-from .models import ChatModel, DeepSeekModel
+from .models import ChatModel, DeepSeekModel, UsageUpdate
 from .observability import RuntimeMetrics
 from .permissions import ConsoleToolConfirmer, ToolConfirmer
 from .reliability import ModelBudget, RetryingChatModel, RetryPolicy
@@ -38,6 +38,7 @@ def assemble_runtime(
     logger: logging.Logger | None = None,
     run_journal: RunJournal | None = None,
     model_budget: ModelBudget | None = None,
+    on_usage: Callable[[str, UsageUpdate], None] | None = None,
 ) -> RuntimeDependencies:
     effective_logger = logger or logging.getLogger(__name__)
     effective_metrics = metrics or RuntimeMetrics()
@@ -48,6 +49,7 @@ def assemble_runtime(
         logger=logger,
         max_calls_per_turn=settings.max_model_calls_per_turn,
         budget=model_budget,
+        on_usage=on_usage,
     )
     career_enabled = settings.agent_mode == "career"
     career_root = (
