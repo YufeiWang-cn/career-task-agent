@@ -1,0 +1,20 @@
+{
+  "commit": "fe9b0f999c4c277b7bf00f6052221af3b2be0509",
+  "run_id": 53184416980,
+  "sha256": {
+    "CareerTask-0.4.2-linux-amd64.deb": "1f43a6e945a8e70721e5c9416907d768e3161586c4cff474aff21af0453af03c",
+    "CareerTask-0.4.2-linux-amd64.deb.sha256": "4aca35b0cba46be2ea1d4cf5131712fb1dafc54e0849e1781f708f413f7ae07c",
+    "CareerTask-0.4.2-linux-arm64.deb": "5a21d891d08c5e8318f63b92fd995442ca675c58d481c46b507fa32e2063031a",
+    "CareerTask-0.4.2-linux-arm64.deb.sha256": "25f34928da97403db6cef4ec02d06b098055b94edf28b06950e5e40853dc64c3",
+    "CareerTask-0.4.2-linux-jammy-arm64.deb": "84ab32b930661c1a46ab029b7affb5ca2acd1e77df38e70d61e5ab01f3615964",
+    "CareerTask-0.4.2-linux-jammy-arm64.deb.sha256": "02d7c0cc30907f9b433b4aa79ef79c4965d81116509d60343f9ba61cc9c2121c",
+    "CareerTask-0.4.2-macos-arm64.dmg": "81588a0eec7e52acc157687456b8290462dcc509271c7309fdbf819521e53b77",
+    "CareerTask-0.4.2-macos-arm64.dmg.sha256": "c6daa3fd9c5059dd9eadaae9e56b7b18f73c17caff5c6fa7446ec02010cd2320",
+    "CareerTask-0.4.2-macos-x86_64.dmg": "523a0b0f073e224f793e71f6a3a9f112a83343a74af6458ee51fbb4f7f6cf937",
+    "CareerTask-0.4.2-macos-x86_64.dmg.sha256": "8a82c92c9120a0225f758a20431790b723e86b7eaafdc8eba2de5802311d9542",
+    "CareerTask-Setup-0.4.2-arm64.exe": "d331f1fe8e945bf3369284c84a20f0b95201e3a59b9073ba3d1d74ac9ba3f495",
+    "CareerTask-Setup-0.4.2-arm64.exe.sha256": "46646c188e9ee8d02c394a2b2cdd4b60c7bf587c6862550477d8b31b64a5b669",
+    "CareerTask-Setup-0.4.2.exe": "a6d8378cb3516f00a6e72eb201007c9bb8cbc0339d2aa84cfc4fdfd37afca597",
+    "CareerTask-Setup-0.4.2.exe.sha256": "7887a77662f34067f93c3b5e84b8d08dc5169eee6b16648e8d7361aa0e350641"
+  }
+}

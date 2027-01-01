@@ -120,13 +120,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python -I packaging/release.py verify
 
+  candidate:
+    name: 核对已验收的候选安装包
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/master_wyf' &&
+      startsWith(github.event.head_commit.message, 'build: 发布已验收的 v')
+    needs: [test, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: 比较候选源码和正式版本，核对原包、校验文件及更新入口
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I packaging/release.py verify --candidate
+
   publish:
-    name: 从同一提交的验收产物发布正式版
+    name: 从已验收的原包发布正式版
     if: >-
       github.repository == 'YufeiWang-cn/career-task-agent' &&
-      ((github.ref == 'refs/tags/v0.4.1' && github.event.created) ||
-       (github.ref == 'refs/heads/master_wyf' && github.event.before == 'b3739fdf5392d5a4a602ea1808b93aca251f488d' &&
-        startsWith(github.event.head_commit.message, 'ci: 续接 v0.4.1 发布')))
+      github.event_name == 'push' && github.ref == 'refs/tags/v0.4.2' && github.event.created
     needs: test
     permissions:
       actions: read
@@ -137,11 +159,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: 校验原始构建后上传草稿，确认所有附件一致再发布
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -I packaging/release.py ${{ github.ref_type == 'tag' && 'publish' || 'resume' }}
+        run: python -I packaging/release.py publish --candidate

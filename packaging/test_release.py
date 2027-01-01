@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -162,6 +163,72 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(release, "api", return_value={"workflow_runs": [run]}):
             with self.assertRaises(RuntimeError):
                 release.accepted_run("b" * 40)
+
+    def test_candidate_rejects_changed_code_installer_and_dependencies(self):
+        project = b'version = "0.4.1"\ndependencies = ["openai"]\n'
+        versioned = project.replace(b"0.4.1", b"0.4.2")
+        source, head = "a" * 40, "b" * 40
+        allowed = "README.md\ndocs/releases/v0.4.2.md\npyproject.toml\n"
+        with patch.object(release.subprocess, "run") as git:
+            with patch.object(release.subprocess, "check_output", side_effect=[allowed, project, versioned]):
+                release.check_candidate_source(source, head)
+            git.assert_called_once_with(["git", "merge-base", "--is-ancestor", source, head], check=True)
+            for path, current in (("src/main.py", versioned), ("packaging/windows/build.ps1", versioned),
+                                  ("", versioned.replace(b"openai", b"other"))):
+                with (
+                    self.subTest(path=path),
+                    patch.object(release.subprocess, "check_output", side_effect=[allowed + path, project, current]),
+                    self.assertRaises(RuntimeError),
+                ):
+                    release.check_candidate_source(source, head)
+
+    def test_candidate_requires_the_original_build_and_verified_release_commit(self):
+        source, head = "a" * 40, "b" * 40
+        directory = self.root / "packaging" / "accepted"
+        directory.mkdir(parents=True)
+        record = dict(commit=source, run_id=123, sha256={"demo": "digest"})
+        (directory / "0.4.2.json").write_text(json.dumps(record), encoding="utf-8")
+        run = dict(id=123, path=".github/workflows/preview-packages.yml", head_sha=source,
+                   head_branch=release.BRANCH, event="push", conclusion="success")
+        with (
+            patch.object(release, "ROOT", self.root),
+            patch.object(release, "check_candidate_source") as check,
+            patch.object(release, "accepted_run", return_value=456) as accepted,
+            patch.object(release, "api") as api,
+        ):
+            api.return_value = run
+            self.assertEqual(release.candidate_build("0.4.2", head, publish=False), (123, record["sha256"]))
+            check.assert_called_once_with(source, head)
+            accepted.assert_not_called()
+            for key, bad in (("id", 321), ("path", "tests.yml"), ("head_sha", head), ("head_branch", "other"),
+                             ("event", "pull_request"), ("conclusion", "failure")):
+                api.return_value = dict(run, **{key: bad})
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    release.candidate_build("0.4.2", head, publish=False)
+            job = dict(name="核对已验收的候选安装包", conclusion="success")
+            for jobs in ([], [dict(job, conclusion="skipped")], [dict(job, name="Python")]):
+                api.side_effect = [run, {"jobs": jobs}]
+                with self.assertRaises(RuntimeError):
+                    release.candidate_build("0.4.2", head, publish=True)
+            api.side_effect = [run, {"jobs": [job]}]
+            release.candidate_build("0.4.2", head, publish=True)
+            accepted.assert_called_with(head)
+            api.assert_called_with("actions/runs/456/jobs")
+
+    def test_candidate_requires_exact_bytes_even_with_a_matching_local_checksum(self):
+        pins = {p.name: digest for p, digest in self.manifest.items()}
+        items = [dict(name="CareerTask-" + key, expired=False) for key in release.packages(VERSION)]
+        with (
+            patch.object(release, "api", return_value={"artifacts": items}),
+            patch.object(release.subprocess, "run"),
+            patch("builtins.print"),
+        ):
+            release.download(42, self.root, VERSION, expected_hashes=pins)
+            binary, checksum = list(self.manifest)[:2]
+            binary.write_bytes(b"rebuilt")
+            checksum.write_text(f"{release.sha256(binary)}  {binary.name}\n", encoding="ascii")
+            with self.assertRaisesRegex(RuntimeError, "Assets differ"):
+                release.download(42, self.root, VERSION, expected_hashes=pins)
 
 
 if __name__ == "__main__":

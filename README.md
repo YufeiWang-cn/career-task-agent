@@ -1,6 +1,6 @@
 <p align="center">
   <strong>简体中文</strong> · <a href="README.en.md">English</a> ｜
-  <a href="#下载-v041"><strong>下载安装</strong></a> ·
+  <a href="#下载-v042"><strong>下载安装</strong></a> ·
   <a href="docs/desktop-zh.md#选择安装包">安装指南</a> ·
   <a href="#求职模式">界面展示</a> ·&nbsp;<a href="https://github.com/YufeiWang-cn/career-task-agent/issues">问题反馈</a>
 </p>
@@ -8,7 +8,7 @@
 [![职行助手的求职与通用工作台，可整理简历、分析岗位、审阅代码和制定计划，支持 Windows、macOS 和 Linux。](docs/images/hero-zh.png)](docs/images/hero-zh.png)
 
 <p align="center">
-  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1"><strong>下载 v0.4.1（中英文）</strong></a> ·
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.2"><strong>下载 v0.4.2（中英文）</strong></a> ·
   <a href="docs/desktop-packages.md">各系统安装指南</a> ·
   <a href="docs/career.md">求职指南</a> ·
   <a href="docs/workbench.md">通用工作台</a> ·
@@ -19,13 +19,13 @@
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
-**双语桌面**　v0.4.1 默认使用 Qt 独立窗口，支持简体中文和 English。首次设置时在右上角切换，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次启动会记住你的选择，简历、对话和代码保留原文。从源码启动的 Web 工作台可在顶部模型选择器旁切换。请等当前任务结束后再切换。回答会优先遵循你指定的语言，未指定时跟随提问语言。
+**双语桌面**　v0.4.2 默认使用 Qt 独立窗口，支持简体中文和 English。首次设置时在右上角切换，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次启动会记住你的选择，简历、对话和代码保留原文。从源码启动的 Web 工作台可在顶部模型选择器旁切换。请等当前任务结束后再切换。回答会优先遵循你指定的语言，未指定时跟随提问语言。
 
 [下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [各平台构建说明](docs/desktop-platforms.md) · [从源码启动](docs/desktop-zh.md#从源码启动) · [English guide](docs/desktop-en.md) · [Run in English](docs/desktop-en.md#run-from-source) · [给开发者](#给开发者)
 
-> [v0.4.1 发布说明](docs/releases/v0.4.1.md) · [按系统选择安装包](#下载-v041)。Web 工作台从源码启动，与 Qt 共享语言偏好。旧版 v0.3.0 安装包仅提供中文界面。
+> [v0.4.2 发布说明](docs/releases/v0.4.2.md) · [按系统选择安装包](#下载-v042)。Web 工作台从源码启动，与 Qt 共享语言偏好。旧版 v0.3.0 安装包仅提供中文界面。
 
-**余额与用量**　v0.4.1 的 Qt 标准版在主窗口显示 DeepSeek 余额。点击[用量](docs/desktop-zh.md#余额与-token-用量)按日、周、日期范围或模型查看本机 Token 统计。点击“账户 ↗”进入官方平台。截图中的金额和数据均为演示值。
+**余额与用量**　v0.4.2 的 Qt 标准版在主窗口显示 DeepSeek 余额。点击[用量](docs/desktop-zh.md#余额与-token-用量)按日、周、日期范围或模型查看本机 Token 统计。点击“账户 ↗”进入官方平台。截图中的金额和数据均为演示值。
 
 <details>
 <summary>查看余额明细和本机 Token 用量示例</summary>
@@ -74,24 +74,24 @@
 
 | 客户端 | 切换语言 | 从哪里获取 |
 | --- | --- | --- |
-| 标准 Qt | 首次设置右上角，进入工作台后在右下角“关于”旁 | 安装 [v0.4.1](docs/desktop-zh.md#选择安装包) 或从源码启动。应用内更新仅列出正式版。使用[预览包](docs/desktop-zh.md#选择预览安装包)时请核对构建提交及 SHA-256。 |
+| 标准 Qt | 首次设置右上角，进入工作台后在右下角“关于”旁 | 安装 [v0.4.2](docs/desktop-zh.md#选择安装包) 或从源码启动。应用内更新仅列出正式版。使用[预览包](docs/desktop-zh.md#选择预览安装包)时请核对构建提交及 SHA-256。 |
 | 可选 Web | 顶部模型选择器旁的 **English** 或 **简体中文** | 从源码单独启动。与 Qt 共用本地语言设置，重启工作台服务时读取。 |
 
-### 下载 v0.4.1
+### 下载 v0.4.2
 
-选择与你的系统和处理器匹配的**一份**安装包，无需另装 Python 或打开终端。[查看全部附件与校验值](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)
+选择与你的系统和处理器匹配的**一份**安装包，无需另装 Python 或打开终端。[查看全部附件与校验值](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.2)
 
 | 目标系统 | 处理器 | 安装包 | 文件校验 |
 | --- | --- | --- | --- |
-| Windows 10 1809 起、Windows 11 | Intel / AMD x64 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1.exe.sha256) |
-| Windows 11 | ARM64 原生 | [Windows ARM64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-Setup-0.4.1-arm64.exe.sha256) |
-| macOS 13 起 | Apple 芯片 | [Mac ARM64 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-arm64.dmg.sha256) |
-| macOS 13 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-macos-x86_64.dmg.sha256) |
-| Ubuntu 22.04 / 24.04、Debian 12 / 13 | Intel / AMD x64 | [Linux amd64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-amd64.deb.sha256) |
-| Ubuntu 24.04、Debian 13 | ARM64 | [Linux arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-arm64.deb.sha256) |
-| Ubuntu 22.04、Debian 12 | ARM64 | [Linux jammy-arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.1/CareerTask-0.4.1-linux-jammy-arm64.deb.sha256) |
+| Windows 10 1809 起、Windows 11 | Intel / AMD x64 | [Windows x64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-Setup-0.4.2.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-Setup-0.4.2.exe.sha256) |
+| Windows 11 | ARM64 原生 | [Windows ARM64 · EXE](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-Setup-0.4.2-arm64.exe) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-Setup-0.4.2-arm64.exe.sha256) |
+| macOS 13 起 | Apple 芯片 | [Mac ARM64 · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-macos-arm64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-macos-arm64.dmg.sha256) |
+| macOS 13 起 | Intel | [Intel Mac · DMG](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-macos-x86_64.dmg) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-macos-x86_64.dmg.sha256) |
+| Ubuntu 22.04 / 24.04、Debian 12 / 13 | Intel / AMD x64 | [Linux amd64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-amd64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-amd64.deb.sha256) |
+| Ubuntu 24.04、Debian 13 | ARM64 | [Linux arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-arm64.deb.sha256) |
+| Ubuntu 22.04、Debian 12 | ARM64 | [Linux jammy-arm64 · DEB](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-jammy-arm64.deb) | [SHA-256](https://github.com/YufeiWang-cn/career-task-agent/releases/download/v0.4.2/CareerTask-0.4.2-linux-jammy-arm64.deb.sha256) |
 
-Windows 原生 ARM64 包面向 Windows 11。Linux ARM64 设备在 Ubuntu 22.04 或 Debian 12 上选 `jammy-arm64`，在 Ubuntu 24.04 或 Debian 13 上选 `arm64`。两款 Mac 包均以 macOS 13 为最低目标。表中列出构建目标，各系统的实测范围见[发布说明](docs/releases/v0.4.1.md)和[平台说明](docs/desktop-platforms.md)。
+Windows 原生 ARM64 包面向 Windows 11。Linux ARM64 设备在 Ubuntu 22.04 或 Debian 12 上选 `jammy-arm64`，在 Ubuntu 24.04 或 Debian 13 上选 `arm64`。两款 Mac 包均以 macOS 13 为最低目标。表中列出构建目标，各系统的实测范围见[发布说明](docs/releases/v0.4.2.md)和[平台说明](docs/desktop-platforms.md)。
 
 <details>
 <summary>旧版 v0.3.0 中文安装包与校验值</summary>
@@ -120,17 +120,27 @@ Windows 原生 ARM64 包面向 Windows 11。Linux ARM64 设备在 Ubuntu 22.04 �
 2. 打开“职行助手”，在首次设置右上角选择语言，填写自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。Mac 和 Linux 版每次启动都需要重新填写。为任务单独选择一个工作区，避开安装目录和个人数据目录。
 3. 在求职模式中“导入简历”或“从零整理经历”，核对消息后发送。处理文件和代码时，打开“模式与设置”选择通用模式。
 
-已有旧版时，先保存未发送的草稿，备份工作区和个人数据，退出应用后用匹配当前系统和处理器的安装包升级。v0.4.1 卸载时默认保留个人设置。Windows 在卸载向导中选择是否清除，Mac 和 Linux 可从“启动设置”或“关于”进入[卸载选项](docs/desktop-platforms.md#卸载时选择是否清除个人设置)。详见[各系统安装、升级与卸载](docs/desktop-packages.md)。另见[升级、卸载与备份](docs/desktop-zh.md#升级卸载与备份)。
+已有旧版时，先保存未发送的草稿，备份工作区和个人数据，退出应用后用匹配当前系统和处理器的安装包升级。v0.4.2 卸载时默认保留个人设置。Windows 在卸载向导中选择是否清除，Mac 和 Linux 可从“启动设置”或“关于”进入[卸载选项](docs/desktop-platforms.md#卸载时选择是否清除个人设置)。详见[各系统安装、升级与卸载](docs/desktop-packages.md)。另见[升级、卸载与备份](docs/desktop-zh.md#升级卸载与备份)。
 
-**下一版的一键更新尚未发布。** v0.4.1 仍需手动升级。从源码运行 Qt 时，只能检查版本并前往发布页。请等支持此功能的正式版发布后手动安装一次，以后有新版时即可选择 [检查更新 → 一键更新](docs/desktop-zh.md#下一版的一键更新)。
+**从 v0.4.1 或更早版本升级？** 请先手动[下载并安装 v0.4.2](#下载-v042)。从源码运行 Qt 时，只能检查版本并前往发布页。
+
+## 标准版 v0.4.2 有哪些变化
+
+**应用内一键更新。** 以后有新的稳定版时，在已安装的 Qt 客户端中选择[检查更新 → 一键更新](docs/desktop-zh.md#一键更新)。职行助手会按系统和处理器选择安装包，下载后核对 SHA-256。下载过程中可以取消，校验失败时不会启动安装程序。
+
+- **Windows** 自动启动升级并显示进度。安装程序未签名，系统可能要求确认。
+- **macOS** 打开磁盘映像。请把 CareerTask 拖入“应用程序”并确认替换。
+- **Linux** 用系统安装器打开 DEB。请在安装器中确认升级。
+
+删除会话前，职行助手会再次检查其他窗口是否修改了这段对话。本版还修复了多个会话同时记录 Token 用量时，写入过慢可能导致漏记的问题。[查看 v0.4.2 发布说明](docs/releases/v0.4.2.md)
 
 ## 标准版 v0.4.1 有哪些变化
 
-现在可以切换界面语言、在主窗口查看余额和用量、在详情与审批窗口中[查找文字](docs/windows.md#在详情和审批窗口中查找)。切换求职报告时，上一份报告的导出和审阅提示会清除。卸载时可选择是否清除个人设置。[查看本版说明](docs/releases/v0.4.1.md)
+现在可以切换界面语言、在主窗口查看余额和用量、在详情与审批窗口中[查找文字](docs/windows.md#在详情和审批窗口中查找)。切换求职报告时，上一份报告的导出和审阅提示会清除。卸载时可选择是否清除个人设置。[查看 v0.4.1 发布说明](docs/releases/v0.4.1.md) · [v0.4.1 安装包与校验值](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1)
 
 ## 标准版 v0.3.0 有哪些变化
 
-以下功能在 v0.4.1 中继续提供。
+以下功能在 v0.4.2 中继续提供。
 
 | 遇到的情况 | 现在可以怎么做 |
 | --- | --- |
@@ -156,13 +166,13 @@ Windows 原生 ARM64 包面向 Windows 11。Linux ARM64 设备在 Ubuntu 22.04 �
 2. **审阅建议**　涉及个人经历的分析和修改要引用已确认的事实。一般性建议独立展示，证据不足时可以继续追问。
 3. **纠正与导出**　修改事实后，依赖旧版本的报告会标记过期。重新生成并审阅后再导出。重复导出会核对已有文件，避免覆盖你的修改。
 
-在 v0.4.1 的 Qt 工作台中，[切换求职报告](docs/career.md#核对当前报告的操作提示)会清除上一份的导出路径和审阅提示，方便区分同名报告。求职模式只开放与档案、报告、计划等任务相关的工具，不会自动投递简历。完整示例见[求职模式指南](docs/career.md)。
+在 v0.4.2 的 Qt 工作台中，[切换求职报告](docs/career.md#核对当前报告的操作提示)会清除上一份的导出路径和审阅提示，方便区分同名报告。求职模式只开放与档案、报告、计划等任务相关的工具，不会自动投递简历。完整示例见[求职模式指南](docs/career.md)。
 
 ## 通用任务如何保持可控
 
 写入文件前，你可以核对工具、路径和参数。**拒绝本次**会跳过当前操作，**停止本轮**还会中止后续步骤，已经完成的操作保留记录。使用本地命令时，进程拥有当前系统用户的权限，请只在可信目录中启用。
 
-双击桌面图标或运行 `python main.py` 即可使用 Qt。下方的 [Web 工作台](docs/workbench.md) 是单独启动的本机浏览器界面。它与命令行共享同一模式下的会话，Qt 按工作区另存。v0.4.1 源码版可在空闲时切换 Web 语言。任务和审批结束后再切换，草稿会保留在输入框中，无需刷新页面。
+双击桌面图标或运行 `python main.py` 即可使用 Qt。下方的 [Web 工作台](docs/workbench.md) 是单独启动的本机浏览器界面。它与命令行共享同一模式下的会话，Qt 按工作区另存。v0.4.2 源码版可在空闲时切换 Web 语言。任务和审批结束后再切换，草稿会保留在输入框中，无需刷新页面。
 
 <details>
 <summary>查看可选 Web 工作台的审批与窄屏布局</summary>

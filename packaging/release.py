@@ -111,7 +111,41 @@ def accepted_run(sha):
     raise RuntimeError("No passing default-branch build for this exact commit")
 
 
-def download(run_id, folder, version):
+def check_candidate_source(source, head):
+    """Only release metadata, documentation and publishing logic can differ."""
+    require(re.fullmatch(r"[a-f0-9]{40}", source), "Invalid candidate commit")
+    subprocess.run(["git", "merge-base", "--is-ancestor", source, head], check=True)
+    paths = subprocess.check_output(
+        ["git", "diff", "--no-renames", "--name-only", source, head], text=True,
+    ).splitlines()
+    allowed = {"README.md", "README.en.md", "pyproject.toml", ".github/workflows/tests.yml",
+               "packaging/release.py", "packaging/test_release.py"}
+    require(all(p in allowed or p.startswith(("docs/", "packaging/accepted/")) for p in paths),
+            "Application or installer changed since the preview build")
+    original = subprocess.check_output(["git", "show", f"{source}:pyproject.toml"])
+    current = subprocess.check_output(["git", "show", f"{head}:pyproject.toml"])
+    version_line = rb'(?m)^version = "[0-9]+\.[0-9]+\.[0-9]+"$'
+    require(re.sub(version_line, b"", original, count=1) == re.sub(version_line, b"", current, count=1),
+            "Project settings changed since the preview build")
+
+
+def candidate_build(version, head, *, publish):
+    record = json.loads((ROOT / "packaging" / "accepted" / f"{version}.json").read_text("utf-8"))
+    source, run_id = record["commit"], record["run_id"]
+    check_candidate_source(source, head)
+    run = api(f"actions/runs/{run_id}")
+    require(run["path"] == ".github/workflows/preview-packages.yml" and run["id"] == run_id
+            and run["head_sha"] == source and run["head_branch"] == BRANCH
+            and run["event"] in ("push", "workflow_dispatch") and run["conclusion"] == "success",
+            "Expected the successful preview build on the default branch")
+    if publish:
+        jobs = api(f"actions/runs/{accepted_run(head)}/jobs")["jobs"]
+        require(any(j["name"] == "核对已验收的候选安装包" and j["conclusion"] == "success" for j in jobs),
+                "The tagged revision has not passed candidate verification")
+    return run_id, record["sha256"]
+
+
+def download(run_id, folder, version, *, expected_hashes=None):
     expected = {"CareerTask-" + platform for platform in packages(version)}
     items = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
     require(len(items) == len(expected) and {a["name"] for a in items if not a["expired"]} == expected,
@@ -120,6 +154,9 @@ def download(run_id, folder, version):
         subprocess.run(["gh", "run", "download", str(run_id), "--repo", REPO,
                         "--name", name, "--dir", folder / name], check=True)
     manifest = verify_files(folder, version)
+    if expected_hashes is not None:
+        require({p.name: digest for p, digest in manifest.items()} == expected_hashes,
+                "Assets differ from the accepted installers or checksums")
     validate_updates(version, manifest)
     return manifest
 
@@ -229,7 +266,9 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("verify", "publish", "resume"))
-    action = parser.parse_args().action
+    parser.add_argument("--candidate", action="store_true", help="Reuse a pinned, verified preview build")
+    args = parser.parse_args()
+    action = args.action
     version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
     require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Invalid version")
     tag = "v" + version
@@ -239,17 +278,21 @@ def main():
     if action == "publish":
         require(os.environ["GITHUB_REF"] == f"refs/tags/{tag}" and api(f"commits/{tag}")["sha"] == sha,
                 "Expected a matching release tag")
-        run_id = accepted_run(sha)
     else:
         require(os.environ["GITHUB_REF"] == f"refs/heads/{BRANCH}", "Expected the default branch")
         if action == "resume":
             sha = resume_target(tag, sha)
-            run_id = accepted_run(sha)
-        else:
-            run_id = int(os.environ["GITHUB_RUN_ID"])
+    expected_hashes = None
+    if args.candidate:
+        run_id, expected_hashes = candidate_build(version, sha, publish=action != "verify")
+        require(isinstance(expected_hashes, dict), "Missing accepted SHA-256 manifest")
+    elif action == "verify":
+        run_id = int(os.environ["GITHUB_RUN_ID"])
+    else:
+        run_id = accepted_run(sha)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
-        manifest = download(run_id, folder, version)
+        manifest = download(run_id, folder, version, expected_hashes=expected_hashes)
         notes = folder / "release.md"
         notes.write_text(make_notes(version, sha, run_id, manifest), encoding="utf-8")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
