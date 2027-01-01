@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
-from _thread import LockType
+from collections import deque
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from threading import Lock
+from threading import Condition, Lock
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
@@ -53,25 +54,56 @@ ON CONFLICT(day, model) DO UPDATE SET
 """
 
 
-# 多个工作台可以各自创建 UsageStore。只在同一数据库有写入者时保留对应的锁。
-_writers: WeakValueDictionary[Path, LockType] = WeakValueDictionary()
+_WRITE_STALL_TIMEOUT = 1.5
+
+
+class _WriterQueue:
+    """按入队顺序写同一个数据库，后来的写入不能插队或延长前面请求的等待。"""
+
+    def __init__(self) -> None:
+        self._changed = Condition()
+        self._pending: deque[object] = deque()
+        self._last_commit = monotonic()
+
+    @contextmanager
+    def write(self) -> Iterator[None]:
+        ticket = object()
+        committed = False
+        try:
+            with self._changed:
+                arrived = monotonic()
+                self._pending.append(ticket)
+                while self._pending[0] is not ticket:
+                    # 仅已完成的事务算进展。外部锁导致的连续失败不能重置超时。
+                    deadline = max(arrived, self._last_commit) + _WRITE_STALL_TIMEOUT
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise sqlite3.OperationalError("Timed out waiting for a usage writer")
+                    self._changed.wait(remaining)
+            # 连接、提交和关闭期间允许其他写入者排队和超时退出。
+            yield
+            committed = True
+        finally:
+            with self._changed:
+                if ticket in self._pending:
+                    self._pending.remove(ticket)
+                if committed:
+                    self._last_commit = monotonic()
+                self._changed.notify_all()
+
+
+# 多个工作台可以各自创建 UsageStore。最后一个写入者退出后释放队列和路径。
+_writers: WeakValueDictionary[Path, _WriterQueue] = WeakValueDictionary()
 _writers_guard = Lock()
 
 
-@contextmanager
-def _serialize_write(path: Path) -> Iterator[None]:
+def _writer_for(path: Path) -> _WriterQueue:
     key = path.resolve()
     with _writers_guard:
         writer = _writers.get(key)
         if writer is None:
-            writer = _writers[key] = Lock()
-    # 用量回调同步执行。外部进程占用数据库时，限制同进程后续写入的排队时间。
-    if not writer.acquire(timeout=1.5):
-        raise sqlite3.OperationalError("Timed out waiting for a usage writer")
-    try:
-        yield
-    finally:
-        writer.release()
+            writer = _writers[key] = _WriterQueue()
+        return writer
 
 
 def _iso_day(value: date) -> str:
@@ -97,8 +129,12 @@ class UsageStore:
         if any(type(n) is not int or not 0 <= n < 2**63 for n in counts):
             raise ValueError("Expected non-negative integer token counts")
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # 先排队再连接，持锁到事务提交或回滚并关闭连接。跨进程竞争仍由 SQLite 处理。
-        with _serialize_write(self.path), closing(sqlite3.connect(self.path, timeout=0.3)) as db, db:
+        # 先排队再连接，提交或回滚并关闭连接后才轮到下一位。跨进程竞争仍由 SQLite 处理。
+        with (
+            _writer_for(self.path).write(),
+            closing(sqlite3.connect(self.path, timeout=0.3)) as db,
+            db,
+        ):
             db.execute("BEGIN IMMEDIATE")
             db.execute(_SCHEMA)
             db.execute(_RECORD, (key, name, *counts))

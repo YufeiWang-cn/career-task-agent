@@ -2,6 +2,7 @@
 
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import closing
@@ -16,6 +17,7 @@ from _path_setup import add_src_to_path
 add_src_to_path()
 
 from deepseek_agent.models.base import UsageUpdate
+from deepseek_agent.observability import usage as usage_module
 from deepseek_agent.observability.usage import UsageRow, UsageStore
 
 
@@ -119,6 +121,43 @@ class UsageStoreTests(unittest.TestCase):
         self.assertEqual(
             UsageStore(self.directory).query(self.day, self.day),
             [UsageRow(self.day, "a", calls, 11 * calls, 3 * calls, 14 * calls)],
+        )
+
+    def test_slow_commits_keep_queued_writes_while_the_database_makes_progress(self):
+        workers = 6
+        start = Barrier(workers, timeout=10)
+
+        class SlowCommit(sqlite3.Connection):
+            def __exit__(self, *exc):
+                if self.in_transaction:
+                    # 前五次提交总耗时超过旧的 1.5 秒排队期限，每次写入均有进展。
+                    time.sleep(0.36)
+                return super().__exit__(*exc)
+
+        def append():
+            store = UsageStore(self.directory)
+            start.wait()
+            store.record("a", self.usage, day=self.day)
+
+        connect = partial(sqlite3.connect, factory=SlowCommit)
+        with patch.object(sqlite3, "connect", connect), ThreadPoolExecutor(workers) as pool:
+            tasks = [pool.submit(append) for _ in range(workers)]
+            for task in tasks:
+                task.result(timeout=10)
+        self.assertEqual(
+            UsageStore(self.directory).query(self.day, self.day),
+            [UsageRow(self.day, "a", workers, 66, 18, 84)],
+        )
+
+    def test_timed_out_writer_leaves_queue_without_blocking_or_replaying_usage(self):
+        queue = usage_module._writer_for(self.store.path)
+        with patch.object(usage_module, "_WRITE_STALL_TIMEOUT", 0.1):
+            with queue.write(), self.assertRaisesRegex(sqlite3.OperationalError, "usage writer"):
+                self.store.record("a", self.usage, day=self.day)
+            self.assertFalse(self.store.path.exists())
+            self.store.record("a", self.usage, day=self.day)
+        self.assertEqual(
+            self.store.query(self.day, self.day), [UsageRow(self.day, "a", 1, 11, 3, 14)],
         )
 
     def test_slow_first_commit_serializes_only_writers_to_the_same_database(self):
