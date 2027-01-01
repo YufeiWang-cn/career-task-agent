@@ -15,6 +15,7 @@ class TurnRuntimeState:
     side_effects_saved: bool = False
     finish_recorded: bool = False
     tool_feedback: ToolFeedback = field(default_factory=ToolFeedback)
+    event_sequence: int = 0
 
     def begin(self, turn_id: str) -> None:
         """使用新标识开始轮次，并清空上一轮的临时状态。"""
@@ -23,6 +24,7 @@ class TurnRuntimeState:
         self.side_effects_saved = False
         self.finish_recorded = False
         self.tool_feedback = ToolFeedback()
+        self.event_sequence = 0
 
     def add_tool_record(self, record: ToolExecutionRecord) -> None:
         """按执行顺序保存一条完整工具记录。"""

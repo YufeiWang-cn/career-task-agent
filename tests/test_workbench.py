@@ -19,6 +19,7 @@ from deepseek_agent.journal import RecoveryIssue
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import ReasoningDelta, TextDelta, ToolCallRequest
 from deepseek_agent.runtime import RunStatus, TurnOutcome
+from deepseek_agent.runtime.tool_batch import ToolBatch
 from deepseek_agent.tool_execution import ToolExecutionStatus
 from deepseek_agent.tools import ReadWebPageTool, TavilyExtractClient, ToolRegistry
 from deepseek_agent.web.controller import ApprovalGate, PAGE_SIZE, Workbench
@@ -517,7 +518,7 @@ class WorkbenchTests(unittest.TestCase):
             ToolCallRequest("a", "calculator", '{"expression":"1+1"}'),
             ToolCallRequest("b", "calculator", '{"expression":"PRIVATE_ARGS"}'),
         ]]
-        with patch.object(self.agent, "_record_tool_finished", side_effect=OSError("PRIVATE_LOG")):
+        with patch.object(self.agent._recorder, "finish_tool", side_effect=OSError("PRIVATE_LOG")):
             events = [json.loads(line) for line in self.chat()]
         self.assertEqual([event["type"] for event in events], ["tool", "error"])
         self.assertTrue(events[-1]["history_preserved"])
@@ -530,10 +531,11 @@ class WorkbenchTests(unittest.TestCase):
         self.start()
         self.model.responses = [[ToolCallRequest("calc", "calculator", '{"expression":"1+1"}')]]
         with (
-            patch.object(self.agent, "_record_tool_finished", side_effect=OSError("PRIVATE_LOG")),
-            patch.object(self.agent, "_close_interrupted_batch", side_effect=ValueError("PRIVATE_END")),
+            patch.object(self.agent._recorder, "finish_tool", side_effect=OSError("PRIVATE_LOG")),
+            patch.object(ToolBatch, "close_interrupted", side_effect=ValueError("PRIVATE_END")) as close,
         ):
             events = [json.loads(line) for line in self.chat()]
+        close.assert_called_once()
         self.assertIsNone(self.agent.last_turn_outcome)
         self.assertTrue(events[-1]["history_preserved"])
         self.assertNotIn("PRIVATE_", str(events))

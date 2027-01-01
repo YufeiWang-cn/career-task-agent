@@ -4,60 +4,41 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import Any, Callable
+from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
-from ..i18n import get_language, tr
 from ..context import ContextWindow
 from ..conversation import Message
+from ..i18n import tr
 from ..journal import RecoveryIssue
-from ..tool_execution import (
-    ToolExecutionBlocked,
-    ToolExecutionRecord,
-    ToolExecutionStart,
-    ToolExecutionStatus,
-    ToolExecutionInterrupted,
-    ToolExecutor,
-)
 from ..memory import (
     Project,
     Session,
     SessionConflictError,
     SessionStoreError,
 )
-from ..models import ReasoningDelta, TextDelta, ToolCallRequest
+from ..models import ToolCallRequest
 from ..observability import RuntimeMetrics
 from ..plan_runtime import PlanRuntime
 from ..planning import TaskPlan
-from ..reliability import ModelCancelledError, ModelBudgetExceeded
+from ..reliability import ModelBudgetExceeded
+from ..tool_execution import ToolExecutionBlocked, ToolExecutionRecord, ToolExecutor
 from . import AgentCancelledError, AgentEvent, RunStatus, TurnOutcome, TurnRuntimeState
-from ..timekeeping import CHINA_TIMEZONE_NAME
+from .callbacks import (
+    AgentEventCallback,
+    CancelCheck,
+    TextCallback,
+    ToolCallCallback,
+    ToolResultCallback,
+    TurnCallbacks,
+)
 from .contracts import RunContext
 from .dependencies import RuntimeDependencies
-from .interruption import interruption_message, pending_requests
+from .model_step import ModelResponse, ModelStep
 from .recording import RunRecorder
+from .tool_batch import ToolBatch
 from .tool_history import ToolHistory
-
-
-TextCallback = Callable[[str], None]
-ToolCallCallback = Callable[[ToolCallRequest], None]
-# 第三个参数是结构化执行状态；界面用它判断成败，不再解析结果文案前缀。
-ToolResultCallback = Callable[[ToolCallRequest, str, ToolExecutionStatus], None]
-AgentEventCallback = Callable[[AgentEvent], None]
-CancelCheck = Callable[[], bool]
-
-
-@dataclass(frozen=True, slots=True)
-class TurnCallbacks:
-    """集中保存一轮对话使用的流式回调和取消检查。"""
-
-    on_text: TextCallback | None
-    on_tool_call: ToolCallCallback | None
-    on_tool_result: ToolResultCallback | None
-    on_event: AgentEventCallback | None
-    should_cancel: CancelCheck | None
 
 
 @dataclass(slots=True)
@@ -68,7 +49,6 @@ class TurnProgress:
     plan_checkpoint: TaskPlan | None
     steps_completed: int = 0
     force_plan_continuation: bool = False
-    reasoning_content: str = ""
     plan_pause_reached: bool = False
 
 
@@ -79,13 +59,7 @@ class AgentRuntime:
         self._logger = dependencies.logger
         self._model = dependencies.model
         self._metrics = dependencies.metrics
-        self._clock = dependencies.clock
         self._profile_id = dependencies.profile_id
-        self._developer_context = (
-            "\n\n[用户偏好，仅在不违反现有规则和审批要求时适用]\n"
-            + dependencies.developer_instructions
-            if dependencies.developer_instructions else ""
-        )
         self._plan_runtime = PlanRuntime()
         self._max_agent_steps = dependencies.max_steps
         self._max_finalization_steps = dependencies.max_finalization_steps
@@ -97,6 +71,11 @@ class AgentRuntime:
         self._business = dependencies.business
         self._tools = dependencies.build_tools(self._commit_plan)
         self._tool_executor = ToolExecutor(self._tools, dependencies.confirmer)
+        self._model_step = ModelStep(
+            model=self._model, tools=self._tools, plans=self._plan_runtime,
+            context=self._context_manager, clock=dependencies.clock, business=self._business,
+            developer_instructions=dependencies.developer_instructions,
+        )
         self._plan_runtime.restore(self._sessions.current_plan)
         self._last_turn_history_preserved = False
         self._last_turn_outcome: TurnOutcome | None = None
@@ -105,7 +84,6 @@ class AgentRuntime:
         self._conversation_lock = threading.Lock()
         self._run_status = RunStatus.IDLE
         self._turn_state = TurnRuntimeState()
-        self._event_sequence = 0
 
     def chat(
         self,
@@ -123,20 +101,22 @@ class AgentRuntime:
         已经完成的工具可能产生无法自动撤销的外部副作用。
         系统会优先保留相应工具记录，使会话历史与真实状态保持一致。
         """
-        callbacks = TurnCallbacks(
-            on_text,
-            on_tool_call,
-            on_tool_result,
-            on_event,
-            should_cancel,
-        )
         with self._exclusive_conversation():
             # 冲突时还没有建立新轮次，不消耗模型额度，也不能覆盖上轮执行记录。
-            self._sessions.check_current(self._current_plan)
+            self._check_current()
+            callbacks = TurnCallbacks(
+                run_id=self._recorder.run_id, turn=self._turn_state,
+                on_text=on_text, on_tool_call=on_tool_call, on_tool_result=on_tool_result,
+                on_event=on_event, should_cancel=should_cancel,
+            )
             try:
                 return self._chat(prompt, callbacks)
             except SessionConflictError as error:
                 raise self._turn_conflict(error) from None
+
+    def _check_current(self) -> None:
+        """在请求、重试和工具执行前读取最新计划，不能捕获轮次开始时的快照。"""
+        self._sessions.check_current(self._current_plan)
 
     def _turn_conflict(self, error: SessionConflictError) -> SessionConflictError:
         """按回滚后的实际内容决定提示重载还是另存。"""
@@ -186,7 +166,7 @@ class AgentRuntime:
         # 这两条提示由运行时生成。回调异常仍交给调用方，但不能再回滚已结束的轮次。
         if outcome.status in (RunStatus.STEP_LIMIT_REACHED, RunStatus.BUDGET_EXHAUSTED):
             assert outcome.final_text is not None
-            self._emit_text(outcome.final_text, callbacks)
+            callbacks.emit_text(outcome.final_text)
         return outcome
 
     @property
@@ -195,7 +175,6 @@ class AgentRuntime:
 
     def _start_turn(self, prompt: str, turn_id: str) -> None:
         """重置单轮额度和工具，随后绑定本次用户输入。"""
-        self._event_sequence = 0
         self._last_turn_history_preserved = False
         self._last_turn_outcome = None
         self._recorder.start_turn(turn_id, self.session_id)
@@ -238,7 +217,7 @@ class AgentRuntime:
         callbacks: TurnCallbacks,
     ) -> TurnOutcome:
         """常规执行和收尾共用同一条执行路径，分别限制步数和可用工具。"""
-        self._emit_event(callbacks.on_event, AgentEvent.turn_started())
+        callbacks.emit(AgentEvent.turn_started())
         phases = ((False, self._max_agent_steps), (True, self._max_finalization_steps))
         for finalization, limit in phases:
             for _ in range(limit):
@@ -254,25 +233,30 @@ class AgentRuntime:
         *,
         finalization: bool,
     ) -> TurnOutcome | None:
-        answer_parts, requests = self._stream_model_step(
-            progress, callbacks, finalization=finalization,
+        callbacks.check_cancelled()
+        messages = self._prepare_model_messages(
+            force_plan_continuation=progress.force_plan_continuation,
+            finalization=finalization,
+        )
+        response = self._model_step.read(
+            messages, callbacks, finalization=finalization, check_current=self._check_current,
         )
         progress.steps_completed += 1
-        if not requests:
-            return self._handle_text_response(answer_parts, progress, callbacks)
+        if not response.requests:
+            return self._handle_text_response(response, progress, callbacks)
         if self._plan_runtime.single_step_finished or progress.plan_pause_reached:
-            return self._finish_single_step_boundary(answer_parts, progress, callbacks)
-        # 收尾时即使模型忽略了工具清单，也要在写入历史或执行任何一项前拒绝整个越界批次。
-        if finalization and any(request.name != "update_plan" for request in requests):
+            return self._finish_single_step_boundary(response, progress, callbacks)
+        # 收尾时即使模型忽略工具清单，也要在写入历史或执行任何一项前拒绝整个越界批次。
+        if finalization and not response.allowed_in_finalization:
             return self._finish_step_limit(progress, callbacks)
 
         self._conversation.add_assistant_tool_calls(
-            [request.as_message_dict() for request in requests],
-            content="".join(answer_parts) or None,
-            reasoning_content=progress.reasoning_content,
+            [request.as_message_dict() for request in response.requests],
+            content=response.text or None,
+            reasoning_content=response.reasoning,
         )
         self._execute_tools(
-            requests,
+            list(response.requests),
             on_tool_call=callbacks.on_tool_call,
             on_tool_result=callbacks.on_tool_result,
             on_event=callbacks.on_event,
@@ -284,100 +268,39 @@ class AgentRuntime:
         )
         return None
 
-    def _stream_model_step(
-        self,
-        progress: TurnProgress,
-        callbacks: TurnCallbacks,
-        *,
-        finalization: bool,
-    ) -> tuple[list[str], list[ToolCallRequest]]:
-        """收集一次模型响应，并立即转发文本增量事件。"""
-        self._raise_if_cancelled(callbacks.should_cancel)
-        answer_parts: list[str] = []
-        reasoning_parts: list[str] = []
-        progress.reasoning_content = ""
-        tool_requests: list[ToolCallRequest] = []
-        model_messages = self._prepare_model_messages(
-            force_plan_continuation=progress.force_plan_continuation,
-            finalization=finalization,
-        )
-        tool_schemas = self._tools.schemas
-        if finalization:
-            tool_schemas = [
-                schema
-                for schema in tool_schemas
-                if schema.get("function", {}).get("name") == "update_plan"
-            ]
-        # 轮次开始事件、工具回调或用户拒绝审批后，磁盘版本都可能已经变化。
-        self._sessions.check_current(self._current_plan)
-        # 重试层在读取、转发分片及退避等待期间检查停止信号。
-        try:
-            for event in self._model.stream(
-                model_messages,
-                tool_schemas,
-                should_cancel=callbacks.should_cancel,
-                before_retry=lambda: self._sessions.check_current(self._current_plan),
-            ):
-                if isinstance(event, TextDelta):
-                    self._emit_text(event.content, callbacks)
-                    answer_parts.append(event.content)
-                elif isinstance(event, ReasoningDelta):
-                    reasoning_parts.append(event.content)
-                elif isinstance(event, ToolCallRequest):
-                    tool_requests.append(event)
-        except ModelCancelledError as error:
-            raise AgentCancelledError(tr("本轮对话已停止。")) from error
-        progress.reasoning_content = "".join(reasoning_parts)
-        return answer_parts, tool_requests
-
     def _record_answer(
-        self,
-        answer_parts: list[str],
-        progress: TurnProgress,
-        callbacks: TurnCallbacks,
-        fallback: str,
+        self, response: ModelResponse, callbacks: TurnCallbacks, fallback: str,
     ) -> str:
         """普通回答和单步收尾都在文本回调结束后、写入历史前检查停止。"""
-        answer = "".join(answer_parts)
-        if not answer:
-            answer = fallback
-            self._emit_text(answer, callbacks)
-        self._raise_if_cancelled(callbacks.should_cancel)
-        self._conversation.add_assistant(answer, reasoning_content=progress.reasoning_content)
+        if not response.text:
+            callbacks.emit_text(fallback)
+        callbacks.check_cancelled()
+        answer = response.text or fallback
+        self._conversation.add_assistant(answer, reasoning_content=response.reasoning)
         return answer
 
     def _handle_text_response(
         self,
-        answer_parts: list[str],
+        response: ModelResponse,
         progress: TurnProgress,
         callbacks: TurnCallbacks,
     ) -> TurnOutcome | None:
         """处理没有工具请求的模型响应，并判断计划是否需要继续。"""
-        answer = self._record_answer(answer_parts, progress, callbacks, tr("（模型未返回内容）"))
-
+        answer = self._record_answer(response, callbacks, tr("（模型未返回内容）"))
         if self._plan_runtime.has_active_execution_plan:
             current_plan = self._current_plan
             assert current_plan is not None
             if current_plan.waiting_for_user:
-                return self._complete_turn(
-                    RunStatus.WAITING_USER,
-                    answer,
-                    progress,
-                )
-            if self._plan_runtime.single_step_finished:
-                return self._complete_turn(
-                    RunStatus.COMPLETED,
-                    answer,
-                    progress,
-                )
-            # 执行计划未结束时，下一次请求会收到仅存在于运行时的继续提示。
-            progress.force_plan_continuation = True
-            return None
+                return self._complete_turn(RunStatus.WAITING_USER, answer, progress)
+            if not self._plan_runtime.single_step_finished:
+                # 继续提示仅用于下一次请求，不写入用户对话。
+                progress.force_plan_continuation = True
+                return None
         return self._complete_turn(RunStatus.COMPLETED, answer, progress)
 
     def _finish_single_step_boundary(
         self,
-        answer_parts: list[str],
+        response: ModelResponse,
         progress: TurnProgress,
         callbacks: TurnCallbacks,
     ) -> TurnOutcome:
@@ -388,7 +311,7 @@ class AgentRuntime:
         fallback = (
             tr("当前步骤正在等待用户输入。") if waiting_for_user else tr("当前目标步骤已经结束。")
         )
-        answer = self._record_answer(answer_parts, progress, callbacks, fallback)
+        answer = self._record_answer(response, callbacks, fallback)
         status = RunStatus.WAITING_USER if waiting_for_user else RunStatus.COMPLETED
         return self._complete_turn(status, answer, progress)
 
@@ -398,7 +321,7 @@ class AgentRuntime:
         callbacks: TurnCallbacks,
     ) -> TurnOutcome:
         """记录最大执行步数，并以未完成状态结束当前轮次。"""
-        self._raise_if_cancelled(callbacks.should_cancel)
+        callbacks.check_cancelled()
         message = (
             tr("Agent 已达到最大执行步数：常规步骤 {0} 和收尾步骤 {1} 的上限，任务已停止。", self._max_agent_steps, self._max_finalization_steps)
         )
@@ -464,7 +387,7 @@ class AgentRuntime:
         records_preserved = completed_tool_calls > 0
         self._last_turn_history_preserved = records_preserved
         if records_preserved:
-            self._close_interrupted_batch(
+            self._tool_batch().close_interrupted(
                 progress.checkpoint, status, conflict=isinstance(error, SessionConflictError),
                 blocked=blocked,
             )
@@ -507,11 +430,13 @@ class AgentRuntime:
             )
             raise
 
-    def _emit_text(self, content: str, callbacks: TurnCallbacks) -> None:
-        """同时发送统一事件和兼容的纯文本回调。"""
-        self._emit_event(callbacks.on_event, AgentEvent.text_delta(content))
-        if callbacks.on_text is not None:
-            callbacks.on_text(content)
+    def _tool_batch(self) -> ToolBatch:
+        # 清空或删除所属会话后会替换轮次状态，批次只绑定本次使用的对象。
+        return ToolBatch(
+            turn=self._turn_state, executor=self._tool_executor, conversation=self._conversation,
+            recorder=self._recorder, plans=self._plan_runtime,
+            check_current=self._check_current, set_status=self._set_run_status,
+        )
 
     def _execute_tools(
         self,
@@ -522,115 +447,18 @@ class AgentRuntime:
         on_event: AgentEventCallback | None = None,
         should_cancel: CancelCheck | None = None,
     ) -> list[ToolExecutionRecord]:
+        """常规对话和扩展共用调度入口，单独调用时也要建立可追踪的轮次。"""
         if self._turn_state.id is None:
-            # 私有方法的测试或扩展调用可能绕过 chat()，此时仍需建立可追踪的临时轮次。
             self._tools.begin_turn()
             turn_id = uuid4().hex
             self._turn_state.begin(turn_id)
             self._recorder.start_turn(turn_id, self.session_id)
-        records: list[ToolExecutionRecord] = []
-        pause_reached = self._plan_runtime.single_step_finished
-        for request in requests:
-            # 工具开始前需要检查停止信号。
-            # 工具一旦开始执行就应完整结束，避免强行中断写入造成半写状态。
-            # 工具执行结束后的记录由统一的回滚策略处理。
-            self._raise_if_cancelled(should_cancel)
-            # 不为已失效的请求弹出下一次审批。
-            self._sessions.check_current(self._current_plan)
-            self._emit_event(
-                on_event,
-                AgentEvent.tool_call_started(request),
-            )
-            if on_tool_call is not None:
-                on_tool_call(request)
-            interrupted: ToolExecutionInterrupted | None = None
-            if pause_reached:
-                record = self._tool_executor.skip(request, tr("计划已到达暂停边界，本工具未执行。"))
-            elif reason := self._turn_state.tool_feedback.skip_reason(request):
-                record = self._tool_executor.skip(request, reason)
-            else:
-                try:
-                    record = self._tool_executor.execute(
-                        request,
-                        on_confirmation_state=self._confirmation_callback(request),
-                        before_execution=self._record_tool_started,
-                        should_cancel=should_cancel,
-                    )
-                except ToolExecutionInterrupted as error:
-                    # 工具可能已经生效：先记录真实的未知结果，再传播中断。
-                    record = error.record
-                    interrupted = error
-            records.append(record)
-            self._turn_state.add_tool_record(record)
-
-            # 工具可能已经改变文件等外部状态，因此必须先把真实结果写入历史。
-            self._conversation.add_tool_result(
-                tool_call_id=record.call_id,
-                name=record.tool_name,
-                content=record.model_result,
-            )
-            self._record_tool_finished(request, record, on_event)
-            if request.name == "update_plan" and record.status.succeeded:
-                pause_reached = self._plan_runtime.single_step_finished or (
-                    self._current_plan is not None and self._current_plan.waiting_for_user
-                )
-                self._recorder.plan_updated(self._turn_state.id, self._current_plan)
-                self._emit_event(on_event, AgentEvent.plan_updated(self._current_plan))
-            # 界面回调发生异常时，已写入的工具结果仍可避免误回滚。
-            if on_tool_result is not None:
-                on_tool_result(request, record.model_result, record.status)
-            if interrupted is not None:
-                raise interrupted
-        return records
-
-    def _confirmation_callback(
-        self,
-        request: ToolCallRequest,
-    ) -> Callable[[bool], None]:
-        """为当前工具请求创建带静态类型的确认状态回调。"""
-
-        def handle(waiting: bool) -> None:
-            self._set_run_status(RunStatus.WAITING_APPROVAL if waiting else RunStatus.RUNNING)
-            if waiting:
-                self._recorder.confirmation_requested(self._turn_state.id, request)
-
-        return handle
-
-    def _record_tool_started(self, start: ToolExecutionStart) -> None:
-        """在工具执行前记录开始事件，并保护可能产生副作用的操作。"""
-        # 在审批及工具请求回调返回后重新核对。尚未启动的工具不能留下悬空日志。
-        try:
-            self._sessions.check_current(self._current_plan)
-        except SessionConflictError as error:
-            raise ToolExecutionBlocked(error) from error
-        self._recorder.start_tool(self._turn_state.id, start)
-
-    def _record_tool_finished(
-        self,
-        request: ToolCallRequest,
-        record: ToolExecutionRecord,
-        on_event: AgentEventCallback | None,
-    ) -> None:
-        """工具结果先入历史，再记日志，最后通知界面。"""
-        self._recorder.finish_tool(self._turn_state.id, record)
-        self._emit_event(on_event, AgentEvent.tool_call_completed(request, record))
-
-    def _emit_event(
-        self,
-        callback: AgentEventCallback | None,
-        event: AgentEvent,
-    ) -> None:
-        """在调用方订阅统一事件流时发送一个运行事件。"""
-        self._event_sequence += 1
-        if callback is not None:
-            callback(
-                replace(
-                    event,
-                    run_id=self._recorder.run_id,
-                    turn_id=self._turn_state.id,
-                    sequence=self._event_sequence,
-                )
-            )
+        callbacks = TurnCallbacks(
+            run_id=self._recorder.run_id, turn=self._turn_state,
+            on_tool_call=on_tool_call, on_tool_result=on_tool_result,
+            on_event=on_event, should_cancel=should_cancel,
+        )
+        return self._tool_batch().execute(requests, callbacks)
 
     def _finish_turn_outcome(
         self,
@@ -687,45 +515,11 @@ class AgentRuntime:
         force_plan_continuation: bool,
         finalization: bool = False,
     ) -> list[Message]:
-        """保留真实用户轮次；运行时控制消息参与预算但不创建新轮次。"""
-        messages = self._plan_runtime.attach_to_messages(
+        return self._model_step.prepare_messages(
             self._conversation.messages,
-            force_continuation=force_plan_continuation,
+            self._turn_state.tool_feedback,
+            force_plan_continuation=force_plan_continuation,
             finalization=finalization,
-        )
-        if messages and messages[0].get("role") == "system":
-            first = dict(messages[0])
-            first["content"] = (
-                str(first.get("content", ""))
-                + self._developer_context
-                + "\n\n[Response language] Honor the user's explicit output language. Otherwise "
-                "use the language of their request, not the language of attached material. "
-                "Preserve quotes, code, original résumé text and factual evidence verbatim. "
-                "If the request language is unclear, use "
-                + ("English." if get_language() == "en" else "Chinese.")
-                + self._runtime_date_context(self._clock())
-                + (self._business.runtime_context() if self._business is not None else "")
-                + ("" if finalization else self._turn_state.tool_feedback.runtime_context())
-            )
-            messages[0] = first
-        history_length = len(self._conversation.messages)
-        return list(
-            self._context_manager.prepare(
-                messages[:history_length],
-                trailing_messages=messages[history_length:],
-            ).messages
-        )
-
-    @staticmethod
-    def _runtime_date_context(current: datetime) -> str:
-        """生成不写入会话历史、每次模型调用都会刷新的日期约束。"""
-        return (
-            "\n\n[运行时日期]\n"
-            f"当前北京时间日期为 {current:%Y-%m-%d}"
-            f"（{CHINA_TIMEZONE_NAME}，年份 {current:%Y}）。"
-            "今天、本月、近期、最新等相对时间必须以此日期为准。"
-            "不得依据模型训练时间自行补充其他年份；用户未明确指定年份时，"
-            "最新类联网搜索不要在关键词中添加年份，应使用 time_range。"
         )
 
     def _set_run_status(self, status: RunStatus) -> None:
@@ -750,32 +544,6 @@ class AgentRuntime:
             if content:
                 return str(content)
         return None
-
-    @staticmethod
-    def _raise_if_cancelled(should_cancel: CancelCheck | None) -> None:
-        if should_cancel is not None and should_cancel():
-            raise AgentCancelledError(tr("本轮对话已停止。"))
-
-    def _close_interrupted_batch(
-        self, checkpoint: int, status: RunStatus, *,
-        conflict: bool, blocked: ToolExecutionRecord | None,
-    ) -> None:
-        """补齐模型协议要求的结果，不再请求审批、发送执行事件或调用工具。"""
-        if conflict:
-            reason = tr("会话已变化或无法读取，本工具未执行。")
-        elif status is RunStatus.CANCELLED:
-            reason = tr("用户停止了本轮任务，本工具未执行。")
-        else:
-            reason = tr("本轮因调用失败而中断，本工具未执行。")
-        for request in pending_requests(self._conversation.messages[checkpoint:]):
-            # 串行调度，仅未完成后缀的首项可能已经获得审批。
-            record = blocked or self._tool_executor.skip(request, reason)
-            blocked = None
-            self._turn_state.add_tool_record(record)
-            self._conversation.add_tool_result(record.call_id, record.tool_name, record.model_result)
-        self._conversation.add_assistant(
-            interruption_message(status, self._turn_state.tool_records, conflict=conflict)
-        )
 
     def _save_completed_turn(self, checkpoint: int) -> None:
         """根据当前轮次是否包含工具结果选择严格或尽力保存。"""
