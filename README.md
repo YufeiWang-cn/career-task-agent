@@ -115,7 +115,9 @@ python main.py
 | 经典 Tk | `python main.py classic --career` | `python main.py classic` |
 | 可选 Web | `python main.py web --career` | `python main.py web` |
 
-上表中的入口共用同一个运行时。Windows 7 实验性兼容版使用独立的 WPF 应用。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
+上表中的入口共用同一个运行时。窗口负责展示与交互，运行时协调模型、计划与工具，求职业务层管理证据依赖和存储。具体模块见[架构与设计取舍](docs/architecture.md)。
+
+Windows 7 实验性兼容版是独立的 C# / WPF 应用。[查看兼容版源码](apps/windows-legacy/) · [离线自检与打包](docs/desktop-packages.md#构建-windows-7-实验性兼容版)
 
 | 设计 | 实现与边界 |
 | --- | --- |

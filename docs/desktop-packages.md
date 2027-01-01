@@ -38,6 +38,28 @@
 - 切换模式时，侧栏会标出另一种模式的草稿。按 F11 切换全屏阅读，按 Esc 返回。**退出将清除本次密钥、对话和草稿**，请先复制需要保留的内容。
 - 从兼容版 v0.2.2 升级时，先退出旧版，再选择原安装目录安装。卸载时退出应用，进入“控制面板 → 程序和功能”，选择“职行助手兼容版 CareerTask Legacy”。卸载兼容版不会移除标准版。
 
+## 构建 Windows 7 实验性兼容版
+
+在 64 位 Windows 上使用 Windows PowerShell 5.1 和 .NET Framework 4.8。检出整个仓库即可构建，[兼容版源码](../apps/windows-legacy/)不依赖 Python、Qt、Visual Studio 或其他本机项目。
+
+在仓库根目录运行以下命令，分别编译并检查 AnyCPU、x86 和 x64。
+
+```powershell
+.\packaging\windows-legacy\build.ps1 -CheckPlatforms
+```
+
+[离线自检](../apps/windows-legacy/Checks.cs)在内存中加载 WPF 控件，用模拟响应检查模式切换、草稿、全屏阅读、取消、异常和更新判断。无需 API Key，不启动实际工作窗口。每次构建会创建独立的 `build\windows-legacy-<标识>\` 目录，控制台会输出路径。直接运行其中的 `CareerTaskLegacy.exe` 可打开兼容版。单独检查通用程序可用 `-SelfCheck`，加 `-Snapshot` 可在构建目录生成示例截图。
+
+制作安装包还需 Inno Setup 6。把下方编译器路径换成本机实际位置。
+
+```powershell
+.\packaging\windows-legacy\build.ps1 -CheckPlatforms -ISCC "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+```
+
+[构建脚本](../packaging/windows-legacy/build.ps1)从 `pyproject.toml` 读取版本号，复用标准版图标。[安装脚本](../packaging/windows-legacy/installer.iss)只打包 AnyCPU 程序。安装包 `CareerTask-Legacy-Setup-<版本>.exe` 和同名 `.sha256` 文件在本次构建目录内，脚本不会安装、签名或发布它们。
+
+[持续集成](../.github/workflows/tests.yml)在 Windows 运行器上执行三种目标的离线自检。它不运行安装向导，也不能代替 Windows 7 SP1 实机验收。
+
 ## 维护者构建
 
 [桌面安装包工作流](../.github/workflows/desktop-packages.yml) 从默认分支手动启动。四个原生运行器分别打包，在临时用户目录里以 Qt 离屏模式运行自检。Mac 会校验、挂载并检查 DMG 内的应用。Ubuntu 会解包、检查动态库，并在托管环境中实际安装和卸载。离屏检查不覆盖真实显示器、系统安全弹窗或联网模型效果。

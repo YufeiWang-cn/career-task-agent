@@ -80,6 +80,12 @@ CLI / 经典 Tk ─────────────────────�
 
 `check_qt_plugins` 要求离屏、XCB 和 ICO 插件存在。它同时检查随包的 Wayland 平台插件和所有图像格式插件，先比对 ELF 目标架构，再以包内运行库目录为优先搜索路径调用 `ldd`。打包前、解包后以及托管运行器安装后共用这一步。运行器预装的系统库也能参与解析，因此仍需在目标系统上确认安装依赖是否齐全。详见[维护者构建指南](desktop-packages.md#ubuntu-图像插件)。
 
+## Windows 7 实验性兼容版
+
+[兼容版](../apps/windows-legacy/)独立于 Python 运行时。`Program.cs` 选择普通启动或离线自检，`Shell.xaml` 定义窗口内容，`Workspace.cs` 管理交互、阅读位置和两种模式的草稿。`Service.cs` 负责构造对话请求和核对更新，`Checks.cs` 使用内存中的模拟响应。兼容版使用单独的安装标识和目录，仅在进程内保留密钥和对话，不读写标准版的档案。
+
+[构建和安装](desktop-packages.md#构建-windows-7-实验性兼容版)共用主仓库的项目版本和图标。构建脚本在临时构建目录生成版本常量和应用清单，更新检查只匹配兼容版安装包。
+
 ## 配置与存储
 
 `workspace_root` 限定文件工具的工作区，`storage_root` 决定应用数据的位置。默认存储按下表选择。
@@ -91,7 +97,7 @@ CLI / 经典 Tk ─────────────────────�
 
 Qt 按规范化后的工作区绝对路径计算标识。切换工作区会分别加载会话和档案，密钥与开发者选项仍共用。个人数据目录在 macOS 为 `~/Library/Application Support/CareerTask`，Linux 使用 `$XDG_DATA_HOME/career-task-agent`，默认 `~/.local/share/career-task-agent`。只有 Windows 使用当前用户的 DPAPI 保存 API Key，其他平台需在启动时填写。工作区不能与个人数据目录重叠，安装版还会检查程序目录。
 
-三种桌面构建共用 `packaging/desktop.py` 和 `packaging/notices.py`。各自的打包脚本在目标系统上运行，按实际动态库检查 Qt 模块与源码清单。更新检查按系统和处理器选择对应的 DMG 或 DEB，保留原有通用 DMG、AppImage 和 Windows EXE 的命名兼容性。GitHub Actions 的[手动构建](desktop-packages.md)不会修改 Releases。
+三种 Qt 桌面构建共用 `packaging/desktop.py` 和 `packaging/notices.py`。各自的打包脚本在目标系统上运行，按实际动态库检查 Qt 模块与源码清单。更新检查按系统和处理器选择对应的 DMG 或 DEB，保留原有通用 DMG、AppImage 和 Windows EXE 的命名兼容性。GitHub Actions 的[手动构建](desktop-packages.md)不会修改 Releases。
 
 桌面入口仅在 `--self-check` 时加载[离线聊天自检](../src/deepseek_agent/desktop/sdk_check.py)。自检给 `DeepSeekModel` 注入带内存传输的 SDK 客户端，分两次返回模拟的 SSE 数据。第一轮把计算参数拆成两片，Agent 执行唯一注册的计算器。第二轮核对调用 ID、工具结果、协议字段、可见文本和两次用量。传输不兼容时自检失败，不会回退到网络。普通启动仍在第一次请求时按需创建客户端。
 
