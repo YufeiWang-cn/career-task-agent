@@ -1,15 +1,21 @@
-[![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)](docs/images/brand.svg)
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> ｜
+  <a href="#下载-v041"><strong>下载安装</strong></a> ·
+  <a href="docs/desktop-zh.md#选择安装包">安装指南</a> ·
+  <a href="#求职模式">界面展示</a> ·&nbsp;<a href="https://github.com/YufeiWang-cn/career-task-agent/issues">问题反馈</a>
+</p>
+
+[![职行助手的求职与通用工作台，可整理简历、分析岗位、审阅代码和制定计划，支持 Windows、macOS 和 Linux。](docs/images/hero-zh.png)](docs/images/hero-zh.png)
 
 <p align="center">
-  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1"><strong>下载 v0.4.1（中英文）</strong></a>　·　
-  <a href="docs/desktop-packages.md">各系统安装指南</a>　·　
-  <a href="README.en.md"><strong>English</strong></a>　·　
-  <a href="docs/career.md">求职指南</a>　·　
-  <a href="docs/workbench.md">通用工作台</a>　·　
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1"><strong>下载 v0.4.1（中英文）</strong></a> ·
+  <a href="docs/desktop-packages.md">各系统安装指南</a> ·
+  <a href="docs/career.md">求职指南</a> ·
+  <a href="docs/workbench.md">通用工作台</a> ·
   <a href="docs/developers.md">开发者模式</a>
 </p>
 
-> 如 v0.4.1 附件尚未上线，请从[当前稳定版](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)下载安装包。
+> [当前稳定版](https://github.com/YufeiWang-cn/career-task-agent/releases/latest)提供 7 种安装包。按系统和处理器选择一份，再下载同名的 SHA-256 校验文件。
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
@@ -138,6 +144,8 @@ Windows 原生 ARM64 包面向 Windows 11。Linux ARM64 设备在 Ubuntu 22.04 �
 
 > [!IMPORTANT]
 > 会话和求职档案保存在本机。调用模型时，相关对话、材料和工具结果会发送给配置的模型服务商，可能产生费用。联网搜索需另行配置。请勿分享密钥、本机启动链接或个人档案。不要把密钥或私人材料放进共享工作区。
+
+[![职行助手 CareerTask Agent，求职建议有据可查，日常任务分步完成](docs/images/brand.svg)](docs/images/brand.svg)
 
 ## 一份简历建议，如何追溯到原始经历
 

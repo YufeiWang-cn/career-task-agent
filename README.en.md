@@ -1,12 +1,25 @@
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong> ｜
+  <a href="#download-v041"><strong>Download</strong></a> ·
+  <a href="docs/desktop-en.md#choose-an-installer">Setup</a> ·
+  <a href="#career">Preview</a>&nbsp;·&nbsp;<a href="https://github.com/YufeiWang-cn/career-task-agent/issues">Feedback</a>
+</p>
+
+[![CareerTask Agent for Windows, macOS and Linux. The Career and General workspaces help you prepare a résumé, assess a job, review code and plan tasks.](docs/images/hero-en.png)](docs/images/hero-en.png)
+
+<p align="center">
+  <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1"><strong>Download v0.4.1 (English and Chinese)</strong></a> ·
+  <a href="docs/desktop-packages.md">Installation</a> ·
+  <a href="docs/career.md">Career guide</a> ·
+  <a href="docs/workbench.md">Web workspace</a> ·
+  <a href="docs/developers.md">Developer mode</a>
+</p>
+
 # CareerTask Agent
 
-> If the v0.4.1 assets are not available yet, download the [current stable release](https://github.com/YufeiWang-cn/career-task-agent/releases/latest).
+> The [current stable release](https://github.com/YufeiWang-cn/career-task-agent/releases/latest) includes seven installers. Choose one for your operating system and processor, then download its matching SHA-256 file.
 
-[![CareerTask Agent. Build a résumé from evidence and review your tasks step by step.](docs/images/brand-en.svg)](docs/images/brand-en.svg)
-
-[简体中文](README.md) · [Desktop guide](docs/desktop-en.md) · [Run from source](docs/desktop-en.md#run-from-source) · [Developer quick start](#developer-quick-start) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
-
-[Download v0.4.1 (English and Chinese)](https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.4.1) · [Installation](docs/desktop-packages.md) · [Career guide](docs/career.md) · [Web workspace](docs/workbench.md) · [Developer mode](docs/developers.md)
+[Desktop guide](docs/desktop-en.md) · [Run from source](docs/desktop-en.md#run-from-source) · [Developer quick start](#developer-quick-start) · [Report an issue](https://github.com/YufeiWang-cn/career-task-agent/issues)
 
 The [English desktop guide](docs/desktop-en.md) covers both modes. The detailed guides above are in Chinese. [中文使用说明](docs/desktop-zh.md) · [从源码启动](docs/desktop-zh.md#从源码启动)
 
@@ -139,6 +152,8 @@ At startup, CareerTask skips [unreadable chat files](docs/windows.md#找不到�
 
 > [!IMPORTANT]
 > Standard desktop sessions and career profiles are stored locally. Requests send relevant messages, material and tool output to DeepSeek and may incur charges. Keep your API key and private data out of shared workspaces. Enable local commands only in trusted folders. Search needs separate configuration. Keep local launch links and personal profiles private.
+
+[![CareerTask Agent. Build a résumé from evidence and review your tasks step by step.](docs/images/brand-en.svg)](docs/images/brand-en.svg)
 
 ## Trace a résumé suggestion to its source
 
