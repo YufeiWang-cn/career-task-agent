@@ -52,11 +52,14 @@ workspace_id=$(printf '%s' "$workspace" | sha256sum | cut -d' ' -f1)
 storage=$profile/workspaces/$workspace_id/data/career/default
 mkdir -p "$storage/sessions" "$workspace"
 printf '{"schema":1,"workspace":"%s","mode":"career"}\n' "$workspace" > "$profile/settings.json"
+printf 'en\n' > "$profile/language.txt"
+printf 'Usage test sentinel\n' > "$profile/usage.sqlite3"
 printf '{"text":"原文 Original conversation"}\n' > "$storage/sessions/check.json"
 printf 'Career profile test sentinel\n' > "$storage/profile.sqlite3"
 printf '简历 / Resume\n' > "$workspace/Resume.txt"
 chown -R probe:probe "$profile" "$workspace"
-sha256sum "$profile/settings.json" "$storage/sessions/check.json" \
+sha256sum "$profile/settings.json" "$profile/language.txt" "$profile/usage.sqlite3" \
+    "$storage/sessions/check.json" \
     "$storage/profile.sqlite3" "$workspace/Resume.txt" > /tmp/expected
 
 check_data() {

@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 
 from ..i18n import tr
 from ..updates import LATEST_RELEASE_PAGE, UpdateError, UpdateInfo, UpdateRateLimited, check_update
+from .removal import installed_target
+from .uninstall import request_uninstall
 
 
 class _Fallback(Enum):
@@ -120,7 +122,7 @@ def check_updates(parent: QWidget, version: str) -> None:
     _UpdateDialog(parent, version).open()
 
 
-def about(parent: QWidget, version: str, directory: Path) -> None:
+def about(parent: QWidget, version: str, directory: Path, *, busy: bool = False) -> None:
     """本机数据位置、发布说明和第三方许可入口。"""
     dialog = QDialog(parent)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -166,6 +168,18 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
 
         manage.clicked.connect(open_settings)
         actions.addWidget(manage)
+    elif installed_target() is not None:
+        def leave_workspace() -> bool:
+            dialog.reject()
+            return parent.close()
+
+        remove = QPushButton(tr("卸载选项"))
+        remove.setAutoDefault(False)
+        remove.setEnabled(not busy)
+        if busy:
+            remove.setToolTip(tr("请等待当前任务结束后再打开卸载选项。"))
+        remove.clicked.connect(lambda: request_uninstall(dialog, directory, version, leave_workspace))
+        actions.addWidget(remove)
     actions.addStretch()
     close = QPushButton(tr("关闭"))
     close.setDefault(True)

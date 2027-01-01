@@ -60,6 +60,7 @@ def self_check() -> None:
     from .career import CareerMemoryDialog, CareerReportDialog
     from .inspection import InspectorDialog
     from .sdk_check import check_chat
+    from .uninstall import UninstallDialog
     from .usage import UsageDialog
     from .viewer import DetailDialog
 
@@ -87,6 +88,11 @@ def self_check() -> None:
             dialogs = [SettingsDialog(main, profile, app_version(), lambda: None),
                        UsageDialog(main, main.balance, main.usage),
                        DetailDialog(main, tr("离线"), "1 + 1", language="python")]
+            if sys.platform in ("darwin", "linux"):
+                uninstall = UninstallDialog(main)
+                if uninstall.choice.isChecked() or uninstall.confirm.isDefault():
+                    raise RuntimeError("Unsafe uninstall default")
+                dialogs.append(uninstall)
             if mode == "career":
                 application = main.agent.career_application
                 dialogs.extend([CareerReportDialog(main, application, workspace),

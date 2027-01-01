@@ -253,7 +253,10 @@ class WorkspaceWindow(QMainWindow):
         self.language_button = button(tr("English / 中文"), self.switch_language, "secondary")
         self.language_button.setToolTip(tr("切换到英文并记住选择，保留对话原文。"))
         info.addWidget(self.language_button)
-        more = button(tr("关于"), lambda: about(self, self.version, self.directory))
+        more = button(tr("关于"), lambda: about(
+            self, self.version, self.directory,
+            busy=self.worker is not None or self.exiting or self.pending_end is not None,
+        ))
         info.addWidget(more)
         layout.addLayout(info)
 

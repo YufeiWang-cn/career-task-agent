@@ -38,14 +38,19 @@ DISPLAY_NAMES = {"en": "CareerTask Agent", "zh-Hans": "职行助手"}
 INSTRUCTIONS = """CareerTask Agent · macOS {minimum}+
 
 Drag CareerTask.app to Applications. To upgrade, quit CareerTask and replace
-the app. To uninstall, quit and move only the app to the Trash. Settings,
-profiles and conversations remain in ~/Library/Application Support/CareerTask.
+the app. Moving it to the Trash in Finder keeps your settings.
+For optional cleanup, open the installed copy and choose Uninstall options
+at startup or in About. Clear personal settings is unchecked by default.
+If selected, removal of settings waits for a successful move to the Trash.
+Profiles and conversations stay in ~/Library/Application Support/CareerTask.
 This build has an ad-hoc signature and is not notarized by Apple.
 
 职行助手 · macOS {minimum} 及以上
 
 将 CareerTask.app 拖到“应用程序”。升级前请先退出，再替换原应用。
-卸载时退出程序，只将应用移至废纸篓。设置、档案和会话保留在
+在 Finder 中将应用移至废纸篓会保留设置。如需清除设置，打开已安装的应用，
+在启动设置或“关于”中选择“卸载选项”。“清除个人设置”默认不勾选。
+勾选后仅在成功移至废纸篓后清除设置。档案和会话保留在
 ~/Library/Application Support/CareerTask。
 本构建仅使用本地临时签名，未经 Apple 公证。
 """.format(minimum=MINIMUM_OS)

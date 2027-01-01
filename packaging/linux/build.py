@@ -248,7 +248,7 @@ Maintainer: YufeiWang-cn <YufeiWang-cn@users.noreply.github.com>
 Homepage: https://github.com/YufeiWang-cn/career-task-agent
 Installed-Size: {size_kib}
 Depends: {", ".join(depends)}
-Recommends: {", ".join(RECOMMENDS)}
+Recommends: {", ".join(RECOMMENDS)}, pkexec | policykit-1
 Description: CareerTask Agent - career guidance and supervised desktop tasks
  Review resumes, prepare for interviews and run tasks in a selected workspace.
  Includes the Python runtime and Qt desktop interface. Requires a DeepSeek API key.
@@ -256,8 +256,11 @@ Description: CareerTask Agent - career guidance and supervised desktop tasks
  职行助手支持简历诊断、面试准备和工作区任务执行。
  内含 Python 和 Qt 桌面界面，需要 DeepSeek API 密钥。
  .
- Upgrades and removal keep your personal data and workspace files.
- 升级和卸载会保留个人资料及工作区文件。
+ Upgrades and direct package removal keep your personal settings.
+ To clear settings only after successful removal, choose Uninstall options
+ at startup or in About. Chats, profiles and workspace files are kept.
+ 升级和直接移除软件包会保留设置。可从启动设置或“关于”进入“卸载选项”，
+ 勾选后仅在卸载成功时清除设置。会话、档案和工作区文件始终保留。
 """
 
 

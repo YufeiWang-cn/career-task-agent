@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
 from ..i18n import get_language, set_language, tr
 from ..desktop_profile import DesktopProfile
 from ..developer_config import DeveloperConfig, LIMITS, MAX_INSTRUCTIONS
+from .removal import installed_target
+from .uninstall import request_uninstall
 
 
 _KEY_URL = "https://platform.deepseek.com/api_keys"
@@ -169,7 +171,13 @@ class SettingsDialog(QDialog):
         actions = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self._actions = actions
         self.check = _button(tr("检查更新"), self._check)
-        actions.addWidget(self.check)
+        if parent is None and installed_target() is not None:
+            maintenance = QHBoxLayout()
+            maintenance.addWidget(self.check)
+            maintenance.addWidget(_button(tr("卸载选项"), self._uninstall))
+            actions.addLayout(maintenance)
+        else:
+            actions.addWidget(self.check)
         actions.addStretch()
         actions.addWidget(_button(tr("取消"), self.reject))
         self.save = _button(tr("启动工作台") if parent is None else tr("保存并切换"), self.accept)
@@ -180,6 +188,10 @@ class SettingsDialog(QDialog):
         (self.folder if profile.key else self.key).setFocus()
 
         self._adapt(self.width())
+
+    def _uninstall(self) -> None:
+        if self.directory is not None:
+            request_uninstall(self, self.directory, self._version, self.close)
 
     def switch_language(self) -> None:
         try:

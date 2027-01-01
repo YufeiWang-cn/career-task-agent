@@ -103,6 +103,10 @@ class PackageTests(unittest.TestCase):
             self.assertIn(f"Version: {release}\n", control)
             depends = next(line for line in control.splitlines() if line.startswith("Depends:"))
             self.assertNotIn("python", depends)
+            self.assertNotIn("pkexec", depends)
+            self.assertIn("pkexec | policykit-1", control)
+            self.assertIn("Uninstall options", control)
+            self.assertIn("卸载选项", control)
             for package in ("libc6 (>= 2.39)", "libxcb-cursor0", "libxkbcommon-x11-0", "libgl1"):
                 self.assertIn(package, depends)
         menu = (build.HERE / build.MENU.name).read_text(encoding="utf-8").splitlines()
