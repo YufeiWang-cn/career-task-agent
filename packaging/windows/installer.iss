@@ -56,11 +56,11 @@ RestartApplications=no
 [Messages]
 zhcn.WelcomeLabel1=欢迎安装 [name]
 zhcn.WelcomeLabel2=即将在当前用户账户中安装 [name/ver]（{#TargetArch}）。%n%n升级前请先保存工作并退出正在运行的职行助手。
-zhcn.ConfirmUninstall=确认卸载 %1？用户数据将保留。
-zhcn.UninstalledAll=%1 已卸载。用户数据已保留。
+zhcn.ConfirmUninstall=确认卸载 %1？会话、求职档案和工作区文件将保留。
+zhcn.UninstalledAll=%1 已卸载。会话、求职档案和工作区文件已保留。
 en.WelcomeLabel2=Install [name/ver] ({#TargetArch}) for this user.%n%nBefore upgrading, save your work and close CareerTask Agent.
-en.ConfirmUninstall=Remove %1? Your data will be kept.
-en.UninstalledAll=%1 has been removed. Your data has been kept.
+en.ConfirmUninstall=Remove %1? Chats, career profiles and workspace files will be kept.
+en.UninstalledAll=%1 has been removed. Chats, career profiles and workspace files have been kept.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
@@ -74,3 +74,12 @@ Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\{#ProductExe}"; WorkingDi
 
 [Run]
 Filename: "{app}\{#ProductExe}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
+
+#include "uninstall-settings.iss"
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if not ApplyUninstallChoice(Step, UninstallSilent, ClearSettings,
+    ExpandConstant('{app}\{#ProductExe}'), ExpandConstant('{localappdata}\CareerTask')) then
+    MsgBox(CustomMessage('RemoveIncomplete'), mbError, MB_OK);
+end;

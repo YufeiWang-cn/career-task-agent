@@ -20,6 +20,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton, QWidget
 
 from deepseek_agent.desktop.updates import _UpdateDialog, about, check_updates
+from deepseek_agent.i18n import using_language
 from deepseek_agent.updates import UpdateError, UpdateInfo, UpdateRateLimited
 
 
@@ -165,6 +166,8 @@ class QtUpdateTests(unittest.TestCase):
         self.addCleanup(dialog.close)
         detail = dialog.findChild(QPlainTextEdit).toPlainText()
         self.assertIn("选择卸载", detail)
+        self.assertIn("默认不勾选", detail)
+        self.assertIn("用量记录", detail)
         self.assertIn("工作区文件会保留", detail)
         manage = next(b for b in dialog.findChildren(QPushButton) if b.text() == "管理安装")
         self.assertFalse(manage.autoDefault())
@@ -175,6 +178,21 @@ class QtUpdateTests(unittest.TestCase):
         self.assertEqual(self.open_url.call_args.args[0].toString(), "ms-settings:appsfeatures")
         self.assertTrue(any("未能打开系统设置" in t.text() and t.isVisible()
                             for t in dialog.findChildren(QLabel)))
+
+    def test_english_uninstall_description_distinguishes_settings_from_data(self):
+        with (
+            using_language("en"), patch.object(sys, "platform", "win32"),
+            patch.object(sys, "frozen", True, create=True),
+        ):
+            about(self.parent, "0.3.0", Path("test-profile"))
+        dialog = self.parent.findChild(QDialog)
+        self.addCleanup(dialog.close)
+        detail = dialog.findChild(QPlainTextEdit).toPlainText()
+        self.assertIn("Clear personal settings", detail)
+        self.assertIn("unchecked by default", detail)
+        self.assertIn("locally saved key", detail)
+        self.assertIn("usage history, logs and workspace files are kept", detail)
+        self.open_url.assert_not_called()
 
     def test_about_can_check_updates_without_the_sidebar(self):
         about(self.parent, "0.2.1", Path("测试数据目录"))

@@ -241,7 +241,7 @@ MESSAGES: dict[str, str] = {
     "未能打开浏览器。请手动访问\n": "Could not open your browser. Visit\n",
     "关于职行助手": "About CareerTask",
     "职行助手   CareerTask Agent  ·  {0}": "CareerTask Agent  ·  {0}",
-    "卸载时，请先退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到“职行助手 CareerTask Agent”，选择卸载。个人档案和工作区文件会保留。\n\n": "Quit CareerTask first. Find “职行助手 CareerTask Agent” under Installed apps or Apps & features in Windows and select Uninstall. Your profile and workspace files will be kept.\n\n",
+    "卸载前请退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到 CareerTask Agent，选择卸载。“清除个人设置”默认不勾选，勾选后将删除本机保存的密钥、模式、工作区路径、开发者设置和语言偏好。会话、求职档案、用量记录、日志和工作区文件会保留。\n\n": "Quit CareerTask first. Find CareerTask Agent under Installed apps or Apps & features in Windows and select Uninstall. “Clear personal settings” is unchecked by default. It removes the locally saved key, mode, workspace path, developer settings and language preference. Chats, career profiles, usage history, logs and workspace files are kept.\n\n",
     "本机数据目录\n{0}\n\n当前安装包未签名。请从项目官方发布页获取更新。\n\n{1}Open Source Notices · 开源许可\n本应用动态链接 Qt {2}、PySide6 {3} 和 Shiboken {4}，按 LGPLv3 使用。\n第三方许可、对应源码获取方式及替换说明请参阅安装目录中的 THIRD-PARTY-NOTICES.txt。": "Local data folder\n{0}\n\nThis package is unsigned. Get updates from the official releases page.\n\n{1}Open Source Notices\nThis application dynamically links Qt {2}, PySide6 {3} and Shiboken {4} under LGPLv3.\nSee THIRD-PARTY-NOTICES.txt in the installation folder for licenses, source code and replacement instructions.",
     "管理安装": "Manage installation",
     "打开 Windows 应用管理页，不会自动卸载": "Open Windows app settings without uninstalling",

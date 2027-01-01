@@ -11,6 +11,13 @@
 | 开发者入口 | 用 `python main.py cli`、`python main.py web` 或 `python main.py classic` 分别启动命令行、浏览器工作台或经典 Tk 桌面端。通过环境变量或项目根目录的 `.env` 配置。经典桌面端需要 Tk。 |
 | 在自己的程序中调用 | 见 [Python API 与离线示例](developers.md)。 |
 
+### 卸载 Windows 标准版
+
+从本版源码构建的 Windows 安装程序支持卸载时选择 **清除个人设置**，默认不勾选。先退出应用，在 Windows 的“已安装的应用”中选择 CareerTask Agent，按向导继续。只有勾选并确认卸载才会清除设置。取消卸载、静默卸载或覆盖升级均保留设置。已发布的 v0.3.0 安装包没有这个选项。
+
+- 清除范围限于 `%LOCALAPPDATA%\CareerTask` 下的 `settings.json` 和 `language.txt`，包括本机保存的 API 密钥、模式、工作区路径、开发者选项和语言偏好。密钥仍可在 DeepSeek 平台使用。Qt 源码版与安装版共用设置，经典 Tk 也共用语言偏好。
+- 无论是否勾选，会话、求职档案、用量记录、日志、简历和工作区文件均保留。清除设置后重新安装，填写密钥并选择原工作区和模式即可找回对应会话。
+
 ### Qt 桌面端
 
 首次默认使用求职模式和用户主目录下的 `CareerTaskWorkspace` 文件夹。Qt 不读取项目的 `.env`。Windows 安装版和源码 Qt 共用 `%LOCALAPPDATA%\CareerTask` 下的个人数据，`settings.json` 保存设置，API Key 使用当前 Windows 用户的 DPAPI 保护。`workspaces\<工作区标识>\data` 按工作区隔离会话、项目和求职档案。切回原文件夹和模式可继续原来的对话。

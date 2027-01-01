@@ -140,7 +140,7 @@ def about(parent: QWidget, version: str, directory: Path) -> None:
     notes.setReadOnly(True)
     installed = sys.platform == "win32" and getattr(sys, "frozen", False)
     uninstall = (
-        tr("卸载时，请先退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到“职行助手 CareerTask Agent”，选择卸载。个人档案和工作区文件会保留。\n\n")
+        tr("卸载前请退出职行助手。在 Windows 的“已安装的应用”或“应用和功能”中找到 CareerTask Agent，选择卸载。“清除个人设置”默认不勾选，勾选后将删除本机保存的密钥、模式、工作区路径、开发者设置和语言偏好。会话、求职档案、用量记录、日志和工作区文件会保留。\n\n")
         if installed else ""
     )
     notes.setPlainText(
