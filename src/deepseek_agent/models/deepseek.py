@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from openai import OpenAI as Client
     from openai.types.chat import ChatCompletionChunk
+    from ..config import Settings
 
 from ..i18n import tr
-from ..config import Settings
 from ..conversation import Message
 from .base import (
     ModelProtocolError,
@@ -74,7 +74,7 @@ class _PendingToolCall:
 class DeepSeekModel:
     """封装 DeepSeek 客户端、模型切换和流式工具调用片段拼接。"""
 
-    def __init__(self, settings: Settings, *, client: "Client | None" = None) -> None:
+    def __init__(self, settings: "Settings", *, client: "Client | None" = None) -> None:
         """未注入客户端时按需创建，外部传入的客户端由调用方关闭。"""
         self._model_name = settings.model
         self._max_output_tokens = settings.max_output_tokens

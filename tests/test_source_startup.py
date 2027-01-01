@@ -28,6 +28,43 @@ ENTRY = ROOT / "main.py"
 
 
 class SourceStartupTests(unittest.TestCase):
+    def test_model_and_tool_contracts_do_not_load_configuration_or_model_sdk(self):
+        code = """
+import sys
+from deepseek_agent.models import ToolCallRequest
+from deepseek_agent.tool_execution import ToolExecutor
+
+for name in ("deepseek_agent.config", "dotenv", "openai"):
+    assert name not in sys.modules, name
+"""
+        result = subprocess.run(
+            [sys.executable, "-S", "-B", "-c", code], cwd=ROOT / "src", capture_output=True,
+            text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_recovery_and_event_adapters_do_not_assemble_an_agent_on_import(self):
+        code = """
+import sys
+from deepseek_agent import AgentCancelledError
+from deepseek_agent.presentation import chat_runner, recovery
+from deepseek_agent.web import controller
+
+for name in ("agent", "runtime.engine", "bootstrap", "infrastructure.sqlite_career"):
+    assert "deepseek_agent." + name not in sys.modules, name
+from deepseek_agent import agent
+from deepseek_agent.runtime import engine
+
+assert AgentCancelledError is agent.AgentCancelledError is engine.AgentCancelledError
+assert chat_runner.AgentCancelledError is recovery.AgentCancelledError is controller.AgentCancelledError
+assert AgentCancelledError is recovery.AgentCancelledError
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", code], cwd=ROOT / "src", capture_output=True,
+            text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def load_bootstrap(self):
         spec = importlib.util.spec_from_file_location("startup_bootstrap", ENTRY)
         module = importlib.util.module_from_spec(spec)

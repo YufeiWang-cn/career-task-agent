@@ -17,7 +17,8 @@ from .models import ChatModel, UsageUpdate
 from .observability import RuntimeMetrics
 from .permissions import ToolConfirmer
 from .reliability import ModelBudget, RetryPolicy
-from .runtime.engine import AgentCancelledError, AgentRuntime
+from .runtime import AgentCancelledError
+from .runtime.engine import AgentRuntime
 from .timekeeping import now_china
 from .tools import ToolRegistry
 

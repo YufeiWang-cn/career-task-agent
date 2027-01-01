@@ -1,10 +1,10 @@
-"""桌面任务结束时确定能否放回问题，队列中只传恢复决定。"""
+"""Qt 和 Web 共用的中断恢复规则。历史是否保留与问题能否放回输入框是两件事。"""
 
 from dataclasses import dataclass
 
 from ..i18n import tr
 from ..memory import SessionConflictError
-from ..runtime import RunStatus, TurnOutcome
+from ..runtime import AgentCancelledError, RunStatus, TurnOutcome
 from ..tool_execution import ToolExecutionStatus
 
 
@@ -34,13 +34,18 @@ def decide_recovery(
     if isinstance(error, SessionConflictError) and not error.during_turn:
         # 发送前的版本检查未通过，运行时仍保留上一轮的结果。
         return TurnRecovery(session_id, restore_prompt=True)
+    if isinstance(error, AgentCancelledError):
+        outcome = error.outcome or outcome
+        preserved = preserved or error.tool_records_preserved
     if outcome is None and preserved:
         return TurnRecovery(session_id, history_preserved=True, notice=tr("，请核对工具记录。"))
-    if (
-        outcome is None or outcome is previous or outcome.session_id != session_id
-        or outcome.status not in (RunStatus.FAILED, RunStatus.CANCELLED)
-    ):
+    if outcome is None or outcome is previous or outcome.session_id != session_id:
         return TurnRecovery(session_id, notice=tr("，请核对会话记录。"))
+    if outcome.status not in (RunStatus.FAILED, RunStatus.CANCELLED):
+        # 额度或步数上限提示可能在本轮记录落盘后才发送失败。
+        return TurnRecovery(
+            session_id, history_preserved=outcome.history_preserved, notice=tr("，请核对会话记录。"),
+        )
     records = outcome.tool_records
     if not (preserved or outcome.history_preserved or records or outcome.tool_calls_completed):
         return TurnRecovery(session_id, restore_prompt=True)

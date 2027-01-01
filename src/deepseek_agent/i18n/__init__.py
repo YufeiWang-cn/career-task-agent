@@ -80,12 +80,6 @@ def variants(key: str) -> tuple[str, str]:
     return key, _english().get(key, key)
 
 
-def prefixes(key: str) -> tuple[str, str]:
-    """Match fixed prefixes in legacy tool errors without interpreting their details."""
-    zh, en = variants(key)
-    return zh.partition("{0}")[0], en.partition("{0}")[0]
-
-
 def tr(key: str, /, *args: object, **kwargs: object) -> str:
     """Only pass source literals or known keys. User input belongs in arguments."""
     template = _english().get(key, key) if _language == "en" else key

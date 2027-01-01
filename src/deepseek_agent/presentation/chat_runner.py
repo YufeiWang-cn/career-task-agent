@@ -2,13 +2,15 @@
 
 import queue
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..i18n import tr
-from ..agent import Agent, AgentCancelledError
 from ..memory import SessionConflictError, SessionStoreError
-from ..runtime import AgentEvent, AgentEventType, RunStatus
+from ..runtime import AgentCancelledError, AgentEvent, AgentEventType, RunStatus
 from .recovery import decide_recovery
+
+if TYPE_CHECKING:
+    from ..agent import Agent
 
 
 class AgentChatRunner:
@@ -16,7 +18,7 @@ class AgentChatRunner:
 
     def __init__(
         self,
-        agent: Agent,
+        agent: "Agent",
         event_queue: queue.Queue[tuple[str, Any]],
         cancel: threading.Event,
     ) -> None:
@@ -37,9 +39,6 @@ class AgentChatRunner:
         except Exception as error:
             current = getattr(self._agent, "last_turn_outcome", None)
             preserved = getattr(self._agent, "last_turn_history_preserved", False)
-            if isinstance(error, AgentCancelledError):
-                current = error.outcome or current
-                preserved = preserved or error.tool_records_preserved
             recovery = decide_recovery(
                 session_id, previous, current, error, preserved=preserved,
             )

@@ -6,18 +6,20 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread, current_thread
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from _path_setup import add_src_to_path
 
 add_src_to_path()
 
-from deepseek_agent.agent import Agent
+from deepseek_agent.agent import Agent, AgentCancelledError
 from deepseek_agent.config import Settings
 from deepseek_agent.i18n import get_language, set_language
 from deepseek_agent.journal import RecoveryIssue
 from deepseek_agent.memory import JsonProjectStore, JsonSessionStore
 from deepseek_agent.models import ReasoningDelta, TextDelta, ToolCallRequest
+from deepseek_agent.runtime import RunStatus, TurnOutcome
+from deepseek_agent.tool_execution import ToolExecutionStatus
 from deepseek_agent.tools import ReadWebPageTool, TavilyExtractClient, ToolRegistry
 from deepseek_agent.web.controller import ApprovalGate, PAGE_SIZE, Workbench
 from deepseek_agent.web.server import LocalServer
@@ -363,6 +365,7 @@ class WorkbenchTests(unittest.TestCase):
         terminal, = [json.loads(line) for line in stream]
         self.assertEqual(terminal["type"], "error")
         self.assertFalse(terminal["history_preserved"])
+        self.assertNotIn("restore_prompt", terminal)
         self.assertNotIn("copy_id", terminal)
         self.assertNotIn("未发送", terminal["message"])
         self.assertNotIn("PRIVATE_", str(terminal))
@@ -547,6 +550,7 @@ class WorkbenchTests(unittest.TestCase):
         terminal, = [json.loads(line) for line in self.chat()]
         self.assertEqual(terminal["type"], "error")
         self.assertFalse(terminal["history_preserved"])
+        self.assertNotIn("restore_prompt", terminal)
         self.assertIn("未发送", terminal["message"])
         self.assertFalse(terminal.get("copy_id"))
         self.assertNotIn("PRIVATE_", str(terminal))
@@ -827,6 +831,7 @@ class WorkbenchTests(unittest.TestCase):
         with patch.object(self.agent, "chat", side_effect=RuntimeError("PRIVATE_PROVIDER")):
             events = [json.loads(line) for line in self.chat()]
         self.assertFalse(events[-1]["history_preserved"])
+        self.assertIs(events[-1].get("restore_prompt"), False)
         self.assertEqual(self.api("history"), previous)
         self.assertIsNone(self.gate.emit)
         self.assertEqual([m["status"] for m in previous["messages"] if m["role"] == "tool"],
@@ -914,6 +919,35 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(result, {"type": "done", "status": "cancelled", "history_preserved": False})
         self.assertEqual(self.agent.history(), [])
         self.assertEqual(self.model.calls, 1)
+
+    def test_cancelled_turn_without_a_confirmed_rollback_does_not_restore_prompt(self):
+        self.start()
+        unknown = Mock(status=ToolExecutionStatus.RESULT_UNKNOWN, execution_started=True)
+        current = self.agent.session_id
+        for result in (
+            TurnOutcome(RunStatus.CANCELLED, None, 1, 0, False,
+                        tool_records=(unknown,), session_id=current),
+            TurnOutcome(RunStatus.CANCELLED, None, 1, 1, False, session_id=current),
+            TurnOutcome(RunStatus.CANCELLED, None, 1, 0, False, session_id="other"),
+            None,
+        ):
+            error = AgentCancelledError("PRIVATE_PROVIDER", outcome=result)
+            with self.subTest(result=result), patch.object(self.agent, "chat", side_effect=error):
+                terminal, = [json.loads(line) for line in self.chat()]
+                self.assertEqual(terminal, {
+                    "type": "done", "status": "cancelled",
+                    "history_preserved": False, "restore_prompt": False,
+                })
+        self.assertEqual(self.model.calls, 0)
+        self.assertEqual(self.agent.history(), [])
+
+    def test_cancelled_turn_keeps_history_from_explicit_outcome(self):
+        self.start()
+        result = TurnOutcome(RunStatus.CANCELLED, None, 1, 1, True, session_id=self.agent.session_id)
+        error = AgentCancelledError("PRIVATE_PROVIDER", outcome=result)
+        with patch.object(self.agent, "chat", side_effect=error):
+            terminal, = [json.loads(line) for line in self.chat()]
+        self.assertEqual(terminal, {"type": "done", "status": "cancelled", "history_preserved": True})
 
     def test_delayed_stop_cannot_cancel_next_chat(self):
         self.start()

@@ -3,16 +3,19 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Event, Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from ..agent import Agent, AgentCancelledError
 from ..career.commands import GetReview, RecallMemory
 from ..career.rendering import render_review
 from ..i18n import get_language, set_language, tr, variants
 from ..memory import ProjectStoreError, SessionConflictError, SessionStoreError
-from ..runtime import AgentEvent, AgentEventType
+from ..presentation.recovery import TurnRecovery, decide_recovery
+from ..runtime import AgentCancelledError, AgentEvent, AgentEventType
 from ..tools import Tool
+
+if TYPE_CHECKING:
+    from ..agent import Agent
 
 Payload = dict[str, Any]
 Emit = Callable[[Payload], None]
@@ -117,7 +120,7 @@ def _present_event(event: AgentEvent) -> Payload | None:
 
 
 class Workbench:
-    def __init__(self, agent: Agent, gate: ApprovalGate) -> None:
+    def __init__(self, agent: "Agent", gate: ApprovalGate) -> None:
         self._agent = agent
         self._gate = gate
         self._lock = Lock()
@@ -216,8 +219,13 @@ class Workbench:
             self._pending_save = source, uuid4().hex
         return dict(unsaved=True, save_id=self._pending_save[1])
 
-    def _terminal(self, **event: Any) -> Payload:
+    def _terminal(self, *, recovery: TurnRecovery | None = None, **event: Any) -> Payload:
         # 正常落盘的轮次沿用原有终态。即使随后列表刷新失败，也要告知未保存状态。
+        if recovery is not None:
+            event["history_preserved"] = recovery.history_preserved
+            # 兼容原有协议，仅在没有保留记录但也未确认安全回滚时禁止回填。
+            if not recovery.history_preserved and not recovery.restore_prompt:
+                event["restore_prompt"] = False
         status = self._save_state()
         if status["unsaved"]:
             event.update(status)
@@ -324,6 +332,7 @@ class Workbench:
                 if payload is not None:
                     send(payload)
 
+            session_id = self._agent.session_id
             previous = self._agent.last_turn_outcome
             self._gate.emit = send
             try:
@@ -332,38 +341,29 @@ class Workbench:
                     prompt, on_event=forward, should_cancel=self._gate.cancelled.is_set
                 )
                 return self._terminal(type="done", status=outcome.status.value)
-            except AgentCancelledError as exc:
-                return self._terminal(type="done", status="cancelled",
-                                      history_preserved=exc.tool_records_preserved)
             except Exception as error:
                 # 不将供应商响应、凭据或本地路径透传给浏览器。
-                latest = self._agent.last_turn_outcome
-                if isinstance(error, SessionConflictError) and not error.during_turn:
-                    preserved = False
-                elif latest is None:
-                    # 补齐中断记录本身也可能失败。运行时已确认的工具结果仍须提醒核对。
-                    preserved = self._agent.last_turn_history_preserved
-                else:
-                    preserved = (
-                        latest is not previous
-                        and latest.session_id == self._agent.session_id
-                        and latest.history_preserved
-                    )
+                recovery = decide_recovery(
+                    session_id, previous, self._agent.last_turn_outcome, error,
+                    preserved=self._agent.last_turn_history_preserved,
+                ).for_session(self._agent.session_id)
+                if isinstance(error, AgentCancelledError):
+                    return self._terminal(type="done", status="cancelled", recovery=recovery)
                 if not isinstance(error, SessionConflictError):
-                    return self._terminal(type="error", history_preserved=preserved,
+                    return self._terminal(type="error", recovery=recovery,
                                           message=tr("本轮未完成，请核对历史记录和本地运行日志。"))
                 if error.pending:
                     message = tr("本地对话尚未保存，问题未发送")
-                    if preserved:
+                    if recovery.history_preserved:
                         message = tr("本轮尚未保存，请先核对工具结果")
                     elif error.during_turn:
                         message = tr("会话在执行期间发生变化，本轮未保存")
                     self._offer_copy()
-                    return self._terminal(type="error", history_preserved=preserved, message=message)
+                    return self._terminal(type="error", recovery=recovery, message=message)
                 reason = (
                     tr("会话在执行期间变化或无法读取。请核对记录后重新选择会话。") if error.during_turn
                     else tr("会话有变化或无法读取，问题未发送。请核对记录后重新选择会话。")
                 )
-                return self._terminal(type="error", history_preserved=preserved, message=reason)
+                return self._terminal(type="error", recovery=recovery, message=reason)
             finally:
                 self._gate.finish()

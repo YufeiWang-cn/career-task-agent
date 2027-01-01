@@ -59,3 +59,22 @@ class TurnOutcome:
     def succeeded(self) -> bool:
         """返回本轮任务是否已经正常完成。"""
         return self.status.succeeded
+
+
+class AgentCancelledError(RuntimeError):
+    """表示用户主动停止当前轮次。
+
+    ``tool_records_preserved`` 为真时，界面应以保存的历史为准重新渲染。
+    为假时还需结合本轮结果、会话归属和工具执行状态判断能否恢复原问题。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        tool_records_preserved: bool = False,
+        outcome: TurnOutcome | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.tool_records_preserved = tool_records_preserved
+        self.outcome = outcome

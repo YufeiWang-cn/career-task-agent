@@ -32,34 +32,13 @@ from ..observability import RuntimeMetrics
 from ..plan_runtime import PlanRuntime
 from ..planning import TaskPlan
 from ..reliability import ModelCancelledError, ModelBudgetExceeded
-from ..runtime import AgentEvent, RunStatus, TurnOutcome, TurnRuntimeState
+from . import AgentCancelledError, AgentEvent, RunStatus, TurnOutcome, TurnRuntimeState
 from ..timekeeping import CHINA_TIMEZONE_NAME
 from .contracts import RunContext
 from .dependencies import RuntimeDependencies
 from .interruption import interruption_message, pending_requests
 from .recording import RunRecorder
 from .tool_history import ToolHistory
-
-
-class AgentCancelledError(RuntimeError):
-    """表示用户主动停止当前轮次。
-
-    ``tool_records_preserved`` 用于通知界面本轮最终采用的回滚策略。
-    ``False`` 表示本轮消息已经回滚。
-    ``True`` 表示本轮已有工具记录，包括拒绝执行或结果未知的情况。
-    当工具记录已经保留时，界面应以 Agent 历史为准重新渲染。
-    """
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        tool_records_preserved: bool = False,
-        outcome: TurnOutcome | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.tool_records_preserved = tool_records_preserved
-        self.outcome = outcome
 
 
 TextCallback = Callable[[str], None]

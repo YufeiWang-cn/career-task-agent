@@ -607,11 +607,13 @@ $("composer").onsubmit = async event => {
     state.save_id = outcome.save_id;
     saveHint();
     if (outcome.type === "error" || outcome.status === "cancelled") {
-      if (outcome.history_preserved === false) field.value = prompt;
+      const needsReview = outcome.restore_prompt === false;
+      if (outcome.history_preserved === false && !needsReview) field.value = prompt;
+      const review = needsReview ? ui.verifyHistory : "";
       if (outcome.copy_id) {
-        offerCopy(outcome.copy_id, outcome.message);
+        offerCopy(outcome.copy_id, outcome.message + review);
       } else {
-        const saved = outcome.history_preserved ? ui.historyKept : "";
+        const saved = outcome.history_preserved ? ui.historyKept : review;
         notice((outcome.message || statusLabel(outcome.status)) + saved);
       }
     } else if (["budget_exhausted", "step_limit_reached"].includes(outcome.status)) {

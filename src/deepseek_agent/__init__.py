@@ -4,11 +4,11 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .agent import Agent, AgentCancelledError
+    from .agent import Agent
     from .config import Settings
     from .journal import RecoveryIssue, RunJournal, RunJournalError
     from .planning import PlanExecutionScope, PlanKind, PlanStep, PlanStepStatus, TaskPlan
-    from .runtime import AgentEvent, AgentEventType, RunStatus, TurnOutcome
+    from .runtime import AgentCancelledError, AgentEvent, AgentEventType, RunStatus, TurnOutcome
     from .tool_execution import ToolExecutionRecord, ToolExecutionStart, ToolExecutionStatus, ToolExecutor
     from .tools import ToolEffect
 
@@ -41,11 +41,11 @@ __all__ = [
 _MODULES = {
     name: module
     for module, names in (
-        ("agent", ("Agent", "AgentCancelledError")),
+        ("agent", ("Agent",)),
         ("config", ("Settings",)),
         ("journal", ("RecoveryIssue", "RunJournal", "RunJournalError")),
         ("planning", ("PlanExecutionScope", "PlanKind", "PlanStep", "PlanStepStatus", "TaskPlan")),
-        ("runtime", ("AgentEvent", "AgentEventType", "RunStatus", "TurnOutcome")),
+        ("runtime", ("AgentCancelledError", "AgentEvent", "AgentEventType", "RunStatus", "TurnOutcome")),
         ("tool_execution", ("ToolExecutionRecord", "ToolExecutionStart", "ToolExecutionStatus", "ToolExecutor")),
         ("tools", ("ToolEffect",)),
     )
