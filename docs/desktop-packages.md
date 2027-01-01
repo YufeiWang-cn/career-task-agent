@@ -6,6 +6,8 @@
 
 ## 按系统下载 v0.3.0
 
+查看已发布中文版的窗口示例　[求职模式](images/desktop-career.png) · [通用模式](images/desktop-general.png)
+
 只需下载与你的电脑匹配的安装包。标准版已包含 Python 和 Qt。Windows 7 实验性兼容版独立安装，功能和数据保存方式见[兼容版说明](#windows-7-实验性兼容版)。
 
 | 系统 | 处理器 | 文件名 |

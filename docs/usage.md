@@ -2,7 +2,7 @@
 
 ## 选择使用方式
 
-当前桌面源码支持切换简体中文和 English。[查看界面对照与启动步骤](desktop-zh.md)。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
+当前桌面源码支持切换简体中文和 English。[查看桌面截图与启动步骤](desktop-zh.md)。所有 Mac 以及运行 Ubuntu 22.04 或 Debian 12 的 ARM64 设备请按[分平台依赖](desktop-zh.md#从源码启动)安装 Qt，无需安装下文中的 `desktop` 依赖组。
 
 | 使用方式 | 启动与配置 |
 | --- | --- |

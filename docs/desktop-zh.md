@@ -1,14 +1,12 @@
 # 职行助手 · 双语桌面使用说明
 
-[项目首页](../README.md) · [English guide](desktop-en.md) · [系统与构建矩阵](desktop-platforms.md) · [已发布版本安装指南](desktop-packages.md)
+[项目首页](../README.md) · [English](desktop-en.md) · [系统与构建矩阵](desktop-platforms.md) · [已发布版本安装指南](desktop-packages.md)
 
 用职行助手整理求职经历、审阅简历，或在本地工作区分析项目、确认文件修改。**当前源码支持简体中文和 English**。下次启动时会记住你的选择，原始资料、简历和会话保留原文。
 
-| 简体中文 · 求职工作台 | English · Career workspace |
-| :---: | :---: |
-| [![Qt 中文界面，图书检索项目的简历对话，右下角可切换到英文](images/desktop-zh.png)](images/desktop-zh.png) | [![Qt 英文界面，同一段图书检索对话，右下角可切回简体中文](images/desktop-en.png)](images/desktop-en.png) |
+[![中文求职工作台，按图书馆项目经历补充简历中的测试规模](images/desktop-zh.png)](images/desktop-zh.png)
 
-点击截图可放大。这是同一个 Qt 窗口切换前后的画面，使用虚构的图书馆经历和离线示例回复。
+点击截图可放大。图中是虚构的图书馆项目和离线示例回复，右下角是语言切换按钮。
 
 ## 在哪里切换语言
 

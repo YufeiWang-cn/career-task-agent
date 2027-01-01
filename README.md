@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://github.com/YufeiWang-cn/career-task-agent/releases/tag/v0.3.0"><strong>下载 v0.3.0（中文）</strong></a>　·　
   <a href="docs/desktop-packages.md">各系统安装指南</a>　·　
-  <a href="docs/desktop-en.md">English guide</a>　·　
+  <a href="README.en.md"><strong>English</strong></a>　·　
   <a href="docs/career.md">求职指南</a>　·　
   <a href="docs/workbench.md">通用工作台</a>　·　
   <a href="docs/developers.md">开发者模式</a>
@@ -11,29 +11,31 @@
 
 **职行助手是一款在本机运行、由 DeepSeek 驱动的双模式 AI 助手。** 求职时，用一段真实经历生成有出处的简历建议。处理日常项目时，让它查阅文件、拆解任务，在你确认后执行修改。
 
-## 简体中文 / English
+**双语桌面**　当前源码支持简体中文和 English。首次设置时在右上角切换，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次启动会记住你的选择，简历、对话和代码保留原文。
 
-**当前源码支持中英文切换。** 首次设置看右上角，进入工作台后点右下角的 **English / 中文** 或 **简体中文**。下次打开会沿用你的选择，原始简历和聊天记录保持原文。
+[下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [各平台构建说明](docs/desktop-platforms.md)
 
-**Prefer English?** In the [current source build](docs/desktop-en.md#run-from-source), select **English / 中文** during first setup or at the bottom right of the workspace. CareerTask remembers your choice. The public v0.3.0 installers are Chinese only.
+> 已发布的 **v0.3.0** 六个安装包仅提供中文界面。双语版可从源码启动或使用预览构建。经典 Tk 在“查找”左侧切换，与 Qt 共享选择。Win7 实验性兼容版在左栏底部切换，独立记忆。
 
-| 简体中文 · 求职工作台 | English · Career workspace |
-| :---: | :---: |
-| [![Qt 中文界面，图书检索项目的简历对话，右下角可切换到英文](docs/images/desktop-zh.png)](docs/images/desktop-zh.png) | [![Qt in English with the same Library API chat and the Chinese switch at bottom right](docs/images/desktop-en.png)](docs/images/desktop-en.png) |
+## 求职模式
 
-同一个 Qt 窗口，切换前后保留了同一段虚构对话。示例用离线回复演示如何把图书检索经历写进英文简历。点击截图可放大。
+从 PDF、DOCX、文本简历或一段经历开始。你可以对照岗位要求、模拟项目面试，逐条核对简历建议并导出 Markdown 报告。
 
-**体验双语版**　[下载当前源码 ZIP](https://github.com/YufeiWang-cn/career-task-agent/archive/refs/heads/master_wyf.zip) · [启动与切换指南](docs/desktop-zh.md) · [English setup](docs/desktop-en.md#run-from-source)
+[![中文求职工作台，根据图书检索接口的项目经历撰写英文简历要点](docs/images/desktop-zh.png)](docs/images/desktop-zh.png)
 
-已发布的 **v0.3.0** 六个安装包还没有语言切换。经典 Tk 在顶部“查找”左侧切换，与 Qt 共享选择。Win7 实验性兼容版在左栏底部切换，独立记忆，仅支持文本对话等基础功能。
+这段离线示例用了虚构的图书馆项目。补充“5,000 条模拟记录”后，简历要点明确写出了测试规模。点击截图可放大。
 
-## 两种工作模式
+**试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。”　[查看求职指南](docs/career.md)
 
-| 求职模式 · Career | 通用模式 · Task |
-| :--- | :--- |
-| [![职行助手桌面求职窗口](docs/images/desktop-career.png)](docs/career.md) | [![职行助手桌面通用窗口](docs/images/desktop-general.png)](docs/developers.md) |
-| 从 PDF、DOCX、文本简历或一段经历开始，匹配目标岗位、模拟面试，审阅并导出 Markdown 报告。 | 从指定文件夹开始，梳理代码结构、搜索和修改文件、审阅补丁。使用源码的 CLI、Web 或经典窗口时，还可配置联网检索和 Docker 命令隔离。 |
-| **试试问**　“我做过选课系统。请先追问我的职责和技术细节，再对照后端实习岗位给出修改建议。” | **试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。” |
+## 通用模式
+
+选择一个工作区，先了解项目结构，再制定计划、审阅代码或整理文档。修改前可以查看路径、参数和补丁，代码与工具结果支持全屏阅读。
+
+[![中文通用工作台，提供了解工作区、制定执行计划、审阅代码和整理文档四个入口](docs/images/desktop-general-zh.png)](docs/images/desktop-general-zh.png)
+
+**试试问**　“只读查看这个项目，列出程序入口和主要依赖。先给我修改计划，等我确认。”　[查看开发者模式](docs/developers.md)
+
+使用源码的命令行、Web 或经典 Tk 窗口时，还可配置联网检索和 Docker 命令隔离。
 
 ## 快速启动
 
@@ -97,7 +99,7 @@
 <details>
 <summary>查看可选 Web 工作台的审批与窄屏布局</summary>
 
-![工具审批示例，使用临时工作区和模拟数据](docs/images/approval.png)
+[![中文网页工作台的工具审批窗口，使用临时工作区和模拟数据](docs/images/approval.png)](docs/images/approval.png)
 
 [查看窄屏工作台](docs/images/narrow.png) · [遇到冲突时另存本地副本](docs/workbench.md#保留冲突中的本地对话) · [了解工作区与命令权限](docs/usage.md)
 

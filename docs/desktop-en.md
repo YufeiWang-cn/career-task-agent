@@ -1,14 +1,12 @@
 # CareerTask Agent · Desktop guide
 
-[Project home](../README.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases)
+[Project home](../README.en.md) · [中文使用说明](desktop-zh.md) · [Platform and build matrix](desktop-platforms.md) · [Official downloads](https://github.com/YufeiWang-cn/career-task-agent/releases)
 
 CareerTask helps you turn project experience into résumé bullets, check recommendations against your own words, and review changes to local files before approving them. **The current source supports English and Simplified Chinese (简体中文).** CareerTask remembers your choice. Your résumé, messages and source documents stay in their original language.
 
-| Simplified Chinese · 简体中文 | English · Career workspace |
-| :---: | :---: |
-| [![Qt in Chinese showing a résumé conversation about a library search API](images/desktop-zh.png)](images/desktop-zh.png) | [![Qt in English with the same messages and the Chinese switch at bottom right](images/desktop-en.png)](images/desktop-en.png) |
+[![Career workspace in English showing the library search project and the language button at bottom right](images/desktop-en.png)](images/desktop-en.png)
 
-Select either screenshot to enlarge it. Both show the same Qt window with a fictional library project and scripted offline replies.
+Select the screenshot to enlarge it. The example uses a fictional library project and scripted offline replies. The chat preserves the original messages.
 
 ## Switch languages
 
